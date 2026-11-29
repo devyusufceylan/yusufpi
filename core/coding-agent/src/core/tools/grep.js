@@ -28,6 +28,42 @@ const defaultGrepOperations = {
     isDirectory: async (p) => (await fsStat(p)).isDirectory(),
     readFile: (p) => fsReadFile(p, "utf-8"),
 };
+const GROUP_INDENT = "  ";
+const formatFlatRow = (row) => `${row.file}${row.marker}${row.line}${row.marker} ${row.text}`;
+/**
+ * Group a run of rows from the same file: the path once as `path:`, then
+ * `  line: text` rows; context rows keep their `-` marker. The grouped form is
+ * lossless because every row keeps its line number and marker, and a run whose
+ * grouped form is not shorter stays flat. A single match, or one match per
+ * file, therefore keeps the form the command printed.
+ */
+const groupMatchRows = (rows) => {
+    const output = [];
+    for (let start = 0; start < rows.length;) {
+        const file = rows[start].file;
+        let end = start;
+        let matchCount = 0;
+        while (end < rows.length && rows[end].file === file) {
+            if (rows[end].marker === ":")
+                matchCount++;
+            end++;
+        }
+        const run = rows.slice(start, end);
+        if (matchCount > 1) {
+            const flatRows = run.map(formatFlatRow).join("\n");
+            const groupedRows = [`${file}:`, ...run.map((row) => `${GROUP_INDENT}${row.line}${row.marker} ${row.text}`)].join("\n");
+            if (groupedRows.length < flatRows.length) {
+                output.push(groupedRows);
+                start = end;
+                continue;
+            }
+        }
+        for (const row of run)
+            output.push(formatFlatRow(row));
+        start = end;
+    }
+    return output;
+};
 export function createGrepToolDefinition(cwd, options) {
     const customOps = options?.operations;
     return {
@@ -108,7 +144,7 @@ export function createGrepToolDefinition(cwd, options) {
                         let linesTruncated = false;
                         let aborted = false;
                         let killedDueToLimit = false;
-                        const outputLines = [];
+                        const rows = [];
                         const cleanup = () => {
                             rl.close();
                             signal?.removeEventListener("abort", onAbort);
@@ -131,7 +167,7 @@ export function createGrepToolDefinition(cwd, options) {
                             const relativePath = formatPath(filePath);
                             const lines = await getFileLines(filePath);
                             if (!lines.length)
-                                return [`${relativePath}:${lineNumber}: (unable to read file)`];
+                                return [{ file: relativePath, line: lineNumber, marker: ":", text: "(unable to read file)" }];
                             const block = [];
                             const start = contextValue > 0 ? Math.max(1, lineNumber - contextValue) : lineNumber;
                             const end = contextValue > 0 ? Math.min(lines.length, lineNumber + contextValue) : lineNumber;
@@ -143,10 +179,7 @@ export function createGrepToolDefinition(cwd, options) {
                                 const { text: truncatedText, wasTruncated } = truncateLine(sanitized);
                                 if (wasTruncated)
                                     linesTruncated = true;
-                                if (isMatchLine)
-                                    block.push(`${relativePath}:${current}: ${truncatedText}`);
-                                else
-                                    block.push(`${relativePath}-${current}- ${truncatedText}`);
+                                block.push({ file: relativePath, line: current, marker: isMatchLine ? ":" : "-", text: truncatedText });
                             }
                             return block;
                         };
@@ -205,13 +238,16 @@ export function createGrepToolDefinition(cwd, options) {
                                     const { text: truncatedText, wasTruncated } = truncateLine(sanitized);
                                     if (wasTruncated)
                                         linesTruncated = true;
-                                    outputLines.push(`${relativePath}:${match.lineNumber}: ${truncatedText}`);
+                                    rows.push({ file: relativePath, line: match.lineNumber, marker: ":", text: truncatedText });
                                 }
                                 else {
                                     const block = await formatBlock(match.filePath, match.lineNumber);
-                                    outputLines.push(...block);
+                                    rows.push(...block);
                                 }
                             }
+                            // ripgrep searches files in parallel and prints them in whatever order they finish.
+                            rows.sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+                            const outputLines = groupMatchRows(rows);
                             const rawOutput = outputLines.join("\n");
                             // Apply byte truncation. There is no line limit here because the match limit already capped rows.
                             const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });

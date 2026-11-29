@@ -1253,6 +1253,10 @@ export interface SingleResult {
 	turnBudget?: TurnBudgetState;
 	turnBudgetExceeded?: boolean;
 	wrapUpRequested?: boolean;
+	/** The child edited a file or ran a command that is not read-only. */
+	observedMutationAttempt?: boolean;
+	/** Parent-facing notes kept out of chain and machine-read output. */
+	notes?: string[];
 	toolBudget?: ToolBudgetState;
 	toolBudgetBlocked?: boolean;
 	messages?: Message[];

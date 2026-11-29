@@ -116,6 +116,7 @@ import { PROMPT_REDACTED, detectSubagentError, extractTextFromContent, extractTo
 import { evaluateCompletionMutationGuard, expectsImplementationMutation, hasMutationToolCapability, validateImplementationToolContract } from "../shared/completion-guard.ts";
 import { planCompletionEvidence, projectSettlementDiagnostic } from "../shared/completion-evidence.ts";
 import { planAbortRecovery } from "../shared/abort-recovery.ts";
+import { planUnfinishedResult } from "../shared/unfinished-recovery.ts";
 import {
 	createMutatingFailureState,
 	didMutatingToolFail,
@@ -247,6 +248,8 @@ interface StepResult {
 	launchResolvedExtensions?: LaunchResolvedChildExtensionsV1;
 	runtimeAcknowledgedExtensions?: RuntimeAcknowledgedChildExtensionsV1;
 	output: string;
+	/** Parent-facing notes that must not enter chain or machine-read output. */
+	notes?: string[];
 	outputState?: SubagentOutputState;
 	error?: string;
 	protocolError?: ProtocolOutputLimit;
@@ -1746,6 +1749,9 @@ async function runSingleStepInner(
 	const writerProcesses: PiWriterProcessInstanceExitV1[] = [];
 	let writerAttemptCount = 0;
 	const attemptNotes: string[] = [];
+	// Parent-facing notes stay out of `output`: chains and machine-read output
+	// (structured values, output files, JSON) must not change.
+	const unfinishedNotes: string[] = [];
 	let finalRequiredOutputMissing: boolean | undefined;
 	const eventsPath = path.join(path.dirname(ctx.outputFile), "events.jsonl");
 	let finalResult: RunPiStreamingResult | undefined;
@@ -1768,6 +1774,7 @@ async function runSingleStepInner(
 	let contextOverflow = false;
 	let launchWarningsEmitted = false;
 	let abortRecoveryAttempted = false;
+	let unfinishedRetryAttempted = false;
 	let nextAttemptTask = task;
 	let admissionFailure: ChildAdmissionFailure | undefined;
 	modelAttemptsLoop: while (modelIndex < candidates.length) {
@@ -2196,17 +2203,68 @@ async function runSingleStepInner(
 				: abortRecovery.diagnostic;
 			if (finalResult) finalResult.abortRecoveryDiagnostic = abortRecovery.diagnostic;
 		}
-		if (run.stopped || run.timedOut || ctx.timeoutSignal?.aborted || ctx.stopSignal?.aborted || ctx.skipAcceptance?.()) break modelAttemptsLoop;
-		if (abortRecovery?.action === "settle" && abortRecovery.diagnostic) break modelAttemptsLoop;
-		if (attempt.success) break modelAttemptsLoop;
-		if (recoveringAbort) break modelAttemptsLoop;
+		if (run.stopped || ctx.stopSignal?.aborted || ctx.skipAcceptance?.()) break modelAttemptsLoop;
+		// A child that ended without a finished answer goes back once, inside
+		// what is left of this run's own limits. The retry is per child, so
+		// siblings, chains, result order and keys are untouched. Errors are not
+		// unfinished: only a clean end or a real time/turn cap is eligible.
+		// An empty last answer is reported as an error by the output check above, but the child itself ended cleanly.
+		const emptyTerminal = hasEmptyTerminalAssistantResponse(run.messages)
+			&& !(run.messages.findLast((message) => message.role === "assistant") as { errorMessage?: string } | undefined)?.errorMessage?.trim();
+		const cleanEnd = !toolAvailabilityError && !midToolExitError && !structuredError && !run.protocolError
+			&& ((run.exitCode === 0 && !run.error && !hiddenError?.hasError) || emptyTerminal)
+			&& run.stopReason !== "error" && run.stopReason !== "aborted";
+		const deliveredOutput = validatedStructuredOutput
+			|| (step.outputPath ? finalRequiredOutputMissing === false : false)
+			|| structuredAcceptanceReport !== undefined;
+		const unfinished = planUnfinishedResult({
+			finalOutput: run.finalOutput,
+			stopReason: run.stopReason,
+			timedOut: run.timedOut === true,
+			turnBudgetExceeded: false,
+			cleanEnd,
+			deliveredOutput,
+			launchFailed: run.messages.length === 0 && run.toolCount === 0 && run.usage.input === 0 && run.usage.output === 0,
+			alreadyRetried: unfinishedRetryAttempted || recoveringAbort,
+			mayWrite: hasMutationToolCapability(completionTools, completionToolPlan?.effectiveMcpTools ?? step.mcpDirectTools),
+			acted: mutationAttemptObserved,
+			hasRetainedSession: Boolean(step.sessionFile && fs.existsSync(step.sessionFile)),
+			limits: {
+				timeMs: ctx.deadlineAt === undefined ? undefined : Math.max(0, ctx.deadlineAt - Date.now()),
+				costUsd: ctx.usageBudgetExhausted?.() ? 0 : undefined,
+			},
+		}, task);
+		const recordUnfinished = (): void => {
+			if (unfinished.openPointsLine) unfinishedNotes.push(unfinished.openPointsLine);
+			if (unfinished.unfinishedLine) unfinishedNotes.push(unfinished.unfinishedLine);
+		};
+		const continueUnfinished = (): boolean => {
+			if (!unfinished.retry) return false;
+			unfinishedRetryAttempted = true;
+			nextAttemptTask = unfinished.retry.task;
+			return true;
+		};
+		if (run.timedOut || ctx.timeoutSignal?.aborted) {
+			recordUnfinished();
+			if (continueUnfinished()) continue;
+			break modelAttemptsLoop;
+		}
 		if (abortRecovery?.action === "resume") {
 			abortRecoveryAttempted = true;
 			nextAttemptTask = abortRecovery.prompt;
 			attemptNotes.push("[abort-recovery] provider/transport abort after useful progress; resuming the retained child session once.");
 			continue;
 		}
+		if (abortRecovery?.action === "settle" && abortRecovery.diagnostic) break modelAttemptsLoop;
+		if (attempt.success) {
+			recordUnfinished();
+			if (continueUnfinished()) continue;
+			break modelAttemptsLoop;
+		}
+		if (recoveringAbort) break modelAttemptsLoop;
 		if (completionEvidence.guardTriggered) break modelAttemptsLoop;
+		recordUnfinished();
+		if (continueUnfinished()) continue;
 
 		const startupFailure = isRetryableSubagentStartupFailure(omitUndefinedProperties({
 			exitCode: effectiveExitCode,
@@ -2413,6 +2471,7 @@ async function runSingleStepInner(
 		...(step.agentContract ? { agentContract: step.agentContract } : {}),
 		launchContractDigest: actualLaunchContractDigest,
 		output: outputForSummary,
+		...(unfinishedNotes.length > 0 ? { notes: unfinishedNotes } : {}),
 		outputState,
 		exitCode: effectiveFinalExitCode,
 		stopReason: finalResult?.stopReason,
@@ -4749,6 +4808,7 @@ async function runSubagent(
 					sessionFile: pr.sessionFile,
 					intercomTarget: pr.intercomTarget,
 					model: pr.model,
+					...(pr.notes?.length ? { notes: pr.notes } : {}),
 					attemptedModels: pr.attemptedModels,
 					modelAttempts: pr.modelAttempts,
 					admissionFailure: pr.admissionFailure,
@@ -5192,6 +5252,7 @@ async function runSubagent(
 						sessionFile: pr.sessionFile,
 						intercomTarget: pr.intercomTarget,
 						model: pr.model,
+						...(pr.notes?.length ? { notes: pr.notes } : {}),
 						attemptedModels: pr.attemptedModels,
 						modelAttempts: pr.modelAttempts,
 						admissionFailure: pr.admissionFailure,
@@ -5447,6 +5508,7 @@ async function runSubagent(
 				sessionFile: singleResult.sessionFile,
 				intercomTarget: singleResult.intercomTarget,
 				model: singleResult.model,
+				...(singleResult.notes?.length ? { notes: singleResult.notes } : {}),
 				attemptedModels: singleResult.attemptedModels,
 				modelAttempts: singleResult.modelAttempts,
 				admissionFailure: singleResult.admissionFailure,
@@ -5645,7 +5707,7 @@ async function runSubagent(
 		}
 	}
 
-	let summary = results.map((r) => `${r.agent}:\n${r.output || (r.exitCode !== 0 ? r.error : undefined) || "(no output)"}`).join("\n\n");
+	let summary = results.map((r) => `${r.agent}:\n${r.output || (r.exitCode !== 0 ? r.error : undefined) || "(no output)"}${r.notes?.length ? `\n\n${r.notes.join("\n\n")}` : ""}`).join("\n\n");
 	let truncated = false;
 	const lastArtifactPath = results[results.length - 1]?.artifactPaths?.outputPath;
 
@@ -5869,6 +5931,7 @@ async function runSubagent(
 				sessionFile: r.sessionFile,
 				intercomTarget: r.intercomTarget,
 				model: r.model,
+				...(r.notes?.length ? { notes: r.notes } : {}),
 				attemptedModels: r.attemptedModels,
 				modelAttempts: r.modelAttempts,
 				admissionFailure: r.admissionFailure,

@@ -4,6 +4,7 @@
 import { getAgentDir, getDocsPath, getReadmePath } from "../config.js";
 import { formatSkillsForPrompt } from "./skills.js";
 import { loadWorkingNotes } from "./working-notes.js";
+import { OWNER_RULE } from "./owner-rule.js";
 /** Build the system prompt with tools, guidelines, and context */
 export function buildSystemPrompt(options) {
     const { customPrompt, selectedTools, promptGuidelines, appendSystemPrompt, cwd, contextFiles: providedContextFiles, skills: providedSkills, } = options;
@@ -19,7 +20,7 @@ export function buildSystemPrompt(options) {
             prompt += appendSection;
         }
         // A delegated child runs a role prompt; it still builds things.
-        const delegatedNotes = process.env.PI_SUBAGENT_CHILD === "1" ? loadWorkingNotes(getAgentDir(), process.env, true) : "";
+        const delegatedNotes = process.env.PI_SUBAGENT_CHILD === "1" ? loadWorkingNotes(getAgentDir(), process.env, true) : OWNER_RULE;
         if (delegatedNotes) {
             prompt += `\n\n${delegatedNotes}`;
         }

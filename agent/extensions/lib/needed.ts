@@ -56,11 +56,13 @@ const FAILING_AT = 3;
 const RERUN_AT = 3;
 const SPREAD_WINDOW = 20;
 const SPREAD_PLACES = 5;
-const DRY_AT = 25;
-const LONG_AT = { main: 20, worker: 30 };
+const DRY_AT = 18;
+const LONG_AT = { main: 20, worker: 20 };
 const BARE_NOTE_AT = 4;
 const MUTE_STEPS = 20;
 const ASK_GAP_MS = 60_000;
+/** A worker's questions keep a shorter gap so a drifting worker is caught sooner. */
+const WORKER_ASK_GAP_MS = 30_000;
 const COOLDOWN_STEPS = 15;
 const COOLDOWN_MS = [5, 10, 20].map((minutes) => minutes * 60_000);
 /** After a question that got no usable answer the agent's next question waits this long. */
@@ -342,7 +344,8 @@ export class Needed {
 			muted,
 		});
 		const now = this.now();
-		if (!sign || this.asking || this.count < this.quietUntilStep || now < this.quietUntilMs || now - this.askedAtMs < ASK_GAP_MS) return "";
+		const askGapMs = this.worker ? WORKER_ASK_GAP_MS : ASK_GAP_MS;
+		if (!sign || this.asking || this.count < this.quietUntilStep || now < this.quietUntilMs || now - this.askedAtMs < askGapMs) return "";
 
 		this.askedAtMs = now;
 		this.judgedAt = this.count;

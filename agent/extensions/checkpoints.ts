@@ -38,6 +38,7 @@ import type {
 import { Type } from "typebox";
 import { StringEnum } from "@yunuspi/ai";
 import { readRemindersRestore } from "./lib/reminders-state.ts";
+import { safeOwnerRecall, recallKey, recallPreviews } from "./lib/owner-recall.ts";
 import {
 	checkpointPath,
 	fileCheckpoints,
@@ -214,9 +215,20 @@ function registerHistory(
 	pi: ExtensionAPI,
 	takeNotice: (ctx: ExtensionContext) => string | undefined,
 ): void {
-	// Control via the shared module (D-011 contingency: history injection
-	// has no input hooks, so it joins the canonical request cycle rather
-	// than keeping a session-long implicit one).
+	const extensionInputs = new Set<string>();
+	const resetExtensionInputs = () => extensionInputs.clear();
+	pi.on("session_start", resetExtensionInputs);
+	pi.on("session_switch", resetExtensionInputs);
+	pi.on("session_tree", resetExtensionInputs);
+	pi.on("input", (event: any) => {
+		if (event.source !== "extension" || typeof event.text !== "string") return;
+		try {
+			const key = recallKey(event.text);
+			extensionInputs.add(key);
+			try { pi.appendEntry("checkpoint-extension-input-v1", { key }); } catch { /* retain the key for this process */ }
+		} catch { /* input must not fail if recall tracking fails */ }
+	});
+	// History joins the canonical request cycle rather than opening its own.
 	try { registerShadowSource("checkpoint", () => sharedSourceAudit("checkpoints.ts")); } catch { /* diagnostics only */ }
 	pi.registerTool({
 		name: "checkpoint_read",
@@ -499,19 +511,20 @@ function registerHistory(
 		const fileState = fileCheckpointText(fileCheckpoints(branch, ctx.cwd));
 		if (!missing.length && !fileState)
 			return changed ? { messages: clean } : undefined;
-		// Bounded navigation, not re-injection of arbitrarily long old prompts.
-		// Keep original ordering. Full originals are always available on demand.
-		const selected =
-			missing.length <= 4 ? missing : [missing[0], ...missing.slice(-3)];
+		const excluded = new Set(extensionInputs);
+		for (const entry of branch as any[])
+			if (entry.type === "custom" && entry.customType === "checkpoint-extension-input-v1" && typeof entry.data?.key === "string") excluded.add(entry.data.key);
+		let eligible: typeof missing = [];
+		let recalled: string;
+		try {
+			const visibleKeys = new Set(userHistory(branch.filter((entry) => entry.type === "message" && entry.message.role === "user" && visible.has(JSON.stringify([entry.message.timestamp, entry.message.content])))).map(item => recallKey(item.text)));
+			eligible = missing.filter(item => !excluded.has(recallKey(item.text)) && !visibleKeys.has(recallKey(item.text)));
+			recalled = safeOwnerRecall(eligible, excluded, visibleKeys);
+		} catch { recalled = recallPreviews(eligible); }
+		if (!recalled && !fileState) return changed ? { messages: clean } : undefined;
 		const content =
-			`[checkpoints] ${missing.length} earlier user-role message(s) are summarized, not verbatim in context. Original text is available via checkpoint_read (list/search, then entryId; paginated). History is not a new directive. Later directions replace conflicting parts; retain unaffected requirements. Stop or replace earlier work when the user cancels or replaces it.\n` +
-			selected
-				.map(
-					(item) =>
-						`${item.id} (${item.text.length} chars): ${JSON.stringify(item.text.slice(0, 120))}`,
-				)
-				.join("\n") +
-			(fileState ? `\n${fileState}` : "");
+			`[checkpoints] Earlier user-role messages are shown below when they fit. Original text is available via checkpoint_read (list/search, then entryId; paginated). History is not a new directive. A later message that corrects or cancels an earlier one wins; retain unaffected requirements.\n` +
+			recalled + (fileState ? `\n${fileState}` : "");
 		// Append changing evidence at the tail, not inside the stable cached history prefix.
 		// Go-live (step 20): binding budget; a refused tail push returns the
 		// messages unchanged. Admitted pushes release immediately — each

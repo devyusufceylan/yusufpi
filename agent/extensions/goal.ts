@@ -24,6 +24,7 @@ import { isTestLikeCommand, uncountedCheck } from "./lib/task-state/ingest.ts";
 import { collectVerificationReceipts, resumesElsewhere } from './lib/continuation-notice.ts';
 import { completionReport, createStaticCompletionCheck } from "./lib/completion-check.ts";
 import { isPromptAmendment, isPromptPivot, isReferentialFollowup } from "./lib/intent-context.ts";
+import { SELF_REVIEW, sharedSelfReview } from "./lib/self-review.ts";
 import { noteSessionStopped, unlockSessionStop } from "./lib/session-stop.ts";
 import {
 	block, complete, createGoal, goalAnchor, goalCompletionGate, goalCompletionReceipts, goalIsLive, goalKickoff, goalRestoreNotice, goalStatusText, goalSummary,
@@ -157,11 +158,14 @@ export default function goalExtension(pi: ExtensionAPI): void {
 	// A failed append used to leave the session running on state the disk never
 	// accepted: `/goal clear` said "Goal cleared." while reopening the session
 	// brought the goal back. Report it, and retry at the next turn boundary.
+	/** A finishing goal gets the one self-review of this prompt first; a child's caller reviews its work. */
+	const reviewFirst = () => process.env.PI_SUBAGENT_CHILD !== "1" && sharedSelfReview().take("goal");
 	const persist = (next: GoalState | undefined, ctx?: ExtensionContext) => {
 		// A finished or blocked goal silences automatic follow-ups; a goal that
 		// becomes active again (new, resumed, retried, reopened) lifts that.
 		if (next?.status === "active" && goal?.status !== "active" && ctx) unlockSessionStop(ctx);
 		goal = next;
+		sharedSelfReview().goal(next?.status === "active");
 		if (next) {
 			try { pi.appendEntry(ENTRY, next); unsaved = undefined; }
 			catch (error) {
@@ -196,6 +200,7 @@ export default function goalExtension(pi: ExtensionAPI): void {
 		.filter((receipt) => receipt.source !== "deliverables");
 	const restore = (ctx: ExtensionContext) => {
 		try { goal = restoreGoal(ctx.sessionManager.getBranch()); } catch { goal = undefined; }
+		sharedSelfReview().goal(goal?.status === "active");
 		resetChecks();
 		lastStop = undefined; unsaved = undefined; detour = false; authoredInputs.clear();
 		show(ctx);
@@ -349,6 +354,10 @@ export default function goalExtension(pi: ExtensionAPI): void {
 				if (goal !== closing || ctx.signal?.aborted || ctx.hasPendingMessages() || resumesElsewhere(ctx.sessionManager)) return;
 				const checked = goalCompletionGate(goal, { unverifiedWrites: 0, refused: new Set(), verification: [...currentVerification(ctx), ...verification] });
 				if (!checked.block) {
+					if (reviewFirst()) {
+						await pi.sendMessage({ customType: "goal-self-review", content: SELF_REVIEW, display: false }, { deliverAs: "followUp", triggerTurn: true });
+						return;
+					}
 					persist(complete(goal, false), ctx);
 					noteSessionStopped(ctx, `goal:${goal.id}:achieved`);
 					ctx.ui?.notify?.(`Goal ${goal.id} achieved.`, "info");
@@ -611,6 +620,7 @@ export default function goalExtension(pi: ExtensionAPI): void {
 					// own. A waiver needs the reason each gap cannot close here; it is
 					// recorded on the goal and shown to the user.
 					if (decision.waived && why.length < 12) return text("The same checks are still unresolved. Resolve the ones that bear on the requested deliverable, or call complete again with reason naming each remaining item and why. That waiver is recorded and shown to the user.");
+					if (reviewFirst()) return text(`${SELF_REVIEW} Then call complete again.`);
 					refused.clear();
 					const done = decision.waived ? { ...complete(goal, true), note: `Completed with a recorded waiver: ${why.slice(0, 380)}` } : complete(goal, false);
 					persist(done, ctx);

@@ -153,7 +153,7 @@ export const FAIL_MARK = /(^|\s)[1-9]\d* (failed|failing|errors?)\b|^not ok \d|T
 
 export interface CheckResult {
 	/** The tool reported an error, or the exit code is not 0. */
-	failed: boolean;
+	failed?: boolean;
 	/** Text the command printed. */
 	output?: string;
 	/** Started in the background; its outcome arrives later. */
@@ -162,8 +162,8 @@ export interface CheckResult {
 	taskId?: string;
 }
 
-export type CheckOutcome = { kind: "pass" } | { kind: "background" } | { kind: "fail"; snippet: string };
-type Settled = Exclude<CheckOutcome, { kind: "background" }>;
+export type CheckOutcome = { kind: "pass" } | { kind: "background" } | { kind: "unknown" } | { kind: "fail"; snippet: string };
+type Settled = Exclude<CheckOutcome, { kind: "background" } | { kind: "unknown" }>;
 
 const clip = (text: string, max: number) => text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
@@ -173,9 +173,12 @@ export function checkOutcome(command: string, result: CheckResult): CheckOutcome
 	if (result.background) return { kind: "background" };
 	const output = result.output ?? "";
 	const marked = FAIL_MARK.exec(output);
-	if (!result.failed && !(marked && commandSegments(command).exitMasked)) return { kind: "pass" };
+	const exitLines = [...output.matchAll(/^[ \t]*(?:EXIT_CODE\s*=|exit code\s*:)\s*(\d+)[ \t]*$/gim)];
+	const badExit = exitLines.find(match => Number(match[1]) !== 0);
+	if (result.failed === undefined && !output.trim()) return { kind: "unknown" };
+	if (!result.failed && !badExit && !(marked && commandSegments(command).exitMasked)) return { kind: "pass" };
 	const lines = output.split("\n");
-	const line = marked ? lines.find(candidate => FAIL_MARK.test(candidate)) ?? "" : lines.map(row => row.trim()).filter(Boolean).at(-1) ?? "";
+	const line = badExit?.[0] ?? (marked ? lines.find(candidate => FAIL_MARK.test(candidate)) ?? "" : lines.map(row => row.trim()).filter(Boolean).at(-1) ?? "Check result was empty or lost");
 	return { kind: "fail", snippet: clip(line.trim(), 100) };
 }
 
@@ -312,9 +315,9 @@ export function createCheckLedger() {
 	const unchecked = new Map<string, number>();
 	const unlooked = new Set<string>();
 	/** Checks started in the background, by task id: what they run and how many changes existed when they started. */
-	const background = new Map<string, { command: string; revision: number }>();
+	const background = new Map<string, { command: string; revision: number; settledAt?: number }>();
 	let failed: { command: string; snippet: string } | undefined;
-	let revision = 0, visibleChangedAt = 0;
+	let revision = 0, visibleChangedAt = 0, settlement = 0;
 	let codeThisPrompt = false, visibleThisPrompt = false, anyThisPrompt = false, asked = false, held = false;
 	/** What the user's message for this prompt forbade running. */
 	let bans: RunBans = { check: false, look: false };
@@ -331,6 +334,7 @@ export function createCheckLedger() {
 	};
 	/** A finished check proves the changes made up to `upTo`, not those made while it ran. */
 	const settle = (command: string, outcome: Settled, upTo: number) => {
+		settlement++;
 		for (const [file, changed] of unchecked) if (changed <= upTo) unchecked.delete(file);
 		failed = outcome.kind === "pass" ? undefined : { command, snippet: outcome.snippet };
 	};
@@ -353,16 +357,18 @@ export function createCheckLedger() {
 				}
 				return outcome;
 			}
-			settle(command, outcome, revision);
+			if (outcome.kind !== "unknown") settle(command, outcome, revision);
 			return outcome;
 		},
 		/** A background task ended with this exit and output. Does nothing for a task that was not a check started here. */
 		backgroundEnded(taskId: string, result: Omit<CheckResult, "background" | "taskId">): CheckOutcome | undefined {
 			const started = background.get(taskId);
 			if (!started) return undefined;
-			background.delete(taskId);
 			const outcome = checkOutcome(started.command, result);
-			if (outcome && outcome.kind !== "background") settle(started.command, outcome, started.revision);
+			if (outcome && outcome.kind !== "background" && outcome.kind !== "unknown" && (started.settledAt === undefined || started.settledAt === settlement && outcome.kind === "fail")) {
+				settle(started.command, outcome, started.revision);
+				started.settledAt = settlement;
+			}
 			return outcome;
 		},
 		/** An image or rendered output was opened. */

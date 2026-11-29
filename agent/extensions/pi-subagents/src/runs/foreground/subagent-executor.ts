@@ -4071,14 +4071,15 @@ async function runSinglePath(data: ExecutionContextData, deps: ExecutorDeps): Pr
 		};
 	}
 
+	const notesSuffix = r.notes?.length ? `\n\n${r.notes.join("\n\n")}` : "";
 	if (r.exitCode !== 0)
 		return {
-			content: [{ type: "text", text: `${formatFailedSingleRunOutput(r, finalizedOutput.displayOutput)}${worktreeSuffix}` }],
+			content: [{ type: "text", text: `${formatFailedSingleRunOutput(r, finalizedOutput.displayOutput)}${notesSuffix}${worktreeSuffix}` }],
 			details,
 			isError: true,
 		};
 	return {
-		content: [{ type: "text", text: `${finalizedOutput.displayOutput || "(no output)"}${worktreeSuffix}` }],
+		content: [{ type: "text", text: `${finalizedOutput.displayOutput || "(no output)"}${notesSuffix}${worktreeSuffix}` }],
 		details,
 	};
 }

@@ -20,6 +20,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { microMetrics } from './micro-intelligence/metrics.ts';
 import { beginHarnessActivity } from './harness-activity.ts';
+import { redactSecrets } from './memory-redaction.ts';
 
 async function boundedJson(response: Response): Promise<any> {
   return response.body?.getReader ? JSON.parse(await boundedBody(response)) : response.json();
@@ -68,6 +69,17 @@ export const JEV_LATEST_VERSIONED = "typesafe/jev-1.14-20261014";
 export const JEV_PREFERRED_SLUGS = [JEV_LATEST_ALIAS, JEV_LATEST_VERSIONED, "typesafe/jev-1.13"];
 export const KEV_SLUG = "jaredpalmer/kev-4b";
 export const JEV_PRICE_PER_M_INPUT = 0.042;
+/** The cheap decider a plain subagent asks before the Jev cascade. It is an
+ * independent provider with its own price, never a Jev or Kev alias: it never
+ * joins the route table, the alternation, the breaker or the Jev answer cache. */
+export const FIRST_MODEL = "perplexity/pplx-decider-v1.2";
+export const FIRST_PRICE_PER_M_INPUT = 0.02;
+/** Its slice of the call: at most this long, and never more than half the caller's budget. */
+export const FIRST_MAX_MS = 550;
+/** A first answer stands alone only outside this band for every noul question. */
+export const FIRST_UNSURE_LOW = 0.25;
+export const FIRST_UNSURE_HIGH = 0.75;
+const FIRST_PROVIDER = { only: ["perplexity"], allow_fallbacks: false, data_collection: "deny" };
 export const JEV_REQUEST_TIMEOUT_MS = 15_000;
 export const JEV_DISCOVERY_TTL_MS = 10 * 60 * 1000;
 export const JEV_CACHE_TTL_MS = 30 * 60 * 1000;
@@ -440,17 +452,68 @@ function bindDecisionAccounting(pi: unknown, site: string): DecisionAccounting |
   };
 }
 
+/** Every string inside a judge input is masked with the repository's own
+ * secret redactor. A secret-free input passes through byte for byte; a
+ * structured state keeps its shape and only its string values change. */
+function maskDecisionStrings(value: unknown): unknown {
+  if (typeof value === "string") return redactSecrets(value);
+  if (Array.isArray(value)) return value.map(maskDecisionStrings);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+      .map(([key, entry]) => [key, maskDecisionStrings(entry)]));
+  }
+  return value;
+}
+
+/** Masked judge inputs, shrunk only when masking pushed the pair over the
+ * judge's input cap (a short secret can be shorter than its marker). Masking
+ * never refuses a request; the cap still bounds what leaves the machine. */
+function maskDecisionInputs(
+  state: unknown,
+  questions: Record<string, unknown>,
+): { state: unknown; questions: Record<string, unknown> } {
+  let maskedState = maskDecisionStrings(state);
+  const maskedQuestions = maskDecisionStrings(questions) as Record<string, unknown>;
+  for (let guard = 0; guard < 16; guard++) {
+    let over: number;
+    try { over = JSON.stringify([maskedState, maskedQuestions]).length - JEV_MAX_INPUT_CHARS; }
+    catch { break; }
+    if (over <= 0) break;
+    if (typeof maskedState === "string") { maskedState = trimMiddle(maskedState, Math.max(1000, maskedState.length - over - 200)); continue; }
+    if (!maskedState || typeof maskedState !== "object" || Array.isArray(maskedState)) break;
+    const next = { ...(maskedState as Record<string, unknown>) };
+    const [name, value] = Object.entries(next)
+      .filter(([, entry]) => typeof entry === "string" && (entry as string).length > 200)
+      .sort((a, b) => (b[1] as string).length - (a[1] as string).length)[0] ?? [];
+    if (!name) break;
+    next[name] = trimMiddle(value as string, Math.max(200, (value as string).length - over - 100));
+    maskedState = next;
+  }
+  return { state: maskedState, questions: maskedQuestions };
+}
+
 async function postDecisions(
   slug: string,
   state: unknown,
   questions: Record<string, unknown>,
   key: string,
   signal: AbortSignal,
-  deadline: SharedJevDeadline,
+  deadline: { check(): void },
   accounting?: DecisionAccounting,
   estimatedInputTokens?: number,
+  provider?: Record<string, unknown>,
 ): Promise<{ answers: Record<string, JevAnswer>; model?: string; billingReceiptId?: string } & DecisionUsage> {
-  const payload = JSON.stringify({ model: slug, state, questions });
+  // State and question text are masked before serialization: a secret that
+  // reached a caller's evidence must not leave the machine with the judgment.
+  const masked = maskDecisionInputs(state, questions);
+  const payload = JSON.stringify({
+    model: slug,
+    state: masked.state,
+    questions: masked.questions,
+    // No judge call may reach a provider that trains on its input. Per-call
+    // routing keys (only/allow_fallbacks) are kept; deny always wins.
+    provider: { ...(provider ?? {}), data_collection: "deny" },
+  });
   deadline.check();
   signal.throwIfAborted();
   const finish = beginHarnessActivity('jev');
@@ -567,6 +630,10 @@ export type JevAskOpts = {
    * short one (for example 3.5 s) so a slow judge never delays the request;
    * omitted means the full JEV_REQUEST_TIMEOUT_MS cascade deadline. */
   timeoutMs?: number;
+  /** Ask FIRST_MODEL first, then let the Jev cascade take over in the time
+   * left of the same budget. Only FIRST_MODEL is accepted; any other value is
+   * a programming error and throws. */
+  first?: string;
 };
 type JevCallerOpts = JevAskOpts & { deadlineAt: number; signal: AbortSignal };
 
@@ -635,12 +702,66 @@ function trimMiddle(text: string, keep: number): string {
   return `${text.slice(0, head)}\n[... ${text.length - keep} characters omitted to fit the judge's input budget ...]\n${text.slice(-tail)}`;
 }
 
+type FirstOutcome = { result: Extract<JevAskResult, { ok: true }>; sure: boolean };
+
+/** A first answer stands alone only when every noul probability is decisive;
+ * one unsure probability sends the question on to the Jev cascade. */
+function firstAnswerSure(answers: Record<string, JevAnswer>): boolean {
+  return Object.values(answers).every((answer) => answer?.type !== "noul"
+    || !(typeof answer.noul === "number" && answer.noul > FIRST_UNSURE_LOW && answer.noul < FIRST_UNSURE_HIGH));
+}
+
+/** Ask the cheap decider once, inside a slice of the caller's budget. Any
+ * failure, malformed answer or timeout returns undefined and the Jev cascade
+ * runs with the time left. It touches neither the route table nor the breaker
+ * nor the answer cache, and its failures cannot mark Jev unhealthy. */
+async function askFirstLocal(
+  site: string,
+  state: unknown,
+  questions: Record<string, unknown>,
+  key: string,
+  signal: AbortSignal,
+  budgetMs: number,
+  pi: unknown,
+): Promise<FirstOutcome | undefined> {
+  let chars: number;
+  try { chars = JSON.stringify([state, questions]).length; } catch { return undefined; }
+  if (chars > JEV_MAX_INPUT_CHARS || signal.aborted) return undefined;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException("First judge deadline exceeded", "TimeoutError")), budgetMs);
+  const firstSignal = AbortSignal.any([signal, controller.signal]);
+  const started = deps.now();
+  try {
+    const response = await postDecisions(FIRST_MODEL, state, questions, key, firstSignal,
+      { check: () => {} }, bindDecisionAccounting(pi, site), estimateJevTokens(chars), FIRST_PROVIDER);
+    const inputTokens = response.inputTokens ?? estimateJevTokens(chars);
+    const costUsd = response.costUsd ?? (inputTokens / 1_000_000) * FIRST_PRICE_PER_M_INPUT;
+    const result: JevAskResult = { ok: true, answers: response.answers, usage: {
+      model: FIRST_MODEL,
+      inputTokens,
+      costUsd,
+      costSource: response.costSource ?? "estimate",
+      ...(response.billingReceiptId ? { billingReceiptId: response.billingReceiptId } : {}),
+      ms: deps.now() - started,
+      cached: false,
+    } };
+    return { result, sure: firstAnswerSure(response.answers) };
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function askJevLocal(
   site: string,
   state: unknown,
   questions: Record<string, unknown>,
   opts: JevAskOpts = {},
 ): Promise<JevAskResult> {
+  if (opts.first !== undefined && opts.first !== FIRST_MODEL) {
+    throw new TypeError(`first must be ${FIRST_MODEL}`);
+  }
   const started = deps.now();
   const budget = cascadeDeadline(opts);
   const deadlineAt = performance.now() + budget;
@@ -652,10 +773,30 @@ async function askJevLocal(
   let consensus: "agree" | "split" | undefined;
   try {
     const fitted = fitJevState(state, questions, { protect: opts.protect });
-    result = await askJevShared(site, fitted, questions, caller);
-    if (result.ok && !opts.family && performance.now() < deadlineAt && !signal.aborted) {
-      const second = await secondOpinion(site, fitted, questions, caller, result);
-      if (second) { result = second.result; consensus = second.split ? "split" : "agree"; }
+    let first: FirstOutcome | undefined;
+    if (opts.first !== undefined && jevEnabled() && !signal.aborted) {
+      const key = openRouterKey();
+      if (key) {
+        const firstMs = Math.max(1, Math.min(FIRST_MAX_MS, Math.floor(budget / 2)));
+        first = await askFirstLocal(site, fitted, questions, key, signal, firstMs, opts.pi);
+        // A paid first call is recorded with its own price even when Jev's
+        // answer later supersedes it; the ledger follows spend, not verdicts.
+        if (first) ledger(opts.pi, { site, ...first.result.usage });
+      }
+    }
+    if (first?.sure) {
+      // A decisive first answer stands alone: no Jev call, no second opinion.
+      result = first.result;
+    } else {
+      result = await askJevShared(site, fitted, questions, caller);
+      if (!result.ok && first && !opts.signal?.aborted) {
+        // Jev had no answer inside the same budget: the unsure but valid
+        // first answer stands instead of leaving the caller with nothing.
+        result = first.result;
+      } else if (result.ok && !opts.family && opts.first === undefined && performance.now() < deadlineAt && !signal.aborted) {
+        const second = await secondOpinion(site, fitted, questions, caller, result);
+        if (second) { result = second.result; consensus = second.split ? "split" : "agree"; }
+      }
     }
   } finally {
     clearTimeout(timer);

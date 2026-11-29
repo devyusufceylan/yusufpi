@@ -1,3 +1,19 @@
+## 0.58.0 — The owner's rule at every level, a cheaper first judge for workers
+
+- The good-faith rule (no deliberate weakening, no half-baked work, models collaborate) and the "iterate on the plan quickly" rule are part of every system prompt: the main session, children, children of children, reviewers and the advisor. A project or global notes file can add to them and never replaces them.
+- Workers' detour checks ask `perplexity/pplx-decider-v1.2` first ($0.020 per million tokens, Jev costs $0.042) inside the same time budget; an unsure, failed or slow answer goes on to Jev. Only a worker whose brief is known, carries no secret and is not marked `Sensitive: yes` is asked this way. The mark covers its children too. The main session always asks Jev. Every decision request masks secrets and denies data collection.
+- Workers are checked for drift earlier (18 quiet steps, 20 long ones) and at most every 30 seconds.
+- Finished work gets one self-review before it counts as finished: once per request, after the check gate has nothing left to ask, and before a goal is closed. `PI_SELF_REVIEW=0` turns it off.
+- A child whose answer is empty or cut off goes back once inside what is left of its own limits. A writing child that already acted is never repeated; the parent is told. A report's own open points are named to the parent.
+- `/question <text>` answers from this session's record while work goes on, with a cheap model of the session's own provider and nothing added to the conversation.
+- Short reminders at the moments that matter (first edit, style file, test after an edit, delete or move, server file, dependency install, push or deploy) and a batching hint now reach children too.
+- After a compaction the owner's own messages are shown word for word (6,000 characters at most, newest first), not as 120-character previews.
+- A request that names another project gets that project's memory beside this one's, read-only.
+- Grep results are grouped by file, so paths are not repeated on every line.
+- A check that prints nothing and exits 0 passes. A lost result neither passes nor fails. A printed `EXIT_CODE=1` is a failure.
+- A background shell with no output for minutes is named once; a heavy command started under high load gets a note.
+- `verify-harness.mjs` proves the customizations are in force after an update: the rule in the built core prompts, every extension loading, every hook name known to the core, a fresh build, a supported Node. `yunuspi update` prints its result.
+
 ## 0.57.0 — A team on the subscriptions you pay for
 
 - Model settings take `provider/latest-<tier>`, such as `openai-codex/latest-terra`: the newest model of that tier the ChatGPT catalog lists, picked up without editing settings. `/team` and desktop Settings offer one per tier, labelled with what it resolves to now.

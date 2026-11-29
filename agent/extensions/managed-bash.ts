@@ -34,6 +34,7 @@ import { fileSizeLimitPrefix, getDiskLimits, watchDisk } from "./lib/disk-guard.
 import { randomBytes } from "node:crypto";
 import { constants } from "node:fs";
 import { access as fsAccess } from "node:fs/promises";
+import { cpus, loadavg } from "node:os";
 import type { ExtensionAPI, ShellOutputSource } from "@yunuspi/coding-agent";
 import {
 	createBashToolDefinition,
@@ -45,6 +46,7 @@ import { Type } from "typebox";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { choices } from "./lib/tool-schema.ts";
+import { createShellWatch, isHeavyCommand, shellWatchEnabled, type WatchJob } from "./lib/shell-watch.ts";
 /** Foreground grace period used by bounded internal capture helpers. */
 const GRACE_MS = 4000;
 /** Inventory and namespace preparation have their own startup budget. */
@@ -73,6 +75,8 @@ interface Job {
 	cwd: string;
 	state: JobState;
 	startedAt: number;
+	/** Last stdout/stderr write (ms epoch); the stale-job watch reads it. */
+	lastOutputAt: number;
 	endedAt?: number;
 	/** Absolute deadline (ms epoch) when a timeout was supplied; undefined = no deadline. */
 	deadline?: number;
@@ -114,6 +118,10 @@ class Tail {
 
 const jobs = new Map<string, Job>();
 let jobSeq = 0;
+/** Stateful windows for the stale-job and load notes; one per process. */
+const shellWatch = createShellWatch();
+/** Tool results the two shell notes may ride on. */
+const SHELL_RESULT_TOOLS = new Set(["bash", "process", "bg_run", "bg_status", "bg_logs"]);
 
 function newJobId(): string {
 	return (
@@ -281,6 +289,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 				cwd,
 				state: "running",
 				startedAt: Date.now(),
+				lastOutputAt: Date.now(),
 				timeoutSeconds: timeout,
 				cancelOutput: onOutputCancelled,
 				out: new Tail(TAIL_CAP),
@@ -334,10 +343,12 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 
 			const feed = (data: Buffer) => {
 				job.out.append(data);
+				job.lastOutputAt = Date.now();
 				forward(data, "stdout");
 			};
 			const feedErr = (data: Buffer) => {
 				job.err.append(data);
+				job.lastOutputAt = Date.now();
 				forward(data, "stderr");
 			};
 			child.stderr?.on("data", feedErr);
@@ -598,6 +609,25 @@ function jobStatusText(job: Job): string {
 	return lines.join("\n");
 }
 
+/** The stale watch reads only these fields; the live Job keeps its tails and timers. */
+function watchJobs(): WatchJob[] {
+	return [...jobs.values()].map((job) => ({
+		id: job.id,
+		command: job.command,
+		state: job.state,
+		startedAt: job.startedAt,
+		lastOutputAt: job.lastOutputAt,
+	}));
+}
+
+function sessionKeyOf(ctx: any): string {
+	try {
+		return String(ctx?.sessionManager?.getSessionId?.() ?? "");
+	} catch {
+		return "";
+	}
+}
+
 function jobDetails(job: Job) {
 	return {
 		managedJob: {
@@ -636,6 +666,8 @@ export default function (pi: ExtensionAPI) {
 	// Keep the user-facing builtin bash sequential. Internal bounded helpers
 	// call runManagedCommand and intentionally opt into the supervised registry.
 	const operations = createManagedBashOperations(Number.POSITIVE_INFINITY);
+	/** Load sampled when a heavy command started, by tool call id; cleared at its result. */
+	const pendingLoad = new Map<string, { load: number; cores: number }>();
 	const register = (cwd: string) => {
 		const def = createBashToolDefinition(cwd, { operations });
 		def.description =
@@ -647,6 +679,21 @@ export default function (pi: ExtensionAPI) {
 		if (event.toolName === "bg_run") {
 			const command = observableBackgroundExit(event.input?.command);
 			if (command) event.input.command = command;
+		}
+		// Sample load when a shell command starts: its result may come minutes
+		// later, when the number says nothing about how the machine looked then.
+		if (event.toolName === "bash" || event.toolName === "bg_run") {
+			try {
+				if (shellWatchEnabled() && event.toolCallId) {
+					const command = typeof event.input?.command === "string" ? event.input.command : "";
+					if (command && isHeavyCommand(command)) {
+						if (pendingLoad.size >= 64) pendingLoad.delete(pendingLoad.keys().next().value!);
+						pendingLoad.set(String(event.toolCallId), { load: loadavg()[0], cores: cpus().length });
+					}
+				}
+			} catch {
+				/* the load guard never changes a call */
+			}
 		}
 		if (event.toolName !== "bash") return;
 		// Models pass bg_run's arguments to bash; the bash schema keeps the
@@ -661,6 +708,34 @@ export default function (pi: ExtensionAPI) {
 					"bash has no run_in_background. Start a long command with bg_run({ command, name }): it returns at once and reports when the command finishes. To keep it in the foreground, pass timeout in seconds.",
 			};
 		event.input.timeout = positiveSeconds(event.input.timeout) ?? (DOWNLOAD_COMMAND_RE.test(String(event.input.command ?? "")) ? DEFAULT_DOWNLOAD_TIMEOUT_SECONDS : DEFAULT_BASH_TIMEOUT_SECONDS);
+	});
+	// Two short notes ride on shell results. Every read is guarded: a failure
+	// here must leave the result exactly as the tool produced it.
+	pi.on("tool_result", (event: any, ctx: any) => {
+		try {
+			if (!shellWatchEnabled()) return undefined;
+			const name = String(event?.toolName ?? "");
+			if (!SHELL_RESULT_TOOLS.has(name)) return undefined;
+			const now = Date.now();
+			const sessionKey = sessionKeyOf(ctx);
+			const input = event?.input as Record<string, unknown> | undefined;
+			// A job the model just inspected in this call is not told back to it.
+			const asked = typeof input?.id === "string" ? [input.id] : [];
+			const lines: string[] = [];
+			if ((name === "bash" || name === "bg_run") && typeof event?.toolCallId === "string") {
+				const sampled = pendingLoad.get(event.toolCallId);
+				pendingLoad.delete(event.toolCallId);
+				if (sampled) {
+					const note = shellWatch.loadNote({ now, load: sampled.load, cores: sampled.cores, sessionKey });
+					if (note) lines.push(note);
+				}
+			}
+			lines.push(...shellWatch.staleNotes({ now, jobs: watchJobs(), askedJobIds: asked }));
+			if (!lines.length) return undefined;
+			return { content: [...(event.content ?? []), ...lines.map((text) => ({ type: "text" as const, text }))] };
+		} catch {
+			return undefined;
+		}
 	});
 	pi.on("session_start", (_event, ctx) => {
 		const cwd = (ctx as { cwd?: unknown }).cwd;

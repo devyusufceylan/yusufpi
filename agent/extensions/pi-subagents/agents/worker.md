@@ -58,6 +58,8 @@ Changed files: Y.
 Validation: Z.
 Open risks/questions: R.
 Recommended next step: N.
+Provisional choices: one line per choice left open by the brief, or none.
+Suggestions: one line per unapplied improvement (what, why, cost), or none. Pass these reporting rules to sub-workers.
 
 For supplied numerical metrics, exact split-ID overlap or exact encodings, compute them with `bash` (for example `python3 -c`) when those checks resolve the task. Their results have bounded scope; they do not establish visual correctness or general model quality.
 

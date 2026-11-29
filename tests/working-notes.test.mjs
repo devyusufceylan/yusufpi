@@ -7,6 +7,7 @@ import {
   DELEGATED_NOTES, GUIDE_ROUTES, MAX_USER_NOTES_CHARS, WORKING_NOTES, guideIndex, loadWorkingNotes, resetWorkingNotesCache,
 } from '../core/coding-agent/src/core/working-notes.js';
 import { buildSystemPrompt } from '../core/coding-agent/src/core/system-prompt.js';
+import { OWNER_RULE, ITERATE_RULE } from '../core/coding-agent/src/core/owner-rule.js';
 
 const agentDir = t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yp-notes-'));
@@ -25,7 +26,7 @@ test('the built-in notes cover every area a session needs judgment in', () => {
     assert.match(WORKING_NOTES, new RegExp(`^${heading}`, 'm'), heading);
   }
   // The notes ride in every request, so their size is a budget, not an accident.
-  assert.ok(WORKING_NOTES.length < 22_000, `notes are ${WORKING_NOTES.length} chars`);
+  assert.ok(WORKING_NOTES.length + OWNER_RULE.length < 27_500, `notes are ${WORKING_NOTES.length + OWNER_RULE.length} chars`);
   for (const notes of [WORKING_NOTES, DELEGATED_NOTES]) {
     assert.match(notes, /Be quick and pragmatic\. Time, tokens and quality all matter/);
   }
@@ -33,6 +34,12 @@ test('the built-in notes cover every area a session needs judgment in', () => {
   assert.match(WORKING_NOTES, /Time is part of the result\. Before a job with several pieces, lay out which are independent, which need another piece's result and which touch the same file, then launch the independent ones in one call\./);
   assert.match(WORKING_NOTES, /The longest chain of pieces that depend on each other sets the finish time: shorten it first\./);
   assert.match(WORKING_NOTES, /Never queue pieces behind one subagent or one file when they could be built in files of their own and joined once\./);
+  assert.match(WORKING_NOTES, /The user's own words outrank every design default/);
+  assert.match(WORKING_NOTES, /compare old and new screenshots/);
+  assert.match(WORKING_NOTES, /checked or unchecked checklist item/);
+  assert.match(WORKING_NOTES, /never route Claude, GPT or Gemini through OpenRouter/);
+  assert.match(DELEGATED_NOTES, /Provisional choices/);
+  assert.match(DELEGATED_NOTES, /Suggestions/);
   // A desktop-only tool is checked at the widths its users have.
   assert.ok(WORKING_NOTES.includes('A tool that only ever runs on a known desktop machine (a plant, lab or admin console) is built and checked at the widths its users have.'));
   assert.ok(WORKING_NOTES.includes('a rendered page at phone and desktop width (desktop only for a desktop-only tool)'));
@@ -61,7 +68,7 @@ test('a big improvement is the boldest scale and is worked with the bold guide',
 });
 
 test('a session with no personal notes gets the built-in ones', t => {
-  assert.equal(loadWorkingNotes(agentDir(t), {}), WORKING_NOTES);
+  assert.equal(loadWorkingNotes(agentDir(t), {}), `${WORKING_NOTES}\n\n${OWNER_RULE}`);
   assert.match(WORKING_NOTES, /use read or read_symbol on the current target/);
   assert.match(WORKING_NOTES, /scoped approval with the exact action and destination/);
 });
@@ -88,13 +95,13 @@ test('the guide index lists only guides that are installed', t => {
 test('NOTES.md in the agent directory replaces the built-in notes and is bounded', t => {
   const dir = agentDir(t);
   fs.writeFileSync(path.join(dir, 'NOTES.md'), '\n  My own rules.\n');
-  assert.equal(loadWorkingNotes(dir, {}), 'My own rules.');
+  assert.equal(loadWorkingNotes(dir, {}), `My own rules.\n\n${OWNER_RULE}`);
   resetWorkingNotesCache();
   fs.writeFileSync(path.join(dir, 'NOTES.md'), 'x'.repeat(MAX_USER_NOTES_CHARS + 500));
-  assert.equal(loadWorkingNotes(dir, {}).length, MAX_USER_NOTES_CHARS);
+  assert.equal(loadWorkingNotes(dir, {}).length, MAX_USER_NOTES_CHARS + 2 + OWNER_RULE.length);
   resetWorkingNotesCache();
   fs.writeFileSync(path.join(dir, 'NOTES.md'), '   \n');
-  assert.equal(loadWorkingNotes(dir, {}), WORKING_NOTES, 'an empty file is not an override');
+  assert.equal(loadWorkingNotes(dir, {}), `${WORKING_NOTES}\n\n${OWNER_RULE}`, 'an empty file is not an override');
 });
 
 test('the notes are read once per process so the prompt prefix cannot move mid-session', t => {
@@ -107,8 +114,8 @@ test('the notes are read once per process so the prompt prefix cannot move mid-s
 
 test('PI_WORKING_NOTES=0 removes the section', t => {
   const dir = agentDir(t);
-  assert.equal(loadWorkingNotes(dir, { PI_WORKING_NOTES: '0' }), '');
-  assert.equal(loadWorkingNotes(dir, { PI_WORKING_NOTES: 'off' }), '');
+  assert.equal(loadWorkingNotes(dir, { PI_WORKING_NOTES: '0' }), OWNER_RULE);
+  assert.equal(loadWorkingNotes(dir, { PI_WORKING_NOTES: 'off' }), OWNER_RULE);
 });
 
 test('the default system prompt carries the notes before user and project additions; a custom prompt does not', t => {
@@ -124,6 +131,9 @@ test('the default system prompt carries the notes before user and project additi
   assert.ok(notes < prompt.indexOf('APPENDED-BY-USER'), 'user additions come after, so they have the last word');
   assert.ok(prompt.indexOf('APPENDED-BY-USER') < prompt.indexOf('PROJECT-RULES'));
   assert.doesNotMatch(prompt, /expert coding assistant/);
+  assert.ok(prompt.includes(OWNER_RULE), 'main receives the standing rule');
+  assert.ok(prompt.includes(ITERATE_RULE), 'main receives the planning rule');
+  assert.ok(buildSystemPrompt({ ...options, customPrompt: 'Custom' }).includes(OWNER_RULE), 'custom main receives the standing rule');
   assert.equal(buildSystemPrompt(options), prompt, 'two builds are byte-identical');
   assert.doesNotMatch(buildSystemPrompt({ ...options, customPrompt: 'You are a reviewer.' }), /Working notes/);
 });
@@ -144,7 +154,7 @@ test('a delegated child gets the short notes after its role prompt, with the sam
   const appended = buildSystemPrompt({ cwd: '/work/project', appendSystemPrompt: 'You are a worker.' });
   assert.ok(appended.includes(DELEGATED_NOTES), 'a child whose role was appended to the base prompt gets the short form too');
   assert.doesNotMatch(appended, /Working notes \(/);
-  assert.ok(DELEGATED_NOTES.length < 3_000, `the short form stays short (${DELEGATED_NOTES.length} chars)`);
+  assert.ok(DELEGATED_NOTES.length < 3_200, `the short form stays short (${DELEGATED_NOTES.length} chars)`);
   for (const anchor of ['The brief is the whole assignment', 'Never invent', 'waiting for the session that gave you the task', 'what was verified'])
     assert.ok(DELEGATED_NOTES.includes(anchor), anchor);
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yp-notes-child-'));
@@ -152,5 +162,10 @@ test('a delegated child gets the short notes after its role prompt, with the sam
   fs.writeFileSync(path.join(agentDir, 'NOTES.md'), 'PERSONAL-NOTES');
   assert.doesNotMatch(loadWorkingNotes(agentDir, {}, true), /PERSONAL-NOTES/, 'a child keeps the short form');
   assert.match(loadWorkingNotes(agentDir, {}), /PERSONAL-NOTES/);
-  assert.equal(loadWorkingNotes(agentDir, { PI_WORKING_NOTES: '0' }, true), '');
+  assert.equal(loadWorkingNotes(agentDir, { PI_WORKING_NOTES: '0' }, true), OWNER_RULE);
+  for (const role of ['worker', 'nested worker', 'reviewer']) {
+    const received = buildSystemPrompt({ cwd: '/work', customPrompt: `You are a ${role}.` });
+    assert.ok(received.includes(OWNER_RULE), role);
+    assert.ok(received.includes(ITERATE_RULE), role);
+  }
 });

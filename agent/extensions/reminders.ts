@@ -113,6 +113,13 @@ import {
 	repeatedReasoningNotice,
 	reduceRepeatedReasoningBudget,
 } from "./lib/stall-core.ts";
+import {
+	createMomentsState,
+	type MomentsState,
+	noteToolCall,
+	observeMoment,
+	resetMoments,
+} from "./lib/moments.ts";
 import { replayFromBranch } from "./rpiv-todo/state/replay.ts";
 import {
 	MANUAL_INTERVAL_MS,
@@ -473,9 +480,61 @@ export default function remindersExtension(pi: ExtensionAPI) {
 			summary: "repeats about every 5 min · /reminder list", body: own.map((line) => `• ${line}`).join("\n"), detail: text }, options, theme);
 	});
 	// Children get no reminder timers, todo nudges or continuation messages.
-	if (process.env.PI_SUBAGENT_CHILD === "1") return;
+	// They do get the moment notes at the tool call itself, worded about the
+	// task they were given; nothing here starts a turn or reads a clock.
+	if (process.env.PI_SUBAGENT_CHILD === "1") {
+		const childMoments = new Map<string, MomentsState>();
+		const childState = (ctx: ExtensionContext): MomentsState => {
+			const sid = sidOf(ctx) || "child";
+			let st = childMoments.get(sid);
+			if (!st) {
+				st = createMomentsState();
+				childMoments.set(sid, st);
+			}
+			return st;
+		};
+		pi.on("before_agent_start", (_event, ctx) => {
+			try { resetMoments(childState(ctx)); } catch (err) { logReminderErr("child moment reset", err); }
+			return undefined;
+		});
+		pi.on("input", (event, ctx) => {
+			try {
+				if (event?.source !== "extension") resetMoments(childState(ctx));
+			} catch (err) { logReminderErr("child moment reset", err); }
+		});
+		pi.on("tool_call", (_event, ctx) => {
+			try { noteToolCall(childState(ctx)); } catch (err) { logReminderErr("child moment call", err); }
+			return undefined;
+		});
+		pi.on("tool_result", (event, ctx) => {
+			try {
+				const text = observeMoment(childState(ctx), {
+					toolName: event.toolName,
+					input: event.input,
+					isError: event.isError,
+					child: true,
+				});
+				if (text) return { content: [...(event.content ?? []), { type: "text" as const, text }] };
+			} catch (err) {
+				logReminderErr("child moment", err);
+			}
+			return undefined;
+		});
+		return;
+	}
 	// Per-session live state; sid "" (unknown) is tolerated.
 	const live = new Map<string, ReminderState>();
+	// Moment notes ride on the tool result; this per-prompt state stays in
+	// memory and is reset at each new prompt.
+	const moments = new Map<string, MomentsState>();
+	const momentsFor = (sid: string): MomentsState => {
+		let st = moments.get(sid);
+		if (!st) {
+			st = createMomentsState();
+			moments.set(sid, st);
+		}
+		return st;
+	};
 	const workspaceBaselines = new Map<string, WorkspaceGitState | undefined>();
 	const workspaceLeaseCwds = new Map<string, string>();
 	const todoSnapshots = new WeakMap<
@@ -782,16 +841,31 @@ export default function remindersExtension(pi: ExtensionAPI) {
 	// machine-readable, no text parsing. Inert when rpiv-todo is not loaded.
 	// Completed tool results also feed loop evidence and arm mutation caution.
 	pi.on("tool_result", async (event, ctx) => {
-		// The identical-call reminder rides on this result; every exit below returns it.
+		// The identical-call reminder and the moment note ride on this result;
+		// every exit below returns them.
 		let repeatText: string | undefined;
-		const withRepeat = () =>
-			repeatText
-				? { content: [...(event.content ?? []), { type: "text" as const, text: repeatText }] }
+		let momentText: string | undefined;
+		const withNotes = () => {
+			const extra = [repeatText, momentText].filter((text): text is string => !!text);
+			return extra.length
+				? { content: [...(event.content ?? []), ...extra.map((text) => ({ type: "text" as const, text }))] }
 				: undefined;
+		};
 		try {
 			loop.record(event);
 			repeatText = loop.repeatNotice(event);
 			const sid = sidOf(ctx);
+			if (sid) {
+				try {
+					momentText = observeMoment(momentsFor(sid), {
+						toolName: event.toolName,
+						input: event.input,
+						isError: event.isError,
+					});
+				} catch (err) {
+					logReminderErr("moment", err);
+				}
+			}
 			const st = sid ? load(sid) : undefined;
 			if (sid && st) observeWorkspace(sid, ctx, st);
 			if (event.toolName === "todo" && !event.isError) {
@@ -817,12 +891,12 @@ export default function remindersExtension(pi: ExtensionAPI) {
 					}
 					writeState(sid, st);
 				}
-				return withRepeat();
+				return withNotes();
 			}
 			// Caution arm: a completed mutating action nudges the NEXT check-in.
 			// (isError excluded — a failed rm taught nothing and needs no nudge.)
 			if (!event.isError && isMutatingToolResult(event.toolName, event.input)) {
-				if (!sid || !st) return withRepeat();
+				if (!sid || !st) return withNotes();
 				const rawPath = event.details?.fileMutation?.resolved ?? event.input?.path;
 				const audit = typeof rawPath === "string"
 					? recordWorkspaceMutation(ctx.cwd, sid, rawPath, event.toolName)
@@ -847,7 +921,7 @@ export default function remindersExtension(pi: ExtensionAPI) {
 		} catch (err) {
 			logReminderErr("tool_result", err);
 		}
-		return withRepeat();
+		return withNotes();
 	});
 
 	// One combined check-in per user submission: todo/drift/caution +
@@ -856,6 +930,8 @@ export default function remindersExtension(pi: ExtensionAPI) {
 		try {
 			const sid = sidOf(ctx);
 			if (!sid) return undefined;
+			// A new prompt starts a fresh moment run (per-prompt caps and gaps).
+			resetMoments(momentsFor(sid));
 			const st = load(sid, ctx);
 			observeWorkspace(sid, ctx, st);
 			st.promptCount += 1;
@@ -1044,6 +1120,7 @@ export default function remindersExtension(pi: ExtensionAPI) {
 		if (ctx.signal?.aborted) return;
 		try {
 			const sid = sidOf(ctx);
+			if (sid) noteToolCall(momentsFor(sid));
 			const watch = sid && pendingCompliance.get(sid);
 			if (watch) {
 				watch.tools += 1;
@@ -1177,6 +1254,7 @@ export default function remindersExtension(pi: ExtensionAPI) {
 				workspaceLeaseCwds.delete(sid);
 			}
 			live.clear();
+			moments.clear();
 		} catch (err) {
 			logReminderErr("session_shutdown", err);
 		}

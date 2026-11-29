@@ -7,6 +7,7 @@
  * hold with the same facts. Each fires once per user prompt, never loops.
  * A user who says not to run tests or builds (or not to open a browser) silences
  * that part for the prompt.
+ * When nothing of that is owed, finished work gets one self-review (lib/self-review.ts).
  * PI_CHECK_GATE=0 turns it all off; PI_LOOK_GATE=0 only the look part.
  */
 import { closeSync, openSync, readSync, statSync } from "node:fs";
@@ -15,6 +16,8 @@ import { join, resolve } from "node:path";
 import type { ExtensionAPI } from "@yunuspi/coding-agent";
 import { armCheckGate, checkGateOn, clearHeld, finalTurn, isImageFile, isPublishCommand, lookGateOn, noteHeld, sharedCheckLedger, shellWrittenFiles, wasHeld } from "./lib/check-evidence.ts";
 import { collectVerificationReceipts, resumesElsewhere } from "./lib/continuation-notice.ts";
+import { isEditTool } from "./lib/moments.ts";
+import { SELF_REVIEW, sharedSelfReview } from "./lib/self-review.ts";
 import { isSessionStopped } from "./lib/session-stop.ts";
 import { isDeployCommand } from "./lib/session-hooks.ts";
 
@@ -52,9 +55,9 @@ function outputTail(file: string): string {
 	} catch { return ""; } finally { if (fd !== undefined) try { closeSync(fd); } catch { /* closed */ } }
 }
 
-function taskEnd(task: any): { id: string; failed: boolean } | undefined {
+function taskEnd(task: any): { id: string; failed: boolean | undefined } | undefined {
 	if (typeof task?.id !== "string" || !TASK_ENDED.has(task.status)) return undefined;
-	return { id: task.id, failed: task.status !== "completed" || typeof task.exitCode === "number" && task.exitCode !== 0 };
+	return { id: task.id, failed: task.status !== "completed" ? true : typeof task.exitCode === "number" ? task.exitCode !== 0 : undefined };
 }
 
 function isLook(name: string, input: Record<string, unknown> | undefined, content: unknown, cwd: string | undefined, changedAt: number): boolean {
@@ -73,11 +76,12 @@ export default function checkGate(pi: ExtensionAPI): void {
 	// A child's caller checks its work.
 	if (process.env.PI_SUBAGENT_CHILD === "1" || !checkGateOn()) return;
 	const ledger = sharedCheckLedger();
+	const selfReview = sharedSelfReview();
 	armCheckGate();
 	const switches = () => ({ check: checkGateOn(), look: lookGateOn() });
 
-	for (const name of ["session_start", "session_switch", "session_tree"] as const) pi.on(name as any, () => { ledger.reset(); finalTurn.report = ""; finalTurn.stop = undefined; });
-	pi.on("input", (event: any) => { if (event?.source !== "extension") { ledger.newPrompt(typeof event.text === "string" ? event.text : ""); clearHeld(); finalTurn.report = ""; } });
+	for (const name of ["session_start", "session_switch", "session_tree"] as const) pi.on(name as any, () => { ledger.reset(); selfReview.newPrompt(); finalTurn.report = ""; finalTurn.stop = undefined; });
+	pi.on("input", (event: any) => { if (event?.source !== "extension") { ledger.newPrompt(typeof event.text === "string" ? event.text : ""); selfReview.newPrompt(); clearHeld(); finalTurn.report = ""; } });
 	pi.on("message_end", (event: any) => {
 		if (event?.message?.role !== "assistant") return;
 		ledger.turnEnded();
@@ -87,7 +91,7 @@ export default function checkGate(pi: ExtensionAPI): void {
 	// The registry announces each background task's end, also when the agent never asks.
 	// Where each background check's output lives: its snapshot path is relative to the session folder it started in.
 	const taskOutput = new Map<string, string>();
-	const outputOf = (id: string) => { const file = taskOutput.get(id); taskOutput.delete(id); return file ? outputTail(file) : ""; };
+	const outputOf = (id: string) => { const file = taskOutput.get(id); return file ? outputTail(file) : ""; };
 	pi.events?.on?.(BG_TERMINAL_CHANNEL, (data: any) => {
 		try {
 			const end = taskEnd(data?.task);
@@ -98,6 +102,8 @@ export default function checkGate(pi: ExtensionAPI): void {
 	pi.on("tool_result", (event: any, ctx: any) => {
 		const name = String(event.toolName ?? "");
 		const input = event.input as Record<string, unknown> | undefined;
+		const shellCommand = (name === "bash" || name === "bg_run") && typeof input?.command === "string" ? input.command : "";
+		try { selfReview.tool(event.isError !== true && (isEditTool(name) || shellCommand !== "" && shellWrittenFiles(shellCommand).length > 0)); } catch { /* never breaks a tool result */ }
 		try {
 			if (WRITE_TOOLS.has(name)) {
 				const file = event.details?.fileMutation?.resolved ?? input?.path;
@@ -107,8 +113,8 @@ export default function checkGate(pi: ExtensionAPI): void {
 			if (!event.isError && isLook(name, input, event.content, ctx?.cwd, ledger.visibleChangedAt())) ledger.look();
 			if (BACKGROUND_TOOLS.has(name) && !event.isError) {
 				const carried = [event.details?.providerOutcome, event.details?.task, ...(Array.isArray(event.details?.tasks) ? event.details.tasks : [])].filter(Boolean);
-				// The output text belongs to the task only when the result is about that one task.
-				const output = carried.length === 1 ? textOf(event.content) : "";
+				// Status and wait messages describe the task; only logs contain its output.
+				const output = name === "bg_logs" && carried.length === 1 ? textOf(event.content) : "";
 				for (const task of carried) {
 					const end = taskEnd(task);
 					if (end) ledger.backgroundEnded(end.id, { failed: end.failed, output: [output, outputOf(end.id)].filter(Boolean).join("\n") });
@@ -147,7 +153,8 @@ export default function checkGate(pi: ExtensionAPI): void {
 			if (finalTurn.stop !== "stop" || isSessionStopped(ctx) || ctx?.signal?.aborted || ctx?.hasPendingMessages?.() || resumesElsewhere(ctx?.sessionManager)) return;
 			// The UI/SVG verification owner asks for the look itself, with its own bounded rounds.
 			const lookOwned = collectVerificationReceipts(8, ctx.sessionManager).some(receipt => receipt.source === "creative");
-			const text = ledger.finish(switches(), lookOwned, finalTurn.report);
+			// One continuation per settle: the review waits until the gate itself has nothing to say.
+			const text = ledger.finish(switches(), lookOwned, finalTurn.report) || (selfReview.take("settle") ? SELF_REVIEW : "");
 			if (!text) return;
 			await pi.sendMessage({ customType: "check-gate", content: text, display: false }, { deliverAs: "followUp", triggerTurn: true });
 		} catch { /* a gate failure must never wedge the session */ }

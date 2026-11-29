@@ -455,7 +455,7 @@ test('a child judges its first turn only and sends a long brief as its head and 
   await asChild(async () => {
     const f = await start();
     try {
-      const brief = `HEAD ${'a'.repeat(2100)} MIDDLE-MARKER ${'b'.repeat(900)} ${'c'.repeat(1100)} TAIL`;
+      const brief = `HEAD ${'a '.repeat(1050)} MIDDLE-MARKER ${'b '.repeat(450)} ${'c '.repeat(550)} TAIL`;
       await f.turn(brief);
       assert.equal(calls.length, 1);
       const sent = calls[0].state.request;

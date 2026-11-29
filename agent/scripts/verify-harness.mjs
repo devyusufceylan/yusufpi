@@ -18,6 +18,7 @@ import * as nodeModule from "node:module";
 import { createHash } from 'node:crypto';
 import { activePiProcesses } from "./core-update.mjs";
 import { resolveOwnedCore } from "./lib/owned-core.mjs";
+import { runRuntimeCheckChild } from "./lib/runtime-check.mjs";
 import { findShadowed } from "./skill-mirrors.mjs";
 
 // WHY promisified execFile over a hand-rolled spawn wrapper: the runtime
@@ -867,9 +868,61 @@ async function main() {
     info("retired scan skipped: manifest.json unreadable (see above)");
   }
 
-  // ── 10. Optional smoke test ──────────────────────────────────────────
+  // ── 10. Runtime behavior (child process, 60s) ─────────────────────────
+  // Inventory and syntax checks cannot prove the customizations are in force:
+  // the built prompt may have lost the owner rule, an upstream rename may have
+  // silenced a hook, or dist may lag src. Run the runtime check in a child so a
+  // stuck import cannot hang verification; a problem is a failure.
+  console.log("\n[10] Runtime behavior");
+  {
+    const script = path.join(import.meta.dirname, "lib", "runtime-check.mjs");
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), "yunuspi-runtime-home-"));
+    let report = null;
+    try {
+      const result = await runRuntimeCheckChild({
+        script,
+        coreDir: piPkg ?? undefined,
+        agentDir: AGENT_DIR,
+        timeoutMs: 60_000,
+        env: { HOME: tempHome, USERPROFILE: tempHome },
+      });
+      if (result.timedOut)
+        bad("runtime check timed out after 60s — installed behavior is unproven");
+      else if (result.error)
+        bad(`runtime check failed to spawn: ${result.error.message}`);
+      else {
+        try {
+          report = JSON.parse(result.stdout);
+        } catch {
+          const first = (result.stderr || result.stdout || "").split("\n").find(Boolean) || "(no output)";
+          bad(
+            `runtime check produced no readable result (exit ${result.code}): ${first.slice(0, 300)}`,
+          );
+        }
+      }
+    } finally {
+      fs.rmSync(tempHome, { recursive: true, force: true });
+    }
+    if (report) {
+      // Problems first, then one line per item group. Each problem line counts
+      // as a failure; the group line only summarizes it.
+      for (const problem of report.problems ?? [])
+        bad(`${problem.label ?? problem.item}: ${problem.detail}`);
+      for (const item of report.items ?? []) {
+        const line = `${item.label}: ${item.summary}`;
+        if (item.state === "problem")
+          console.log(
+            `  ✗ ${line} (${item.problems.length} problem${item.problems.length === 1 ? "" : "s"})`,
+          );
+        else if (item.state === "not checked") info(`${item.label}: not checked — ${item.summary}`);
+        else ok(line);
+      }
+    }
+  }
+
+  // ── 11. Optional smoke test ──────────────────────────────────────────
   if (SMOKE) {
-    console.log("\n[10] Smoke test (1 tiny LLM call)");
+    console.log("\n[11] Smoke test (1 tiny LLM call)");
     const smoke = await runSmokeTest(AGENT_DIR);
     if (
       smoke.code === 0 &&

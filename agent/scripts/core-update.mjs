@@ -27,6 +27,22 @@ export function updateInvocation(args, agent = process.env.PI_CODING_AGENT_DIR |
   if (!stat.isFile() || stat.isSymbolicLink()) throw Error('Update source needs a regular reviewed installer');
   return [installer, '--apply', '--backup-existing', '--preserve-state', '--target', path.resolve(agent), offline ? '--offline' : '--install-deps', ...(skipNeedle ? ['--skip-needle'] : [])];
 }
+// After a successful install, print the installed tree's own verification
+// result. The update command runs the old tree's code, so it invokes the script
+// that was just installed against the target.
+function printVerification(target) {
+  const script = path.join(target, 'scripts/verify-harness.mjs');
+  if (!fs.existsSync(script)) {
+    console.log(`Verification: not run (${script} is missing from the installed tree).`);
+    return;
+  }
+  console.log(`\nVerifying ${target} ...`);
+  const verify = spawnSync(process.execPath, [script], {
+    stdio: 'inherit',
+    env: { ...process.env, PI_CODING_AGENT_DIR: target },
+  });
+  if (verify.error) console.error(`Verification could not run: ${verify.error.message}`);
+}
 function main() {
   const args = process.argv.slice(2);
   if (args.length === 0 || args.includes('--help')) {
@@ -36,6 +52,8 @@ function main() {
   const invocation = updateInvocation(args);
   const result = spawnSync(process.execPath, invocation, {stdio: 'inherit'});
   if (result.error) throw result.error;
+  const target = invocation[invocation.indexOf('--target') + 1];
+  if (result.status === 0 && target) printVerification(target);
   process.exitCode = result.status ?? 1;
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

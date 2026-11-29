@@ -66,6 +66,7 @@ import { effectiveToolTimeoutMs, formatToolTimeoutMessage, resolveToolTimeoutMs,
 import { evaluateCompletionMutationGuard, expectsImplementationMutation, hasMutationToolCapability, validateImplementationToolContract } from "../shared/completion-guard.ts";
 import { planCompletionEvidence } from "../shared/completion-evidence.ts";
 import { planAbortRecovery } from "../shared/abort-recovery.ts";
+import { planUnfinishedResult } from "../shared/unfinished-recovery.ts";
 import { arbitrateCompletionGuardRescue } from "../shared/llm-intent-arbiter.ts";
 import { getPiSpawnCommand } from "../shared/pi-spawn.ts";
 import { acquireChildAdmission, type ChildAdmissionFailureKind } from "../shared/child-admission.ts";
@@ -1733,6 +1734,7 @@ async function runSingleAttempt(
 		})
 		: undefined;
 	const mutationAttemptObserved = observedMutationAttempt || mutationEvidence.attemptedMutation;
+	result.observedMutationAttempt = mutationAttemptObserved || undefined;
 	let completionGuardTriggered = completionGuard?.triggered === true && !mutationAttemptObserved;
 	// The classifier is deliberately narrow, so a read-only review task can
 	// still be misread as implementation. Arbitrate BEFORE any failure side
@@ -2087,6 +2089,8 @@ async function runSyncCompletionInner(
 	// retries keep the task text out of argv (endpoint pre-exec scans may deny it).
 	let taskDeliveryOverride: SubagentTaskDelivery | undefined;
 	let abortRecoveryAttempted = false;
+	let unfinishedRetryAttempted = false;
+	const unfinishedParentNotes: string[] = [];
 	let nextAttemptTask = taskWithAcceptance;
 	modelAttemptsLoop: for (let modelIndex = 0; modelIndex < modelsToTry.length; modelIndex++) {
 		const routeCandidate = modelRouteCandidateAt(candidates, modelIndex);
@@ -2187,6 +2191,50 @@ async function runSyncCompletionInner(
 					break modelAttemptsLoop;
 				}
 			}
+			// One second chance for a child that ended without a finished answer.
+			// It stays inside this run's remaining limits and never touches the
+			// other children of a group or chain. Workflow children keep their
+			// old rule, and errors are not unfinished.
+			if (!options.workflowChildPermitLaunch && !options.signal?.aborted && !result.stopped && !result.detached && !result.interrupted && !intercomDetached) {
+				const messages = result.messages ?? [];
+				const emptyTerminal = hasEmptyTerminalAssistantResponse(messages)
+					&& !(messages.findLast((message) => message.role === "assistant") as { errorMessage?: string } | undefined)?.errorMessage?.trim();
+				const cleanEnd = !result.structuredOutputFailed && !result.protocolError
+					&& ((result.exitCode === 0 && !result.error) || (emptyTerminal && result.stopReason !== "error"))
+					&& result.stopReason !== "error" && result.stopReason !== "aborted";
+				const deliveredOutput = result.structuredOutput !== undefined
+					|| Boolean(result.savedOutputPath)
+					|| (options.outputPath !== undefined && result.outputState === "present")
+					|| result.acceptance !== undefined;
+				const unfinished = planUnfinishedResult({
+					finalOutput: result.finalOutput,
+					stopReason: result.stopReason,
+					timedOut: result.timedOut === true,
+					turnBudgetExceeded: result.turnBudgetExceeded === true,
+					cleanEnd,
+					deliveredOutput,
+					launchFailed: !launched,
+					alreadyRetried: unfinishedRetryAttempted || recoveringAbort,
+					mayWrite: hasMutationToolCapability(agent.tools, agent.mcpDirectTools),
+					acted: result.observedMutationAttempt === true,
+					hasRetainedSession: Boolean(options.sessionFile && existsSync(options.sessionFile)),
+					limits: {
+						timeMs: options.deadlineAt !== undefined
+							? Math.max(0, options.deadlineAt - Date.now())
+							: result.timedOut ? 0 : options.timeoutMs,
+						costUsd: options.usageBudget?.costUsd?.hard !== undefined
+							? options.usageBudget.costUsd.hard - aggregateUsage.cost
+							: undefined,
+					},
+				}, taskWithAcceptance);
+				if (unfinished.openPointsLine) unfinishedParentNotes.push(unfinished.openPointsLine);
+				if (unfinished.unfinishedLine) unfinishedParentNotes.push(unfinished.unfinishedLine);
+				if (unfinished.retry) {
+					unfinishedRetryAttempted = true;
+					nextAttemptTask = unfinished.retry.task;
+					continue;
+				}
+			}
 			if (recoveringAbort && !attemptSucceeded) break modelAttemptsLoop;
 			if (options.workflowChildPermitLaunch && !attemptSucceeded) break modelAttemptsLoop;
 			// Preserve the legacy intercom handoff contract: once this logical run has
@@ -2280,6 +2328,7 @@ async function runSyncCompletionInner(
 		error: "Subagent did not produce a result.",
 	} satisfies SingleResult, options.context);
 	result.task = task;
+	if (unfinishedParentNotes.length > 0) result.notes = unfinishedParentNotes;
 	if (lastDispatchedResult) {
 		freeRun?.finish({ model: lastDispatchedResult.model, ok: lastDispatchedResult.exitCode === 0 && !lastDispatchedResult.error, error: lastDispatchedResult.error });
 	}

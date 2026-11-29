@@ -7,14 +7,20 @@
  * with that result, before its next step, and nothing is blocked or queued.
  */
 import type { ExtensionAPI } from "@yunuspi/coding-agent";
-import { askJev } from "./lib/jev-client.ts";
+import { askJev, FIRST_MODEL } from "./lib/jev-client.ts";
+import { redactSecrets } from "./lib/memory-redaction.ts";
 import { askTypedDecision } from "./lib/micro-intelligence/jev-decisions.ts";
 import { Needed, type DetourAsk } from "./lib/needed.ts";
 
 const DECISION_TIMEOUT_MS = 1_500;
+/** A brief that says it must not leave the machine, in any of the usual spellings. */
+const SENSITIVE_BRIEF = /^\s*(?:[-*]\s*)?sensitive\s*:\s*yes\b/im;
 
 export default function neededCheck(pi: ExtensionAPI): void {
 	const worker = process.env.PI_SUBAGENT_CHILD === "1";
+	/** Sensitive at start covers a nested child whose ancestor already declared its brief sensitive. */
+	const sensitiveFromAncestor = process.env.PI_DECISIONS_SENSITIVE === "1";
+	let brief: string | undefined;
 	let reported = false;
 	const report = (error: unknown): void => {
 		if (reported) return;
@@ -26,19 +32,35 @@ export default function neededCheck(pi: ExtensionAPI): void {
 		}
 	};
 
+	/** The cheap first decider is for a plain worker whose brief may leave the machine. */
+	const firstAllowed = (): boolean =>
+		worker
+		&& brief !== undefined
+		&& brief.trim() !== ""
+		&& !(sensitiveFromAncestor || process.env.PI_DECISIONS_SENSITIVE === "1")
+		&& !SENSITIVE_BRIEF.test(brief)
+		&& redactSecrets(brief) === brief;
+
 	const ask: DetourAsk = async (state) => {
 		const judged = await askTypedDecision("detour", { state }, {
-			judge: (site, evidence, questions, options) => askJev(site, evidence, questions, { pi, signal: options?.signal, timeoutMs: DECISION_TIMEOUT_MS }),
+			judge: (site, evidence, questions, options) => askJev(site, evidence, questions, {
+				pi, signal: options?.signal, timeoutMs: DECISION_TIMEOUT_MS,
+				...(firstAllowed() ? { first: FIRST_MODEL } : {}),
+			}),
 		});
 		const probability = judged.verdict?.detour;
 		return judged.ok && typeof probability === "number" ? probability : undefined;
 	};
 	const needed = new Needed({ worker, ask });
 
-	const reset = (): void => needed.end();
+	const reset = (): void => {
+		needed.end();
+		brief = undefined;
+	};
 	pi.on("session_start", reset);
 	pi.on("session_switch", reset);
 	pi.on("session_tree", reset);
+	pi.on("session_compact", () => { brief = undefined; });
 	pi.on("session_shutdown", reset);
 
 	// The main agent's request is what the person typed; a machine message (a worker's report) is not one.
@@ -54,7 +76,11 @@ export default function neededCheck(pi: ExtensionAPI): void {
 	if (worker) {
 		pi.on("before_agent_start", (event: any) => {
 			try {
-				needed.request(String(event?.prompt ?? ""));
+				const prompt = String(event?.prompt ?? "");
+				brief = prompt;
+				// Sticky, and inherited by nested children: a later plain message does not undo it.
+				if (SENSITIVE_BRIEF.test(prompt) || redactSecrets(prompt) !== prompt) process.env.PI_DECISIONS_SENSITIVE = "1";
+				needed.request(prompt);
 			} catch (error) {
 				report(error);
 			}

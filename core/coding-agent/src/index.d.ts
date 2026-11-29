@@ -45,3 +45,5 @@ export { waitForChildProcess } from "./utils/child-process.js";
 
 export { MEDIA_KINDS, MEDIA_CATALOG_API, normalizeMediaModels, builtinMediaModels, mediaCatalogJson, fetchMediaModels } from "./core/media-models.js";
 export type { MediaKind, MediaModelSelections, MediaModelOption } from "./core/media-models.js";
+export declare const ITERATE_RULE: string;
+export declare const OWNER_RULE: string;

@@ -64,14 +64,14 @@ test('each sign holds at its threshold and not one step before', () => {
 	assert.equal(findSign(input(places(4))), undefined);
 	assert.deepEqual(findSign(input(places(5))), { sign: 'spread', n: 5 });
 
-	assert.equal(findSign(input([], { sinceChange: 24, worker: true })), undefined);
-	assert.deepEqual(findSign(input([], { sinceChange: 25, worker: true })), { sign: 'dry', n: 25 });
+	assert.equal(findSign(input([], { sinceChange: 17, worker: true })), undefined);
+	assert.deepEqual(findSign(input([], { sinceChange: 18, worker: true })), { sign: 'dry', n: 18 });
 	assert.equal(findSign(input([], { sinceChange: 500 })), undefined, 'the main agent is never called dry: long covers it');
 
 	assert.equal(findSign(input([], { sinceJudged: 19 })), undefined);
 	assert.deepEqual(findSign(input([], { sinceJudged: 20 })), { sign: 'long', n: 20 });
-	assert.equal(findSign(input([], { sinceJudged: 29, worker: true })), undefined);
-	assert.deepEqual(findSign(input([], { sinceJudged: 30, worker: true })), { sign: 'long', n: 30 });
+	assert.equal(findSign(input([], { sinceJudged: 19, worker: true })), undefined);
+	assert.deepEqual(findSign(input([], { sinceJudged: 20, worker: true })), { sign: 'long', n: 20 });
 });
 
 test('the first sign that holds wins, and a muted sign is skipped', () => {
@@ -147,7 +147,7 @@ test('normal work never produces a sign or a note', async () => {
 	assert.equal(asked.length, 0);
 });
 
-test('a reading-only worker is never called dry; a worker that may change things is, at 25', () => {
+test('a reading-only worker is never called dry; a worker that may change things is, at 18', () => {
 	assert.equal(findSign(input([], { sinceChange: 35, worker: true, readsOnly: true })), undefined);
 	assert.equal(findSign(input([], { sinceChange: 35, worker: true, readsOnly: false })).sign, 'dry');
 	assert.equal(briefReadsOnly('Survey the auth module and report. Do not edit anything.'), true);
@@ -155,14 +155,14 @@ test('a reading-only worker is never called dry; a worker that may change things
 	assert.equal(briefReadsOnly('Fix the failing export test'), false);
 });
 
-test('a reading-only worker is asked only by `long`, at 30 steps, never by `dry`', async () => {
+test('a reading-only worker is asked only by `long`, at 20 steps, never by `dry`', async () => {
 	const { needed, asked } = rig({ worker: true, answers: [0.1] });
 	needed.request('Read-only: list every place the cache is written. Do not change files.');
-	for (let i = 0; i < 29; i++) await needed.observe(read(`src/same/f${i}.ts`), CWD);
+	for (let i = 0; i < 19; i++) await needed.observe(read(`src/same/f${i}.ts`), CWD);
 	assert.equal(asked.length, 0);
-	await needed.observe(read('src/same/f29.ts'), CWD);
+	await needed.observe(read('src/same/f19.ts'), CWD);
 	assert.equal(asked.length, 1);
-	assert.equal(asked[0].sign, '30 steps since the last check of direction');
+	assert.equal(asked[0].sign, '20 steps since the last check of direction');
 });
 
 test('the long sign asks the model and a confident yes gives the main-agent note, word for word', async () => {

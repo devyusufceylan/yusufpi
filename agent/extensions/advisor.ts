@@ -30,6 +30,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { StringEnum } from "@yunuspi/ai";
+import { OWNER_RULE } from "@yunuspi/coding-agent";
 import { Type } from "typebox";
 import { effortLevelForTier } from "./lib/effort-policy.mjs";
 import { askJev } from "./lib/jev-client.ts";
@@ -52,7 +53,7 @@ const BASE_LEVEL = "medium";
 /** A slow judge falls back to the base level rather than delay the question. */
 const JEV_TIMEOUT_MS = 3_500;
 const SYSTEM =
-	"You advise another model that is in the middle of a task. Answer in at most 120 words: the recommendation first, then the reason, then the one risk to watch.";
+	`You advise another model that is in the middle of a task. Answer in at most 120 words: the recommendation first, then the reason, then the one risk to watch.\n\n${OWNER_RULE}`;
 const ASK_WHEN =
 	"Ask when its judgment can change the outcome: before committing to an approach on a hard or costly task, after two failed attempts at the same problem, before reporting a large piece of work as done. Never for a fact a lookup answers.";
 const BRIEF = "It sees only the question: state the goal, what is known, the options and the one thing to decide.";

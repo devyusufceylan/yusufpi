@@ -6,6 +6,8 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+// The self-review that follows the gate has its own tests (self-review.test.mjs).
+process.env.PI_SELF_REVIEW = '0';
 const jiti = createJiti(import.meta.dirname);
 const ev = await jiti.import('../agent/extensions/lib/check-evidence.ts');
 const { default: checkGate } = await jiti.import('../agent/extensions/check-gate.ts');
@@ -48,6 +50,12 @@ test('exit and FAIL_MARK decide the outcome', () => {
   assert.equal(out('npm test', { failed: true, output: 'boom' }).kind, 'fail');
   assert.equal(out('git status', { failed: true }), undefined);
   assert.equal(out('npm test', { failed: false, background: true }).kind, 'background');
+  for (const output of [undefined, '', '  \n']) {
+    assert.equal(out('npm test', { failed: false, output }).kind, 'pass');
+    assert.equal(out('npm test', { output }).kind, 'unknown');
+  }
+  for (const output of ['EXIT_CODE=1', 'exit code: 17', 'passed\nEXIT_CODE=2']) assert.equal(out('npm test', { failed: false, output }).kind, 'fail');
+  for (const output of ['EXIT_CODE=0', 'exit code: 0', 'example EXIT_CODE=1']) assert.equal(out('npm test', { failed: false, output }).kind, 'pass');
   // exit 0 through a pipe does not clear a failure the output shows
   const piped = out('npm test 2>&1 | tail -5', { failed: false, output: 'Tests: 3 failed, 9 passed' });
   assert.equal(piped.kind, 'fail');
@@ -139,7 +147,7 @@ function harness(cwd = '/p') {
     ready: () => done,
     prompt: (source = 'interactive', text = 'do it') => fire('input', { source, text }),
     edit: (path) => fire('tool_result', { toolName: 'edit', input: { path }, details: {}, content: [], isError: false }),
-    run: (command, { exitCode = 0, output = '', isError = false } = {}) => fire('tool_result', { toolName: 'bash', input: { command }, details: { exitCode }, content: [{ type: 'text', text: output }], isError }),
+    run: (command, { exitCode = 0, output = 'check passed', isError = false } = {}) => fire('tool_result', { toolName: 'bash', input: { command }, details: { exitCode }, content: [{ type: 'text', text: output }], isError }),
     screenshot: () => fire('tool_result', { toolName: 'browser_session', input: { action: 'screenshot' }, details: {}, content: [], isError: false }),
     read: (path, content = []) => fire('tool_result', { toolName: 'read', input: { path }, details: {}, content, isError: false }),
     // The shapes the background-tasks tools return: bg_run and bg_logs carry a task snapshot, bg_status a list of them, bg_wait the provider outcome.
@@ -458,13 +466,37 @@ test('an image that cannot be read from disk is not a look, and a page read from
   } finally { p.cleanup(); }
 });
 
+test('silent successful checks pass, but lost background results remain pending', async () => {
+  const foreground = await start();
+  await foreground.edit('/p/src/a.ts'); await foreground.run('npm test', { output: '' }); await foreground.reply(); await foreground.settle();
+  assert.equal(foreground.sent.length, 0);
+  const background = await start();
+  await background.edit('/p/src/a.ts'); await background.bgRun('npm test'); await background.bgWait('b1'); await background.reply(); await background.settle();
+  assert.equal(background.sent.length, 0);
+  const contradictory = await start();
+  await contradictory.edit('/p/src/a.ts'); await contradictory.bgRun('npm test');
+  contradictory.terminal({ id: 'b1', status: 'completed', exitCode: 0 });
+  await contradictory.bgLogs({ id: 'b1', status: 'completed', exitCode: 0 }, 'EXIT_CODE=3');
+  await contradictory.reply(); await contradictory.settle();
+  assert.match(contradictory.sent[0]?.message.content ?? '', /EXIT_CODE=3/);
+  for (const exitCode of [0, 1]) {
+    const h = await start();
+    await h.edit('/p/src/a.ts'); await h.bgRun('npm test');
+    h.terminal({ id: 'b1', status: 'completed' });
+    await h.bgLogs({ id: 'b1', status: 'completed', exitCode }, '');
+    await h.reply(); await h.settle();
+    if (exitCode) assert.match(h.sent[0]?.message.content ?? '', /last check failed/);
+    else assert.equal(h.sent.length, 0);
+  }
+});
+
 test('a check started in the background does not count until it finishes', async () => {
   const started = await start();
   await started.edit('/p/src/a.ts'); await started.bgRun('npm test'); await started.reply(); await started.settle();
   assert.match(started.sent[0]?.message.content ?? '', /Code changed after its last check: src\/a\.ts\./, 'still unchecked while it runs');
 
   const passed = await start();
-  await passed.edit('/p/src/a.ts'); await passed.bgRun('npm test'); await passed.bgWait('b1'); await passed.reply(); await passed.settle();
+  await passed.edit('/p/src/a.ts'); await passed.bgRun('npm test'); await passed.bgLogs({ id: 'b1', status: 'completed', exitCode: 0 }, 'tests passed'); await passed.reply(); await passed.settle();
   assert.equal(passed.sent.length, 0);
 
   for (const [status, exitCode] of [['failed', 1], ['killed', undefined]]) {
@@ -509,11 +541,11 @@ test('bg_status, bg_logs and the terminal event end a background check with its 
 
 test('code edited while a background check ran is still unchecked when it passes', async () => {
   const h = await start();
-  await h.edit('/p/src/a.ts'); await h.bgRun('npm test'); await h.edit('/p/src/b.ts'); await h.bgWait('b1'); await h.reply(); await h.settle();
+  await h.edit('/p/src/a.ts'); await h.bgRun('npm test'); await h.edit('/p/src/b.ts'); await h.bgLogs({ id: 'b1', status: 'completed', exitCode: 0 }, 'tests passed'); await h.reply(); await h.settle();
   assert.match(h.sent[0]?.message.content ?? '', /Code changed after its last check: src\/b\.ts\./);
   // the same file edited again after the start
   const again = await start();
-  await again.edit('/p/src/a.ts'); await again.bgRun('npm test'); await again.edit('/p/src/a.ts'); await again.bgWait('b1'); await again.reply(); await again.settle();
+  await again.edit('/p/src/a.ts'); await again.bgRun('npm test'); await again.edit('/p/src/a.ts'); await again.bgLogs({ id: 'b1', status: 'completed', exitCode: 0 }, 'tests passed'); await again.reply(); await again.settle();
   assert.match(again.sent[0]?.message.content ?? '', /Code changed after its last check: src\/a\.ts\./);
 });
 
@@ -522,7 +554,7 @@ test('a push is held while the background check runs and goes through once it pa
   await running.edit('/p/src/a.ts'); await running.bgRun('npm test');
   assert.match((await running.call('git push origin main')).reason, /Hold the push: code changed after its last check \(src\/a\.ts\)/);
   const passed = await start();
-  await passed.edit('/p/src/a.ts'); await passed.bgRun('npm test'); await passed.bgWait('b1');
+  await passed.edit('/p/src/a.ts'); await passed.bgRun('npm test'); await passed.bgLogs({ id: 'b1', status: 'completed', exitCode: 0 }, 'tests passed');
   assert.equal(await passed.call('git push origin main'), undefined);
   const failed = await start();
   await failed.edit('/p/src/a.ts'); await failed.bgRun('npm test'); await failed.bgWait('b1', 'failed', 1);

@@ -7,6 +7,9 @@
   "modifiedFiles": {
     "SKILL.md": "YunusPi integration section (harness film tools, engine and voice chosen per film, subject colours outside the invented-look bans, render budget); upstream workflow retained."
   },
+  "addedFiles": {
+    "references/code-video-engines.md": "YunusPi reference on the code video engines; not part of upstream."
+  },
   "omitted": {
     "README.md, CHANGELOG.md, docs/, evals/, .claude-plugin/, .github/": "Repository presentation, brand images, evals and CI; not used by the workflow.",
     "assets/**/.gitkeep": "Empty placeholders; the export drops them and the scripts create the folders."

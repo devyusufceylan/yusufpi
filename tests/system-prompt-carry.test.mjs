@@ -61,6 +61,7 @@ test('a harness-triggered turn keeps the system prompt extensions built, so the 
 	await session.prompt('Summarize the project.', { source: 'rpc' });
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.match(systems[0], /On the first user prompt of each session, plan before acting/);
+	assert.ok(systems[0].includes('The first thing that comes to your mind is generally the least effective'), 'the main request carries the planning rule');
 	assert.equal(calls, 1, 'the main model receives the planning instruction in its first ordinary request');
 	assert.match(systems[0], /Extension addition: frozen date anchor\.$/);
 	await api.sendMessage({ customType: 'project-test-followup', content: 'Run the planned check.', display: true }, { triggerTurn: true });

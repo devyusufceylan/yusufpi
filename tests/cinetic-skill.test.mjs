@@ -22,7 +22,7 @@ test('cinetic ships pinned MIT upstream files with only SKILL.md adapted', () =>
     if (entry.isDirectory()) walk(full); else shipped.push(path.relative(skillDir, full));
   } };
   walk(skillDir);
-  assert.deepEqual(shipped.filter(file => file !== 'UPSTREAM.json').sort(), Object.keys(provenance.files).sort(), 'every shipped file is pinned');
+  assert.deepEqual(shipped.filter(file => file !== 'UPSTREAM.json').sort(), [...Object.keys(provenance.files), ...Object.keys(provenance.addedFiles ?? {})].sort(), 'every shipped file is pinned or named as added');
   for (const [file, hash] of Object.entries(provenance.files))
     if (!provenance.modifiedFiles[file]) assert.equal(createHash('sha256').update(fs.readFileSync(path.join(skillDir, file))).digest('hex'), hash, file);
   assert.match(fs.readFileSync(path.join(skillDir, 'LICENSE.txt'), 'utf8'), /MIT License[\s\S]*Copyright \(c\) 2026 Leonxlnx/);
