@@ -3463,7 +3463,7 @@
       {
         "name": "structured_output",
         "source": "agent/extensions/pi-subagents/src/runs/shared/subagent-prompt-runtime.ts",
-        "line": 891,
+        "line": 893,
         "kind": "literal"
       },
       {
@@ -3802,7 +3802,7 @@
       {
         "name": "structured_output",
         "source": "agent/extensions/pi-subagents/src/runs/shared/subagent-prompt-runtime.ts",
-        "line": 891,
+        "line": 893,
         "kind": "literal"
       },
       {
