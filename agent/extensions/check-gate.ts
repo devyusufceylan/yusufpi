@@ -90,12 +90,13 @@ export default function checkGate(pi: ExtensionAPI): void {
 	});
 	// The registry announces each background task's end, also when the agent never asks.
 	// Where each background check's output lives: its snapshot path is relative to the session folder it started in.
-	const taskOutput = new Map<string, string>();
-	const outputOf = (id: string) => { const file = taskOutput.get(id); return file ? outputTail(file) : ""; };
+	const taskOutput = new Map<string, { file: string; active: boolean }>();
+	const outputOf = (id: string) => { const task = taskOutput.get(id); return task ? outputTail(task.file) : ""; };
+	const markEnded = (id: string) => { const task = taskOutput.get(id); if (task) task.active = false; };
 	pi.events?.on?.(BG_TERMINAL_CHANNEL, (data: any) => {
 		try {
 			const end = taskEnd(data?.task);
-			if (end) ledger.backgroundEnded(end.id, { failed: end.failed, output: outputOf(end.id) });
+			if (end) { ledger.backgroundEnded(end.id, { failed: end.failed, output: outputOf(end.id) }); markEnded(end.id); }
 		} catch { /* a gate never breaks the task registry */ }
 	});
 
@@ -117,7 +118,7 @@ export default function checkGate(pi: ExtensionAPI): void {
 				const output = name === "bg_logs" && carried.length === 1 ? textOf(event.content) : "";
 				for (const task of carried) {
 					const end = taskEnd(task);
-					if (end) ledger.backgroundEnded(end.id, { failed: end.failed, output: [output, outputOf(end.id)].filter(Boolean).join("\n") });
+					if (end) { ledger.backgroundEnded(end.id, { failed: end.failed, output: [output, outputOf(end.id)].filter(Boolean).join("\n") }); markEnded(end.id); }
 				}
 			}
 			const command = typeof input?.command === "string" ? input.command : "";
@@ -127,8 +128,11 @@ export default function checkGate(pi: ExtensionAPI): void {
 			const output = textOf(event.content);
 			const task = name === "bg_run" ? event.details?.task : undefined;
 			if (typeof task?.id === "string" && typeof task.outputPath === "string" && ctx?.cwd) {
-				if (taskOutput.size >= 32) taskOutput.delete(taskOutput.keys().next().value!);
-				taskOutput.set(task.id, resolve(ctx.cwd, task.outputPath));
+				if (!taskOutput.has(task.id) && taskOutput.size >= 32) {
+					const victim = [...taskOutput].find(([, entry]) => !entry.active)?.[0] ?? taskOutput.keys().next().value!;
+					taskOutput.delete(victim);
+				}
+				taskOutput.set(task.id, { file: resolve(ctx.cwd, task.outputPath), active: !taskEnd(task) });
 			}
 			// A command managed bash moved to the background has no result yet: it proves nothing until it ends.
 			if (name === "bash" && output.includes("[managed bash] Still running — detached")) return;

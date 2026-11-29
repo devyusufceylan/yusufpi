@@ -201,6 +201,8 @@ test('the picker shows every row with its exact label and current value', async 
     `${ROW_LABELS.advisor} — off`,
     `${ROW_LABELS.consultant} — off`,
     `${ROW_LABELS.decision} — auto`,
+    `${ROW_LABELS.decisionSubagent} — same as main decision`,
+    `${ROW_LABELS.decisionSubsubagent} — same as subagent decision`,
     `${ROW_LABELS.helperThinking} — xhigh`,
     `${ROW_LABELS.legworkThinking} — high`,
     `${ROW_LABELS.sideCalls} — legwork`,
@@ -400,12 +402,22 @@ test('a project file cannot allow paid vendors: only the global file can', async
   assert.throws(() => tight.hooks.get('before_provider_request')({ payload: {}, model: { provider: 'openrouter', id: 'anthropic/claude-x' } }, tight.ctx), /Blocked/, 'a project may tighten the global allow');
 });
 
-test('the CLI decision picker persists an exact registered model', async () => {
-  const cwd = reset({ team: { free: 'off' } });
-  const f = fixture(cwd, { selects: [(title, options) => rowOption(options, ROW_LABELS.decision), (title, options) => {
-    assert.ok(options.includes('Kev only'));
-    return 'test/model-b';
-  }, 'Done'] });
-  await f.command.handler('', f.ctx);
-  assert.deepEqual(readAgentSettings().team, { free: 'off', decision: 'test/model-b' });
+test('decision pickers offer live OpenRouter models and child inheritance', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => ({ok:true,json:async()=>({data:[
+    {id:'qwen/live-32b',name:'Qwen Live',context_length:131072,architecture:{output_modalities:['text']},pricing:{prompt:'0',completion:'0'},supported_parameters:['response_format']},
+    {id:'anthropic/claude-new',context_length:131072,pricing:{prompt:'0',completion:'0'}},
+  ]})});
+  try {
+    const cwd = reset({team:{free:'off'}});
+    const f = fixture(cwd, {selects:[
+      (title, options) => rowOption(options, ROW_LABELS.decisionSubagent),
+      (title, options) => { assert.equal(options[0], 'Same as main decision'); assert.ok(options.includes('Kev (jaredpalmer/kev-4b)')); assert.ok(!options.some(x => /claude|test\/model/i.test(x))); return options.find(x => x.includes('openrouter/qwen/live-32b')); },
+      (title, options) => rowOption(options, ROW_LABELS.decisionSubsubagent),
+      (title, options) => { assert.equal(options[0], 'Same as subagent decision'); return options[0]; },
+      'Done',
+    ]});
+    await f.command.handler('', f.ctx);
+    assert.deepEqual(readAgentSettings().team, {free:'off',decisionSubagent:'openrouter/qwen/live-32b',decisionSubsubagent:'inherit'});
+  } finally { globalThis.fetch = original; }
 });

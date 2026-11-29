@@ -183,7 +183,7 @@ function executeCommand(commandConfig) {
         return commandResultCache.get(commandConfig);
     }
     const result = executeCommandUncached(commandConfig);
-    commandResultCache.set(commandConfig, result);
+    if (typeof result === "string" && result.length > 0) commandResultCache.set(commandConfig, result);
     return result;
 }
 /**

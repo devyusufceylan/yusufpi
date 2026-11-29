@@ -29,7 +29,7 @@ export class RetryStatusIndicator extends StatusIndicator {
     constructor(ui, attempt, maxAttempts, delayMs, rateLimitedProvider) {
         // A rate limit is retried until it clears (no attempt cap), and the provider's raw error names
         // no provider ("openai_rate_limit" from any OpenAI-compatible API): say whose limit it is.
-        const retryMessage = (seconds) => `${rateLimitedProvider ? `${rateLimitedProvider} rate limit, retry ${attempt}` : `Retrying (${attempt}/${maxAttempts})`} in ${seconds}s... (${keyText("app.interrupt")} to cancel)`;
+        const retryMessage = (seconds) => `${rateLimitedProvider ? `${rateLimitedProvider} rate limit, retry ${attempt}` : `Retrying (${attempt}/${maxAttempts})`} in ${seconds}s · ${keyText("app.interrupt")} to cancel`;
         super("retry", ui, (spinner) => theme.fg("warning", spinner), (text) => theme.fg("muted", text), retryMessage(Math.ceil(delayMs / 1000)));
         this.countdown = new CountdownTimer(delayMs, ui, (seconds) => {
             this.setMessage(retryMessage(seconds));
@@ -45,16 +45,16 @@ export class RetryStatusIndicator extends StatusIndicator {
 }
 export class CompactionStatusIndicator extends StatusIndicator {
     constructor(ui, reason) {
-        const cancelHint = `(${keyText("app.interrupt")} to cancel)`;
+        const cancelHint = `${keyText("app.interrupt")} to cancel`;
         const label = reason === "manual"
-            ? `Compacting context... ${cancelHint}`
-            : `${reason === "overflow" ? "Context overflow detected, " : ""}Auto-compacting... ${cancelHint}`;
+            ? `Compacting context · ${cancelHint}`
+            : `${reason === "overflow" ? "Context overflow detected, " : ""}Auto-compacting · ${cancelHint}`;
         super("compaction", ui, (spinner) => theme.fg("accent", spinner), (text) => theme.fg("muted", text), label);
     }
 }
 export class BranchSummaryStatusIndicator extends StatusIndicator {
     constructor(ui) {
-        super("branchSummary", ui, (spinner) => theme.fg("accent", spinner), (text) => theme.fg("muted", text), `Summarizing branch... (${keyText("app.interrupt")} to cancel)`);
+        super("branchSummary", ui, (spinner) => theme.fg("accent", spinner), (text) => theme.fg("muted", text), `Summarizing branch · ${keyText("app.interrupt")} to cancel`);
     }
 }
 export class IdleStatus {

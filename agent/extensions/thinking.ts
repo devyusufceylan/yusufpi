@@ -7,7 +7,7 @@
  * default thinking never engages and /thinking refuses mid-range levels
  * ("Unknown thinking level"). This tiny command is a decoupled knob: it reads
  * the active level, shows what's reachable for the current model, and lets you
- * set any level (pi clamps to the model's real capabilities). Native /thinking
+ * set a supported level. Native /thinking
  * is left untouched.
  *
  *   /effort           list current + available levels
@@ -64,6 +64,12 @@ export default function thinkingExtension(pi: ExtensionAPI) {
 					`Unknown level "${arg}". Valid: ${LEVELS.join(", ")}`,
 					"error",
 				);
+				return;
+			}
+			const levels = available(ctx.model);
+			if (!levels.includes(arg)) {
+				const reason = ctx.model?.reasoning ? `This model does not support "${arg}".` : "This model does not support reasoning.";
+				ctx.ui.notify(`${reason} Available: ${levels.join(", ")}`, "error");
 				return;
 			}
 			const prev = pi.getThinkingLevel();

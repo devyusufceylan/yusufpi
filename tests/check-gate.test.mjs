@@ -591,3 +591,18 @@ test('a docs site page is a page; the user ban on running reaches other owners',
   ledger.newPrompt('Write the parser and run the tests.');
   assert.equal(ledger.checksForbidden(), false);
 });
+
+test('completed output paths are evicted before an older running check', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cg-evict-'));
+  try {
+    const file = join(dir, 'output'); writeFileSync(file, 'Tests: 2 failed, 7 passed\n');
+    const h = await start(); await h.edit('/p/src/a.ts');
+    const run = (id, command) => h.fire('tool_result', { toolName: 'bg_run', input: { command }, details: { task: { id, status: 'running', outputPath: file } }, content: [], isError: false });
+    await run('check', 'npm test 2>&1 | tail -5');
+    for (let i = 0; i < 31; i++) { await run(`other${i}`, 'echo hello'); h.terminal({ id: `other${i}`, status: 'completed', exitCode: 0 }); }
+    await run('new', 'echo hello');
+    h.terminal({ id: 'check', status: 'completed', exitCode: 0 });
+    await h.reply(); await h.settle();
+    assert.match(h.sent[0]?.message.content ?? '', /The last check failed/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

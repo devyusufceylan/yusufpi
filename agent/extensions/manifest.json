@@ -83,6 +83,7 @@
     "creative-direction.ts",
     "creative-evidence.ts",
     "creative-qa.ts",
+    "decision-models.ts",
     "deliverable-inspect.ts",
     "deliverable-ledger.ts",
     "design-direction.ts",

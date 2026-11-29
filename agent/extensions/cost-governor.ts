@@ -57,6 +57,7 @@ import { createCacheSentinel, describeCacheMisses } from "./lib/cache-sentinel.t
 import { cacheProfileFor } from "./lib/lean-policy.ts";
 import { jevEnabled } from "./lib/jev-client.ts";
 import { askEffortJudge } from "./lib/effort-judge.ts";
+import type { DecisionTier } from "./lib/team.ts";
 import { askTypedDecision } from "./lib/micro-intelligence/jev-decisions.ts";
 import { ownBrief } from "./pi-subagents/src/runs/shared/session-siblings.ts";
 import {
@@ -729,6 +730,8 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			return;
 		}
 		const deadline = AbortSignal.timeout(EFFORT_JUDGE_TIMEOUT_MS);
+		const decisionTier: DecisionTier = process.env.PI_SUBAGENT_CHILD !== "1" ? "main"
+			: Number(process.env.PI_SUBAGENT_PARENT_DEPTH || "1") >= 2 ? "subsubagent" : "subagent";
 		const signal = event?.signal ? AbortSignal.any([event.signal, deadline]) : deadline;
 		const judged = await askTypedDecision(
 			assignment ? "assignment-tier" : "effort-tier",
@@ -736,6 +739,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			{
 				judge: (site, state, questions, options) => askEffortJudge(ctx, site, state, questions, {
 					pi,
+					tier: decisionTier,
 					signal: options?.signal,
 					timeoutMs: EFFORT_JUDGE_TIMEOUT_MS,
 				}),

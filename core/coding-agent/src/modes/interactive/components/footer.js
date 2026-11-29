@@ -190,7 +190,7 @@ export class FooterComponent {
         if (branch) location += ` (${branch})`;
         const sessionName = sanitizeStatusText(snapshot.name);
         if (sessionName) location += ` · ${sessionName}`;
-        lines.push(dim(truncateToWidth(location, width, "…")));
+        lines.push(theme.fg("text", truncateToWidth(location, width, "…")));
 
         // Keep the selected model and effort visible even when KPI traffic grows.
         const modelName = sanitizeStatusText(state.model?.id || "no-model");
@@ -201,8 +201,8 @@ export class FooterComponent {
             && visibleWidth(`${provider}/${modelName}  ${thinking}`) <= width) modelLabel = `${provider}/${modelName}`;
         if (thinking && visibleWidth(thinking) + 2 < width) {
             modelLabel = truncateToWidth(modelLabel, width - visibleWidth(thinking) - 2, "…");
-            lines.push(dim(modelLabel) + " ".repeat(width - visibleWidth(modelLabel) - visibleWidth(thinking)) + theme.fg("muted", thinking));
-        } else lines.push(dim(truncateToWidth(modelLabel, width, "…")));
+            lines.push(theme.fg("accent", modelLabel) + " ".repeat(width - visibleWidth(modelLabel) - visibleWidth(thinking)) + theme.fg("muted", thinking));
+        } else lines.push(theme.fg("accent", truncateToWidth(modelLabel, width, "…")));
 
         const contextLabel = `Context ${contextPercent}${contextPercent === "?" ? "" : "%"}${width >= 60 || this.expanded ? `/${formatTokens(contextWindow)}` : ""}`;
         const contextTone = contextPercentValue > 90 ? "error" : contextPercentValue > 70 ? "warning" : "dim";

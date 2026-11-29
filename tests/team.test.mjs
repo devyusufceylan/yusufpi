@@ -35,7 +35,7 @@ test('no block resolves to today: every role inherits the session model', () => 
   const cwd = reset();
   const config = team.loadTeamConfig(cwd);
   assert.deepEqual(config.team, {
-    helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', subscriptionPoints: 3, roles: {},
+    helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', decisionSubagent: 'inherit', decisionSubsubagent: 'inherit', subscriptionPoints: 3, roles: {},
     maxThinking: { helper: 'xhigh', legwork: 'high' }, sideCalls: 'legwork', free: 'on', paidVendors: 'block',
   });
   assert.deepEqual(config.run, { softMinutes: 60, softUsd: 1 });

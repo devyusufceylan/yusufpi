@@ -189,7 +189,8 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
     for (;;) {
         const response = await produce();
         /* PI_AUX_EMPTY_RESPONSE */
-        if (policy?.enabled === true && response.stopReason === "stop") isRetryableAssistantError(response);
+        const emptyResponseRetryable = policy?.enabled === true && response.stopReason === "stop"
+            ? isRetryableAssistantError(response) : undefined;
         // Abort: terminal but not successful. Never retry an aborted message.
         if (response.stopReason === "aborted") {
             if (lastRetry)
@@ -207,7 +208,7 @@ export async function retryAssistantCall(produce, policy, signal, callbacks) {
             return response;
         }
         // Non-retryable errors return immediately.
-        if (!isRetryableAssistantError(response)) {
+        if (!(emptyResponseRetryable ?? isRetryableAssistantError(response))) {
             if (lastRetry)
                 await callbacks?.onRetryFinished?.(false, lastRetry.attempt, response.errorMessage);
             return response;

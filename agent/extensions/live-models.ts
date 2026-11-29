@@ -89,6 +89,21 @@ const DEFAULT_APIS: Record<string, string> = {
 	meta: "openai-responses",
 };
 
+type ModelsJson = { providers?: Record<string, { api?: string; baseUrl?: string; compat?: Record<string, unknown> }> };
+let modelsJsonMemo: { path: string; mtimeMs: number; ctimeMs: number; mode: number; size: number; value: ModelsJson } | undefined;
+export function readModelsJson(path: string): ModelsJson {
+	try {
+		const { mtimeMs, ctimeMs, mode, size } = statSync(path);
+		if (modelsJsonMemo?.path === path && modelsJsonMemo.mtimeMs === mtimeMs && modelsJsonMemo.ctimeMs === ctimeMs && modelsJsonMemo.mode === mode && modelsJsonMemo.size === size) return modelsJsonMemo.value;
+		const value = JSON.parse(readFileSync(path, "utf-8")) as ModelsJson;
+		modelsJsonMemo = { path, mtimeMs, ctimeMs, mode, size, value };
+		return value;
+	} catch {
+		modelsJsonMemo = undefined;
+		throw new Error("Unable to read models.json");
+	}
+}
+
 /**
  * api/baseUrl for the composed provider.
  * WHY: applyExtension requires per-model api/baseUrl when the extension
@@ -98,9 +113,7 @@ const DEFAULT_APIS: Record<string, string> = {
  */
 function wireFor(providerId: string): { api: string; baseUrl: string } {
 	try {
-		const json = JSON.parse(readFileSync(MODELS_JSON, "utf-8")) as {
-			providers?: Record<string, { api?: string; baseUrl?: string }>;
-		};
+		const json = readModelsJson(MODELS_JSON);
 		const p = json.providers?.[providerId];
 		return {
 			api: p?.api ?? DEFAULT_APIS[providerId] ?? "openai-completions",
@@ -363,9 +376,7 @@ function storeModels(providerId: string): Map<string, LiveCatalogModel> {
 /** models.json provider-level compat (applyExtension does not fold it in). */
 function providerJsonCompat(providerId: string): Record<string, unknown> {
 	try {
-		const json = JSON.parse(
-			readFileSync(join(AGENT_DIR, "models.json"), "utf-8"),
-		) as { providers?: Record<string, { compat?: Record<string, unknown> }> };
+		const json = readModelsJson(MODELS_JSON);
 		return json.providers?.[providerId]?.compat ?? {};
 	} catch {
 		return {};

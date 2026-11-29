@@ -1,0 +1,98 @@
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createJiti } from 'jiti';
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'decision-models-'));
+process.env.PI_CODING_AGENT_DIR = dir;
+delete process.env.PI_OFFLINE;
+delete process.env.PI_JEV;
+delete process.env.PI_DECISIONS_SENSITIVE;
+after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const jiti = createJiti(import.meta.dirname);
+const { resolveDecisionSetting, parseTeamPatch, mergeTeamPatches } = await jiti.import('../agent/extensions/lib/team.ts');
+const { rankOpenRouterDecisionModels, loadLiveDecisionModelOptions } = await jiti.import('../agent/extensions/lib/decision-models.ts');
+const { askEffortJudge } = await jiti.import('../agent/extensions/lib/effort-judge.ts');
+
+test('decision tiers inherit and override independently', () => {
+  const team = mergeTeamPatches(parseTeamPatch({ team: { decision: 'jev', decisionSubagent: 'kev', decisionSubsubagent: 'inherit' } }, 'test')).team;
+  assert.equal(resolveDecisionSetting(team), 'jev');
+  assert.equal(resolveDecisionSetting(team, 'subagent'), 'kev');
+  assert.equal(resolveDecisionSetting(team, 'subsubagent'), 'kev');
+  team.decisionSubagent = 'inherit';
+  assert.equal(resolveDecisionSetting(team, 'subsubagent'), 'jev');
+  team.decisionSubsubagent = 'pplx';
+  assert.equal(resolveDecisionSetting(team, 'subsubagent'), 'pplx');
+  assert.throws(() => parseTeamPatch({team:{decisionSubagent:'invalid'}}, 'test'));
+});
+
+const model = (id, prompt, extra = {}) => ({id, name:id, context_length:131072, created: 1760000000, architecture:{output_modalities:['text']}, pricing:{prompt:String(prompt), completion:String(prompt * 2), request:'0'}, supported_parameters:['response_format'], ...extra});
+test('ranking filters unsuitable routes and orders qualified models by actual call cost', () => {
+  const rows = [model('qwen/qwen-32b', 0.000001), model('deepseek/flash', 0), model('qwen/qwen-3b', 0), model('anthropic/claude-4', 0), model('openai/gpt-5', 0), model('google/gemini-3', 0), model('qwen/reasoner', 0, {reasoning:{mandatory:true}}), model('qwen/image', 0, {architecture:{output_modalities:['image']}}), model('qwen/short', 0, {context_length:4096}), model('qwen/external', 0, {provider:'other'}), model('unknown/model',0,{context_length:16000,supported_parameters:[]})];
+  const ranked = rankOpenRouterDecisionModels(rows, {paidVendors:'block', now: 1770000000000});
+  assert.deepEqual(ranked.map(x => x.value), ['openrouter/deepseek/flash', 'openrouter/qwen/qwen-32b', 'openrouter/unknown/model']);
+  assert.equal(ranked[0].pricePerM, 0);
+  assert.equal(rankOpenRouterDecisionModels([rows[3]], {paidVendors:'allow'})[0].value, 'openrouter/anthropic/claude-4');
+});
+
+test('offline catalog uses only eligible registry models and supplies controls', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => { throw Error('offline'); };
+  try {
+    const options = await loadLiveDecisionModelOptions({registry:{getAvailable:()=>[{provider:'openrouter',id:'qwen/qwen-32b',contextWindow:65536,cost:{input:0.1,output:0.2}}, {provider:'other',id:'qwen/qwen-32b',contextWindow:65536,cost:{input:0,output:0}}]}});
+    assert.deepEqual(options.map(x=>x.value), ['auto','jev','kev','pplx','openrouter/qwen/qwen-32b','off']);
+  } finally { globalThis.fetch = original; }
+});
+
+test('expired models and mandatory reasoning are excluded; request charges affect ranking', () => {
+  const rows = [model('qwen/expired', 0, {expiration_date:'2020-01-01'}), model('qwen/deprecated', 0, {deprecation:{deprecation_date:'2020-01-01'}}), model('qwen/thinking:thinking', 0), model('qwen/request-fee', 0, {pricing:{prompt:'0',completion:'0',request:'0.1'}}), model('qwen/cheap', 0.000001)];
+  assert.deepEqual(rankOpenRouterDecisionModels(rows, {now:1770000000000}).map(x=>x.value), ['openrouter/qwen/cheap','openrouter/qwen/request-fee']);
+});
+
+test('live catalog is cached while policy is applied on each read', async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return {ok:true,json:async()=>({data:[model('anthropic/claude-4',0),model('qwen/qwen-32b',0)]})}; };
+  try {
+    const blocked = await loadLiveDecisionModelOptions({paidVendors:'block'});
+    const allowed = await loadLiveDecisionModelOptions({paidVendors:'allow'});
+    assert.equal(calls, 1);
+    assert.equal(blocked.some(x=>x.value === 'openrouter/anthropic/claude-4'),false);
+    assert.equal(allowed.some(x=>x.value === 'openrouter/anthropic/claude-4'),true);
+  } finally { globalThis.fetch = original; }
+});
+
+test('judge resolves tiers, parses fenced JSON and refuses other providers', async () => {
+  fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'off',decisionSubagent:'openrouter/qwen/qwen-32b',decisionSubsubagent:'inherit'}}));
+  const open = {provider:'openrouter',id:'qwen/qwen-32b',api:'openai-completions',maxTokens:1000};
+  const other = {provider:'other',id:'qwen-32b',api:'openai-completions',maxTokens:1000};
+  let calls = 0;
+  const ctx = {cwd:dir,modelRegistry:{getAvailable:()=>[open,other],completeSimple:async () => {calls++; return {stopReason:'stop',content:[{type:'text',text:'  ```json\n{"simple":0.8}\n```  '}]};}}};
+  const q = {simple:{type:'noul',instructions:'Simple?'}};
+  assert.equal((await askEffortJudge(ctx,'tier-test',{request:'repair typo'},q,{})).skipped,'disabled');
+  assert.equal((await askEffortJudge(ctx,'tier-test',{request:'repair typo'},q,{tier:'subagent'})).answers.simple.noul,0.8);
+  assert.throws(() => parseTeamPatch({team:{decisionSubsubagent:'other/qwen-32b'}}, 'test'));
+  assert.throws(() => parseTeamPatch({team:{decision:'inherit'}}, 'test'));
+  assert.equal(calls,1);
+});
+
+
+test('live-only route dispatches for an inheriting sub-subagent and respects policy', async () => {
+  fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'off',decisionSubagent:'openrouter/qwen/live-only',decisionSubsubagent:'inherit'}}));
+  const template = {provider:'openrouter',id:'qwen/existing',api:'openai-completions',baseUrl:'https://openrouter.ai/api/v1',headers:{'X-Test':'yes'},compat:{supportsStore:false}};
+  let sent;
+  const ctx = {cwd:dir,modelRegistry:{getAvailable:()=>[template],completeSimple:async (m) => {sent=m; return {stopReason:'stop',content:[{type:'text',text:'{"simple":0.9}'}]};}}};
+  const q = {simple:{type:'noul',instructions:'Simple?'}};
+  assert.equal((await askEffortJudge(ctx,'live-only',{request:'fix typo'},q,{tier:'subsubagent'})).ok,true);
+  assert.equal(sent.id,'qwen/live-only');
+  assert.equal(sent.provider,'openrouter');
+  assert.deepEqual(sent.headers,template.headers);
+  fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'openrouter/auto',decisionSubagent:'inherit',decisionSubsubagent:'inherit'}}));
+  assert.equal((await askEffortJudge(ctx,'single-seg-live',{request:'fix typo'},q,{tier:'subsubagent'})).ok,true);
+  assert.equal(sent.id,'auto');
+  assert.equal(sent.provider,'openrouter');
+  fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'openrouter/anthropic/claude-new'}}));
+  assert.equal((await askEffortJudge(ctx,'blocked-live',{request:'fix typo'},q,{})).skipped,'decision-route-blocked');
+});

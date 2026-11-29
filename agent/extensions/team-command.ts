@@ -20,7 +20,7 @@ import {
 	type ExtensionAPI,
 	type ExtensionCommandContext,
 } from "@yunuspi/coding-agent";
-import { Container, Input, SelectList, Spacer, Text, fuzzyFilter, getKeybindings } from "@yunuspi/tui";
+import { Container, Input, SelectList, Spacer, Text, fuzzyFilter, getKeybindings, visibleWidth } from "@yunuspi/tui";
 import {
 	BUILTIN_AGENT_ROLES,
 	FREE_SETTINGS,
@@ -33,6 +33,7 @@ import {
 	type TeamPatch,
 	type TeamRole,
 } from "./lib/team.ts";
+import { loadLiveDecisionModelOptions } from "./lib/decision-models.ts";
 import { freeSummary } from "./lib/free-models.ts";
 import { tierOptions, type TierOption } from "./lib/model-tiers.ts";
 import { paidRouteRefusal, type PolicyModel } from "./lib/vendor-policy.ts";
@@ -42,21 +43,12 @@ import { THINKING_LEVELS } from "./pi-subagents/src/shared/model-info.ts";
 export const USAGE = "Usage: /team [show]";
 
 export const ROW_LABELS = {
-	helper: "Helper model: long stretches that need judgment (worker, reviewer)",
-	legwork: "Legwork model: finding, reading, checks, mechanical edits (scout, researcher, delegate)",
-	sublegwork: "Sub-legwork model: legwork children launched by a legwork child",
-	advisor: "Advisor model: answers one hard question",
-	decision: "Decision model: effort for prompts, agents and advisor questions",
-	consultant: "Consultant model: a second model that answers one hard question",
-	helperThinking: "Helper thinking ceiling",
-	legworkThinking: "Legwork thinking ceiling",
-	sideCalls: "Side calls (observer notes, memory summaries) run on",
-	free: "Free models: legwork children use OpenRouter's free models while the day's free requests last",
-	subscriptionPoints: "ChatGPT quota points one session may add before helpers fall back to legwork",
-	paidVendors: "Claude, GPT and Gemini outside a subscription (OpenRouter, API keys)",
-	minutes: "Run budget: minutes",
-	usd: "Run budget: dollars",
-	roles: "Agent roles",
+ helper: "Helper model", legwork: "Legwork model", sublegwork: "Sub-legwork model",
+ advisor: "Advisor model", consultant: "Consultant model", decision: "Main decision model",
+ decisionSubagent: "Subagent decision model", decisionSubsubagent: "Sub-subagent decision model",
+ helperThinking: "Helper thinking ceiling", legworkThinking: "Legwork thinking ceiling",
+ sideCalls: "Side calls", free: "Free models", subscriptionPoints: "ChatGPT quota points per session",
+ paidVendors: "Paid Claude, GPT and Gemini", minutes: "Run budget: minutes", usd: "Run budget: dollars", roles: "Agent roles",
 } as const;
 
 export type TeamRowId = keyof typeof ROW_LABELS;
@@ -67,6 +59,8 @@ export const ROW_ORDER: readonly TeamRowId[] = [
 	"advisor",
 	"consultant",
 	"decision",
+	"decisionSubagent",
+	"decisionSubsubagent",
 	"helperThinking",
 	"legworkThinking",
 	"sideCalls",
@@ -91,7 +85,7 @@ export interface TeamChange {
 	agent?: string;
 }
 
-export type ModelRowId = "helper" | "legwork" | "sublegwork" | "advisor" | "consultant" | "decision";
+export type ModelRowId = "helper" | "legwork" | "sublegwork" | "advisor" | "consultant" | "decision" | "decisionSubagent" | "decisionSubsubagent";
 const modelText = (setting: string, inheritText = "same as the session"): string => (setting === "inherit" ? inheritText : setting);
 const budgetText = (value: number): string => (value === 0 ? "off" : String(value));
 
@@ -122,6 +116,10 @@ export function teamRows(config: TeamConfig, freeText: string = config.team.free
 			case "decision":
 			case "consultant":
 				return { id, label, value: modelText(team[id]) };
+			case "decisionSubagent":
+				return { id, label, value: modelText(team[id], "same as main decision") };
+			case "decisionSubsubagent":
+				return { id, label, value: modelText(team[id], "same as subagent decision") };
 			case "sublegwork":
 				return { id, label, value: modelText(team.sublegwork, "same as legwork") };
 			case "helperThinking":
@@ -151,8 +149,8 @@ export function teamRows(config: TeamConfig, freeText: string = config.team.free
 }
 
 function aligned(rows: [string, string][]): string {
-	const width = Math.max(...rows.map(([label]) => label.length));
-	return rows.map(([label, value]) => `${label.padEnd(width)}  ${value}`).join("\n");
+	const width = Math.max(...rows.map(([label]) => visibleWidth(label)));
+	return rows.map(([label, value]) => `${label}${" ".repeat(Math.max(0, width - visibleWidth(label)))}  ${value}`).join("\n");
 }
 
 /** `/team show`: the effective values as short aligned lines, with no UI. */
@@ -165,6 +163,8 @@ export function showText(config: TeamConfig, freeText: string = config.team.free
 		["Advisor model", team.advisor],
 		["Consultant model", team.consultant],
 		["Decision model", team.decision],
+		["Subagent decision model", modelText(team.decisionSubagent, "same as main decision")],
+		["Sub-subagent decision model", modelText(team.decisionSubsubagent, "same as subagent decision")],
 		["Helper thinking ceiling", team.maxThinking.helper],
 		["Legwork thinking ceiling", team.maxThinking.legwork],
 		["Side calls", team.sideCalls],
@@ -175,8 +175,8 @@ export function showText(config: TeamConfig, freeText: string = config.team.free
 		["Run budget dollars", budgetText(run.softUsd)],
 	];
 	const roles = effectiveRoles(team.roles);
-	const roleWidth = Math.max(...roles.map(([agent]) => agent.length));
-	const roleLines = roles.map(([agent, role]) => `  ${agent.padEnd(roleWidth)}  ${role}`);
+	const roleWidth = Math.max(...roles.map(([agent]) => visibleWidth(agent)));
+	const roleLines = roles.map(([agent, role]) => `  ${agent}${" ".repeat(Math.max(0, roleWidth - visibleWidth(agent)))}  ${role}`);
 	return [aligned(rows), "Agent roles", ...roleLines].join("\n");
 }
 
@@ -228,24 +228,27 @@ export function filterModelOptions(options: readonly string[], query: string, na
 }
 
 /** The model picker: type to narrow the list, arrows to move, Enter to choose. */
-function pickModel(ctx: ExtensionCommandContext, title: string, options: string[], current: string, names: ReadonlyMap<string, string>): Promise<string | undefined> {
+function pickModel(ctx: ExtensionCommandContext, title: string, options: string[], current: string, names: ReadonlyMap<string, string>, decision = false): Promise<string | undefined> {
 	return ctx.ui.custom<string | undefined>((tui, theme, _keys, done) => {
 		const box = new Container();
 		const input = new Input();
 		const listArea = new Container();
+		const summary = new Container();
 		let list: SelectList | undefined;
 		let query = "";
 		input.focused = true;
 		const fill = () => {
 			listArea.clear();
 			const shown = filterModelOptions(options, query, names);
+			summary.clear();
+			summary.addChild(new Text(theme.fg("muted", `${decision ? "OpenRouter · best value first · " : ""}showing ${shown.length} of ${options.length}`), 1, 0));
 			if (!shown.length) {
 				list = undefined;
 				listArea.addChild(new Text(theme.fg("muted", "  No model matches."), 0, 0));
 				return;
 			}
 			list = new SelectList(
-				shown.map((option) => ({ value: option, label: option, description: option === current ? "current" : names.get(option) })),
+				shown.map((option) => ({ value: option, label: option, description: [names.get(option), option === current ? "current" : undefined].filter(Boolean).join(" · ") || undefined })),
 				12,
 				getSelectListTheme(),
 			);
@@ -257,6 +260,7 @@ function pickModel(ctx: ExtensionCommandContext, title: string, options: string[
 		};
 		box.addChild(new DynamicBorder());
 		box.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
+		box.addChild(summary);
 		box.addChild(new Spacer(1));
 		box.addChild(input);
 		box.addChild(new Spacer(1));
@@ -305,6 +309,8 @@ export function withTeamChange(patch: TeamPatch, change: TeamChange): TeamPatch 
 		case "sublegwork":
 		case "advisor":
 		case "decision":
+		case "decisionSubagent":
+		case "decisionSubsubagent":
 		case "consultant":
 			next.team[change.row] = String(change.value);
 			return next;
@@ -384,18 +390,33 @@ async function chooseChange(
 	selectors: readonly TierOption[] = [],
 ): Promise<TeamChange | undefined> {
 	switch (row.id) {
+		case "decision":
+		case "decisionSubagent":
+		case "decisionSubsubagent": {
+			const current = config.team[row.id];
+			const catalog = await loadLiveDecisionModelOptions({ paidVendors: config.team.paidVendors, registry: ctx.modelRegistry });
+			const inherited = row.id === "decisionSubagent" ? "Same as main decision" : row.id === "decisionSubsubagent" ? "Same as subagent decision" : undefined;
+			const entries = [...(inherited ? [{ value: "inherit", label: inherited, description: "" }] : []), ...catalog.map(option => ({ ...option, label: option.value.startsWith("openrouter/") ? `${option.label} (${option.value})` : option.label }))];
+			const options = entries.map(entry => entry.label);
+			const names = new Map(entries.map(entry => [entry.label, [entry.description, "badge" in entry ? entry.badge : undefined, "pricePerM" in entry && entry.pricePerM === 0 ? "Free" : undefined, "category" in entry && entry.category === "recommended" && entry.pricePerM !== 0 ? "Top value" : undefined].filter(Boolean).join(" · ")]));
+			const shownCurrent = entries.find(entry => entry.value === current)?.label ?? "";
+			const picked = ctx.mode === "rpc" || typeof ctx.ui.custom !== "function"
+				? await ctx.ui.select(row.label, options)
+				: await pickModel(ctx, row.label, options, shownCurrent, names, true);
+			const entry = entries.find(item => item.label === picked);
+			return entry ? { row: row.id, value: entry.value } : undefined;
+		}
 		case "helper":
 		case "legwork":
 		case "sublegwork":
 		case "advisor":
-		case "decision":
 		case "consultant": {
 			const current = config.team[row.id];
 			const options = modelChoices(row.id, current, models.map((model) => model.route), selectors.map((selector) => selector.setting));
 			const names = new Map(models.filter((model) => model.name && model.name !== model.route).map((model) => [model.route, model.name as string]));
 			for (const selector of selectors) names.set(selector.setting, selector.label);
 			// RPC clients (the desktop app) draw their own pickers and only answer plain selects.
-			const shownCurrent = row.id === "decision" ? options.find(option => modelChoiceValue(option) === current) ?? current : current === "inherit" || current === "off" ? options[0] : current;
+			const shownCurrent = current === "inherit" || current === "off" ? options[0] : current;
 			const picked =
 				ctx.mode === "rpc" || typeof ctx.ui.custom !== "function"
 					? await ctx.ui.select(row.label, options)
