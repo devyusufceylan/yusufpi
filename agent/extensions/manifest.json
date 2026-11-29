@@ -89,6 +89,7 @@
     "design-studio.ts",
     "diagnostic-provenance.ts",
     "disk-guard.ts",
+    "effort-judge.ts",
     "effort-policy.mjs",
     "execution-evidence.ts",
     "git-authority.ts",
