@@ -46,6 +46,7 @@ export const ROW_LABELS = {
 	legwork: "Legwork model: finding, reading, checks, mechanical edits (scout, researcher, delegate)",
 	sublegwork: "Sub-legwork model: legwork children launched by a legwork child",
 	advisor: "Advisor model: answers one hard question",
+	decision: "Decision model: effort for prompts, agents and advisor questions",
 	consultant: "Consultant model: a second model that answers one hard question",
 	helperThinking: "Helper thinking ceiling",
 	legworkThinking: "Legwork thinking ceiling",
@@ -65,6 +66,7 @@ export const ROW_ORDER: readonly TeamRowId[] = [
 	"sublegwork",
 	"advisor",
 	"consultant",
+	"decision",
 	"helperThinking",
 	"legworkThinking",
 	"sideCalls",
@@ -89,7 +91,7 @@ export interface TeamChange {
 	agent?: string;
 }
 
-export type ModelRowId = "helper" | "legwork" | "sublegwork" | "advisor" | "consultant";
+export type ModelRowId = "helper" | "legwork" | "sublegwork" | "advisor" | "consultant" | "decision";
 const modelText = (setting: string, inheritText = "same as the session"): string => (setting === "inherit" ? inheritText : setting);
 const budgetText = (value: number): string => (value === 0 ? "off" : String(value));
 
@@ -117,6 +119,7 @@ export function teamRows(config: TeamConfig, freeText: string = config.team.free
 			case "helper":
 			case "legwork":
 			case "advisor":
+			case "decision":
 			case "consultant":
 				return { id, label, value: modelText(team[id]) };
 			case "sublegwork":
@@ -161,6 +164,7 @@ export function showText(config: TeamConfig, freeText: string = config.team.free
 		["Sub-legwork model", modelText(team.sublegwork, "same as legwork")],
 		["Advisor model", team.advisor],
 		["Consultant model", team.consultant],
+		["Decision model", team.decision],
 		["Helper thinking ceiling", team.maxThinking.helper],
 		["Legwork thinking ceiling", team.maxThinking.legwork],
 		["Side calls", team.sideCalls],
@@ -178,6 +182,7 @@ export function showText(config: TeamConfig, freeText: string = config.team.free
 
 /** Options for a model row: the row's own first choice, the tier selectors, every available model, then the stored one. */
 export function modelChoices(row: ModelRowId, current: string, models: readonly string[], selectors: readonly string[] = []): string[] {
+	if (row === "decision") return [...new Set(["Auto (Jev/Kev)", "Jev only", "Kev only", "Off", ...selectors, ...models, ...(["auto", "jev", "kev", "off"].includes(current) ? [] : [current])])];
 	const first = row === "advisor" || row === "consultant" ? "Off" : row === "sublegwork" ? "Same as legwork" : "Same as the session";
 	const options = [first];
 	for (const route of [...selectors, ...models]) if (!options.includes(route)) options.push(route);
@@ -188,6 +193,9 @@ export function modelChoices(row: ModelRowId, current: string, models: readonly 
 /** The stored value an option stands for. */
 export function modelChoiceValue(option: string): string {
 	if (option === "Same as the session" || option === "Same as legwork") return "inherit";
+	if (option === "Auto (Jev/Kev)") return "auto";
+	if (option === "Jev only") return "jev";
+	if (option === "Kev only") return "kev";
 	if (option === "Off") return "off";
 	return option;
 }
@@ -296,6 +304,7 @@ export function withTeamChange(patch: TeamPatch, change: TeamChange): TeamPatch 
 		case "legwork":
 		case "sublegwork":
 		case "advisor":
+		case "decision":
 		case "consultant":
 			next.team[change.row] = String(change.value);
 			return next;
@@ -379,13 +388,14 @@ async function chooseChange(
 		case "legwork":
 		case "sublegwork":
 		case "advisor":
+		case "decision":
 		case "consultant": {
 			const current = config.team[row.id];
 			const options = modelChoices(row.id, current, models.map((model) => model.route), selectors.map((selector) => selector.setting));
 			const names = new Map(models.filter((model) => model.name && model.name !== model.route).map((model) => [model.route, model.name as string]));
 			for (const selector of selectors) names.set(selector.setting, selector.label);
 			// RPC clients (the desktop app) draw their own pickers and only answer plain selects.
-			const shownCurrent = current === "inherit" || current === "off" ? options[0] : current;
+			const shownCurrent = row.id === "decision" ? options.find(option => modelChoiceValue(option) === current) ?? current : current === "inherit" || current === "off" ? options[0] : current;
 			const picked =
 				ctx.mode === "rpc" || typeof ctx.ui.custom !== "function"
 					? await ctx.ui.select(row.label, options)

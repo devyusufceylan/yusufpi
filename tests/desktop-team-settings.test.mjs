@@ -11,7 +11,7 @@ const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi-team-catalo
 const role = key => TEAM_ROLES.find(candidate => candidate.key === key);
 const models = [{ provider: 'desktop-example', id: 'desktop-fixture' }, { provider: 'openrouter', id: 'vendor/model-a' }];
 
-const defaults = { helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', paidVendors: 'block', subscriptionPoints: 3 };
+const defaults = { helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', paidVendors: 'block', subscriptionPoints: 3 };
 
 test('a missing team block reads as the session model for the working roles, no advisor or consultant, paid vendors blocked and 3 quota points', () => {
   assert.deepEqual(readTeam(undefined), defaults);
@@ -25,7 +25,7 @@ test('helper and legwork offer the session model first, sub-legwork offers legwo
   for (const key of ['helper', 'legwork']) assert.deepEqual(teamOptions(role(key), [], 'inherit')[0], { value: 'inherit', label: 'Same as the session', selected: true });
   assert.deepEqual(teamOptions(role('sublegwork'), [], 'inherit')[0], { value: 'inherit', label: 'Same as legwork', selected: true });
   for (const key of ['advisor', 'consultant']) assert.deepEqual(teamOptions(role(key), [], 'off')[0], { value: 'off', label: 'Off', selected: true });
-  assert.deepEqual(TEAM_ROLES.map(item => item.key), ['helper', 'legwork', 'sublegwork', 'advisor', 'consultant']);
+  assert.deepEqual(TEAM_ROLES.map(item => item.key), ['helper', 'legwork', 'sublegwork', 'advisor', 'consultant', 'decision']);
 });
 
 test('latest-tier selectors follow the first option and come before the exact models, each named for what it resolves to', () => {
@@ -200,4 +200,10 @@ test('an empty query puts the chosen model first and then groups by provider in 
 
 test('a query that matches nothing lists nothing rather than old models', () => {
   assert.deepEqual(rankModels(many, 'ling'), []);
+});
+
+test('decision picker offers typed judges, off, and registered models', () => {
+  assert.deepEqual(teamOptions(role('decision'), models, 'kev').map(option => option.value), ['auto', 'jev', 'kev', 'off', 'desktop-example/desktop-fixture', 'openrouter/vendor/model-a']);
+  for (const value of ['auto', 'jev', 'kev', 'off', 'openrouter/vendor/model-a']) assert.equal(validTeamValue('decision', value), true);
+  assert.equal(validTeamValue('decision', 'inherit'), false);
 });

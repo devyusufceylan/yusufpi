@@ -69,6 +69,8 @@ export interface TeamSettings {
 	advisor: string;
 	/** "off" or a model setting: a second consult model next to the advisor. */
 	consultant: string;
+	/** auto (typed Jev/Kev), jev, kev, off, or a registered model for effort decisions. */
+	decision: string;
 	/** Weekly ChatGPT-quota percentage points one session may add before helper routes on openai-codex fall back to the legwork model; 0 never falls back. */
 	subscriptionPoints: number;
 	roles: Record<string, TeamRole>;
@@ -99,6 +101,7 @@ export interface TeamPatch {
 		sublegwork?: string;
 		advisor?: string;
 		consultant?: string;
+		decision?: string;
 		subscriptionPoints?: number;
 		roles?: Record<string, TeamRole>;
 		maxThinking?: { helper?: ThinkingLevel; legwork?: ThinkingLevel };
@@ -116,6 +119,7 @@ export const DEFAULT_TEAM_CONFIG: Readonly<TeamConfig> = Object.freeze({
 		sublegwork: "inherit",
 		advisor: "off",
 		consultant: "off",
+		decision: "auto",
 		subscriptionPoints: 3,
 		roles: Object.freeze({}) as Record<string, TeamRole>,
 		maxThinking: Object.freeze({ helper: "xhigh", legwork: "high" }) as { helper: ThinkingLevel; legwork: ThinkingLevel },
@@ -127,7 +131,7 @@ export const DEFAULT_TEAM_CONFIG: Readonly<TeamConfig> = Object.freeze({
 });
 
 const MODEL_ID = /^[^\s/]+\/\S+$/;
-const TEAM_KEYS: readonly string[] = ["helper", "legwork", "advisor", "roles", "maxThinking", "sideCalls", "free", "consultant", "sublegwork", "subscriptionPoints", "paidVendors"];
+const TEAM_KEYS: readonly string[] = ["helper", "legwork", "advisor", "roles", "maxThinking", "sideCalls", "free", "consultant", "decision", "sublegwork", "subscriptionPoints", "paidVendors"];
 
 function plainObject(value: unknown): Record<string, unknown> | undefined {
 	return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
@@ -172,6 +176,13 @@ export function parseTeamPatch(settings: Record<string, unknown>, file: string):
 		if ("legwork" in team) patch.team.legwork = parseModelSetting(team.legwork, file, "team.legwork", "inherit");
 		if ("advisor" in team) patch.team.advisor = parseModelSetting(team.advisor, file, "team.advisor", "off");
 		if ("consultant" in team) patch.team.consultant = parseModelSetting(team.consultant, file, "team.consultant", "off");
+		if ("decision" in team) {
+			const choice = team.decision;
+			if (typeof choice !== "string" || !["auto", "jev", "kev", "off"].includes(choice) && !MODEL_ID.test(choice)) {
+				throw invalid(file, "team.decision", "auto, jev, kev, off, or provider/model-id");
+			}
+			patch.team.decision = choice;
+		}
 		if ("sublegwork" in team) patch.team.sublegwork = parseModelSetting(team.sublegwork, file, "team.sublegwork", "inherit");
 		if ("subscriptionPoints" in team) patch.team.subscriptionPoints = parseLimit(team.subscriptionPoints, file, "team.subscriptionPoints", "0 never falls back");
 		if ("sideCalls" in team) {
@@ -232,6 +243,7 @@ export function mergeTeamPatches(...patches: TeamPatch[]): TeamConfig {
 		if (team.sublegwork !== undefined) merged.team.sublegwork = team.sublegwork;
 		if (team.advisor !== undefined) merged.team.advisor = team.advisor;
 		if (team.consultant !== undefined) merged.team.consultant = team.consultant;
+		if (team.decision !== undefined) merged.team.decision = team.decision;
 		if (team.subscriptionPoints !== undefined) merged.team.subscriptionPoints = team.subscriptionPoints;
 		if (team.sideCalls !== undefined) merged.team.sideCalls = team.sideCalls;
 		if (team.free !== undefined) merged.team.free = team.free;

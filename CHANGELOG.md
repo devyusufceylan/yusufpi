@@ -1,3 +1,9 @@
+## 0.59.0 — A selectable decision model and smaller Read results
+
+- Choose the effort decision model from desktop Team settings or `/team`: Auto (Jev/Kev), either typed judge on its own, Off, or a registered model. The route is independent of the main model. Hard, ambiguous, manually steered, and cache-expensive effort changes still use the existing decision gates.
+- A selected chat model gets one bounded, tool-free request. Repeated validated judgments from the same session use the local cache, and an invalid, slow or blocked route leaves effort unchanged. The selector does not change authorization or safety.
+- Oversized plain-text Read and Read Many results keep an original-output spill plus a head/tail view, reducing repeated context. Short and structured results are unchanged.
+
 ## 0.58.0 — The owner's rule at every level, a cheaper first judge for workers
 
 - The good-faith rule (no deliberate weakening, no half-baked work, models collaborate) and the "iterate on the plan quickly" rule are part of every system prompt: the main session, children, children of children, reviewers and the advisor. A project or global notes file can add to them and never replaces them.

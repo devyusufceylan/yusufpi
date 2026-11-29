@@ -8,6 +8,8 @@ export const TEAM_ROLES = [
   { key: 'sublegwork', title: 'Sub-legwork', hint: 'Legwork launched by a legwork child', fallback: 'inherit', first: { value: 'inherit', label: 'Same as legwork' } },
   { key: 'advisor', title: 'Advisor', hint: 'One hard question at a time', fallback: 'off', first: { value: 'off', label: 'Off' } },
   { key: 'consultant', title: 'Consultant', hint: 'A second model for one hard question', fallback: 'off', first: { value: 'off', label: 'Off' } },
+  { key: 'decision', title: 'Decision model', hint: 'Short effort decisions for prompts, workers and advisor questions', fallback: 'auto', first: { value: 'auto', label: 'Auto (Jev/Kev)' },
+    extras: [{ value: 'jev', label: 'Jev only' }, { value: 'kev', label: 'Kev only' }, { value: 'off', label: 'Off' }] },
 ];
 
 export const PAID_VENDOR_VALUES = ['block', 'allow'];
@@ -45,7 +47,7 @@ export const teamLabel = model => `${model.provider} · ${model.id}`;
  * provider/id so the choice stays visible rather than silently reset).
  */
 export function teamOptions(role, models = [], saved, selectors = []) {
-  const options = [{ ...role.first }];
+  const options = [{ ...role.first }, ...(role.extras ?? [])];
   const seen = new Set(options.map(option => option.value));
   for (const selector of selectors) {
     if (typeof selector?.setting !== 'string' || typeof selector?.label !== 'string' || seen.has(selector.setting)) continue;
@@ -127,6 +129,7 @@ export function validTeamValue(key, value) {
   if (key === 'subscriptionPoints') return /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value));
   const role = roleFor(key);
   if (!role) return false;
+  if (key === 'decision' && ['auto', 'jev', 'kev', 'off'].includes(value)) return true;
   if (value === 'inherit') return role.fallback === 'inherit';
   if (value === 'off') return role.fallback === 'off';
   if (/\s/.test(value)) return false;

@@ -54,7 +54,8 @@ import { thinkingChangeBreaksPromptCache } from "./lib/adaptive-execution.ts";
 import { sessionObservability } from "./lib/session-observability.ts";
 import { createCacheSentinel, describeCacheMisses } from "./lib/cache-sentinel.ts";
 import { cacheProfileFor } from "./lib/lean-policy.ts";
-import { askJev, jevEnabled } from "./lib/jev-client.ts";
+import { jevEnabled } from "./lib/jev-client.ts";
+import { askEffortJudge } from "./lib/effort-judge.ts";
 import { askTypedDecision } from "./lib/micro-intelligence/jev-decisions.ts";
 import { ownBrief } from "./pi-subagents/src/runs/shared/session-siblings.ts";
 import {
@@ -396,8 +397,9 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 	const effectiveToolMax = (toolName: string): number => {
 		const base = economy ? Math.min(toolResultMax(), ECONOMY_TOOL_MAX) : toolResultMax();
 		if (toolName === "grep" || toolName === "find" || toolName === "ls") return Math.min(base, 10_000);
+		if (toolName === "read" || toolName === "read_many") return Math.min(base, economy ? 8_000 : 16_000);
 		if (toolName === "bash" || toolName === "powershell") return base;
-		return 0; // read/write/edit/test tools keep their structured contract
+		return 0; // write/edit/test and structured MCP tools keep their contracts
 	};
 
 	const notify = (ctx: any, text: string) => {
@@ -702,7 +704,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			assignment ? "assignment-tier" : "effort-tier",
 			{ state: { request: assignment ? assignmentExcerpt(prompt) : flat.slice(0, 3000) } },
 			{
-				judge: (site, state, questions, options) => askJev(site, state, questions, {
+				judge: (site, state, questions, options) => askEffortJudge(ctx, site, state, questions, {
 					pi,
 					signal: options?.signal,
 					timeoutMs: EFFORT_JUDGE_TIMEOUT_MS,
@@ -880,10 +882,13 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		const content = Array.isArray(event.content) ? event.content : [];
 		const textBlocks = content.filter((part: any) => part?.type === "text" && typeof part.text === "string");
 		if (!textBlocks.length) return undefined;
+		// Leave image/structured Read results and any provider metadata alone.
+		if (["read", "read_many"].includes(String(event?.toolName ?? "")) && textBlocks.length !== content.length) return undefined;
 		const fullText = textBlocks.map((part: any) => part.text).join("\n\n");
 		if (fullText.length <= cap) return undefined;
 		let fullPath: string | undefined = typeof event.details?.fullOutputPath === "string" ? event.details.fullOutputPath : undefined;
 		if (!fullPath) fullPath = writeSpill(fullText, ctx);
+		if (!fullPath && ["read", "read_many"].includes(String(event?.toolName ?? ""))) return undefined;
 		const marker = `\n\n[... context governor: ${fullText.length - cap > 0 ? fullText.length - cap : fullText.length} chars omitted from this ${event.toolName} result to protect the context budget. Full output: ${fullPath ?? "unavailable; re-run a narrower command"} — use read with offset/limit if the exact content is needed.]\n\n`;
 		const capped = capText(fullText, cap, marker);
 		if (!capped.capped) return undefined;

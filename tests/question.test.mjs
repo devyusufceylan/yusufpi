@@ -133,7 +133,10 @@ test('the call has no tools, runs at low effort, and the time limit aborts it', 
 		options.signal.addEventListener('abort', () => { aborted = true; reject(new Error('aborted')); }, { once: true });
 	});
 	const f = harness({ entries: [user('hello')], complete, limitMs: 40 });
-	await f.run('anything?');
+	// AbortSignal.timeout alone does not keep Node's test worker alive.
+	const keepAlive = setTimeout(() => {}, 500);
+	try { await f.run('anything?'); }
+	finally { clearTimeout(keepAlive); }
 	assert.equal(aborted, true);
 	assert.match(f.notes.at(-1).text, /No answer within 0 seconds|No answer within/);
 	assert.equal(f.calls.length, 0);

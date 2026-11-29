@@ -93,3 +93,29 @@ provider startup: slow or missing helpers degrade to skips, and the
 what skipped, and why.
 
 Codex discovery uses the official authenticated account catalog rather than a generic catalog overlay. Verified visible IDs are cached only for the matching account; stale or failed refreshes keep that account's last usable catalog. Newly discovered models with no advertised prices remain unknown-cost, and a conservative output allowance is labelled estimated until explicit metadata replaces it. Empty overrides for existing providers are no-ops. The routing editor collects skip diagnostics without emitting runtime warnings for roles merely being inspected.
+
+## Decision model and Claude-harness equivalents
+
+Use **Settings → Team → Decision model** or `/team` to select Auto (the typed
+Jev/Kev cascade), Jev only, Kev only, Off, an exact registry route, or a
+`provider/latest-<tier>` selector. This role handles advisory effort for
+prompts, worker assignments and advisor questions. A small main model such as
+DeepSeek Flash stays selected. The deterministic difficulty and prompt-cache
+gates still own its effort, and the decision model never gets tools. A custom
+route receives one bounded request without retries, reuses identical valid
+session verdicts, and abstains on timeout, malformed output, sensitive text or
+blocked routes. OpenRouter selections require its OpenAI Chat Completions path
+with data collection denied; standard paid-vendor and subscription guards
+still apply. Set Off to keep the deterministic policy without these advisory
+calls. Security and permission decisions, and other unrelated typed judges,
+are not switched by this setting.
+
+For YunusClaude users, Pi already has cache-aware effort, team role pickers,
+bounded worker runs and waits, a question tool, a separate advisor, and
+recoverable context folding. Its own `/effort` and `/budget` explain the
+active controls. The context governor also trims oversized plain-text Read
+and Read Many results before they can be repeatedly replayed; the exact output
+is recoverable from its spill and the source file remains unchanged. Private
+Claude hooks, ad hoc shell permissions, credential settings and binary
+worker-model labels are not transplanted. These mechanisms run on Pi's native
+extension and tool APIs.

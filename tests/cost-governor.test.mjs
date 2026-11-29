@@ -247,6 +247,15 @@ test('extension folds on context, caps large bash results, reports spend and res
 		const spillRoot = path.join(temp, 'context-spill', 'synthetic-session');
 		assert.ok(fs.existsSync(spillRoot), 'a spill directory is created');
 		assert.ok(fs.readdirSync(spillRoot).length >= 1, 'the full result is retained');
+		const longRead = 'header\n' + 'long path line\n'.repeat(2000) + 'footer';
+		const readEvent = { type: 'tool_result', toolName: 'read', toolCallId: 'r1', content: [{type:'text',text:longRead}] };
+		const read = await hooks.get('tool_result')[0](readEvent, ctx);
+		assert.ok(read.content[0].text.length < longRead.length / 1.5);
+		assert.match(read.content[0].text, /header[\s\S]*footer/);
+		assert.ok(fs.readdirSync(spillRoot).some(name => fs.readFileSync(path.join(spillRoot,name),'utf8') === longRead));
+		const image = { type: 'image', data: 'mock', mimeType: 'image/png' };
+		assert.equal(await hooks.get('tool_result')[0]({...readEvent,content:[...readEvent.content,image]}, ctx), undefined);
+
 		const short = await hooks.get('tool_result')[0]({
 			type: 'tool_result', toolName: 'bash', toolCallId: 'c2', input: { command: 'true' },
 			content: [{ type: 'text', text: 'ok' }], isError: false, details: {},

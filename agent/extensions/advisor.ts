@@ -33,7 +33,7 @@ import { StringEnum } from "@yunuspi/ai";
 import { OWNER_RULE } from "@yunuspi/coding-agent";
 import { Type } from "typebox";
 import { effortLevelForTier } from "./lib/effort-policy.mjs";
-import { askJev } from "./lib/jev-client.ts";
+import { askEffortJudge } from "./lib/effort-judge.ts";
 import { askTypedDecision } from "./lib/micro-intelligence/jev-decisions.ts";
 import { CODEX_PROVIDER, codexSessionDelta, codexSessionOverBudget, readCodexUsageFor, sessionIdOf } from "./lib/codex-usage.ts";
 import { loadTeamConfig, resolveModelSetting, type TeamSettings } from "./lib/team.ts";
@@ -87,7 +87,7 @@ async function questionLevel(pi: any, ctx: any, question: string, signal: AbortS
 		const judged = await askTypedDecision(
 			"effort-tier",
 			{ state: { request: question } },
-			{ judge: (site, state, questions, options) => askJev(site, state, questions, { pi, signal: options?.signal, timeoutMs: JEV_TIMEOUT_MS }), signal },
+			{ judge: (site, state, questions, options) => askEffortJudge(ctx, site, state, questions, { pi, signal: options?.signal, timeoutMs: JEV_TIMEOUT_MS }), signal },
 		);
 		const tier = judged.ok ? judged.verdict?.tier : undefined;
 		return tier === "easy" || tier === "moderate" ? effortLevelForTier(tier, ceiling) : ceiling;

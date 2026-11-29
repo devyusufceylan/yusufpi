@@ -35,7 +35,7 @@ test('no block resolves to today: every role inherits the session model', () => 
   const cwd = reset();
   const config = team.loadTeamConfig(cwd);
   assert.deepEqual(config.team, {
-    helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', subscriptionPoints: 3, roles: {},
+    helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', subscriptionPoints: 3, roles: {},
     maxThinking: { helper: 'xhigh', legwork: 'high' }, sideCalls: 'legwork', free: 'on', paidVendors: 'block',
   });
   assert.deepEqual(config.run, { softMinutes: 60, softUsd: 1 });
@@ -64,7 +64,7 @@ test('invalid values fail loudly with the file and what is accepted', () => {
     [{ team: { roles: { scout: 'boss' } } }, /invalid 'team\.roles\.scout'; expected "main", "helper", "legwork"/],
     [{ team: { maxThinking: { helper: 'extreme' } } }, /invalid 'team\.maxThinking\.helper'; expected one of/],
     [{ team: { maxThinking: { main: 'high' } } }, /invalid 'team\.maxThinking\.main'; expected helper or legwork/],
-    [{ team: { colour: 'red' } }, /invalid 'team\.colour'; expected one of helper, legwork, advisor, roles, maxThinking, sideCalls, free, consultant, sublegwork, subscriptionPoints, paidVendors/],
+    [{ team: { colour: 'red' } }, /invalid 'team\.colour'; expected one of helper, legwork, advisor, roles, maxThinking, sideCalls, free, consultant, decision, sublegwork, subscriptionPoints, paidVendors/],
     [{ team: { paidVendors: 'yes' } }, /invalid 'team\.paidVendors'; expected "block" or "allow"/],
     [{ team: { consultant: 'inherit' } }, /invalid 'team\.consultant'; expected "off" or a model as "provider\/model-id", or "provider\/latest-<tier>"/],
     [{ team: { consultant: 'luna' } }, /invalid 'team\.consultant'/],

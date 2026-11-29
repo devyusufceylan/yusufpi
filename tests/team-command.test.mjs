@@ -200,6 +200,7 @@ test('the picker shows every row with its exact label and current value', async 
     `${ROW_LABELS.sublegwork} — same as legwork`,
     `${ROW_LABELS.advisor} — off`,
     `${ROW_LABELS.consultant} — off`,
+    `${ROW_LABELS.decision} — auto`,
     `${ROW_LABELS.helperThinking} — xhigh`,
     `${ROW_LABELS.legworkThinking} — high`,
     `${ROW_LABELS.sideCalls} — legwork`,
@@ -397,4 +398,14 @@ test('a project file cannot allow paid vendors: only the global file can', async
   fs.writeFileSync(path.join(cwd, '.pi', 'settings.json'), JSON.stringify({ team: { paidVendors: 'block' } }));
   const tight = fixture(cwd);
   assert.throws(() => tight.hooks.get('before_provider_request')({ payload: {}, model: { provider: 'openrouter', id: 'anthropic/claude-x' } }, tight.ctx), /Blocked/, 'a project may tighten the global allow');
+});
+
+test('the CLI decision picker persists an exact registered model', async () => {
+  const cwd = reset({ team: { free: 'off' } });
+  const f = fixture(cwd, { selects: [(title, options) => rowOption(options, ROW_LABELS.decision), (title, options) => {
+    assert.ok(options.includes('Kev only'));
+    return 'test/model-b';
+  }, 'Done'] });
+  await f.command.handler('', f.ctx);
+  assert.deepEqual(readAgentSettings().team, { free: 'off', decision: 'test/model-b' });
 });
