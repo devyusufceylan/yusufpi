@@ -2797,7 +2797,7 @@
       {
         "name": "budget",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 896
+        "line": 901
       },
       {
         "name": "catalog-status",
@@ -3062,7 +3062,7 @@
       {
         "name": "team",
         "source": "agent/extensions/team-command.ts",
-        "line": 536
+        "line": 546
       },
       {
         "name": "used",
@@ -3396,7 +3396,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 258,
+        "line": 259,
         "kind": "literal"
       },
       {
@@ -3748,7 +3748,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 258,
+        "line": 259,
         "kind": "literal"
       },
       {
@@ -4065,7 +4065,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 681,
+      "sourceFiles": 682,
       "registrationSites": 62,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 79,
@@ -4460,6 +4460,10 @@
       },
       {
         "path": "agent/extensions/lib/disk-guard.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/effort-judge.ts",
         "exists": true
       },
       {
@@ -6247,12 +6251,6 @@
     ],
     "serviceOwners": [
       {
-        "source": "agent/extensions/advisor.ts",
-        "signals": [
-          "wrapper/adapter"
-        ]
-      },
-      {
         "source": "agent/extensions/checkpoints.ts",
         "signals": [
           "wrapper/adapter"
@@ -6261,6 +6259,7 @@
       {
         "source": "agent/extensions/cost-governor.ts",
         "signals": [
+          "MCP",
           "wrapper/adapter"
         ]
       },
