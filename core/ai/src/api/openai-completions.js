@@ -723,6 +723,11 @@ if (cacheRetention !== 'none' && model.provider === 'cerebras' && options?.sessi
     const deferredToolNames = compat.deferredToolsMode === "kimi" ? getDeferredToolNames(context.messages) : new Set();
     const activeTools = context.tools?.filter((tool) => !deferredToolNames.has(tool.name));
     if (activeTools && activeTools.length > 0) {
+        // The same tool set must serialize identically even when extensions
+        // register it in a different order. This touches neither schemas nor history.
+        if (isDirectDeepSeek(model)) {
+            activeTools.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+        }
         params.tools = convertTools(activeTools, compat);
         if (compat.zaiToolStream) {
             params.tool_stream = true;

@@ -673,3 +673,31 @@ test('a shell read counts for the edit guard when it names files by a glob or af
 		assert.deepEqual(spans('cd nowhere && cat top.js'), []);
 	} finally { fs.rmSync(temp, { recursive: true, force: true }); }
 });
+
+
+test('recent same-model DeepSeek resume preserves the prefix; cold, route switch and tree resumes compact', async () => {
+	const old = process.env.PI_CONTEXT_BUDGET;
+	process.env.PI_CONTEXT_BUDGET = '100000';
+	try {
+		const { default: register } = await import(extensionUrl);
+		const messages = syntheticConversation(220);
+		const model = { provider: 'deepseek', id: 'deepseek-flash', contextWindow: 384000 };
+		assert.ok(estimateMessagesTokens(messages) > 60000 && estimateMessagesTokens(messages) < 100000);
+		const evaluate = (age, id, event = 'session_start', hit = 70000) => {
+			const { pi, hooks } = fakePi();
+			register(pi);
+			const branch = [{ type: 'message', message: { role: 'assistant', provider: 'deepseek', model: id, timestamp: Date.now() - age, stopReason: 'stop',
+				usage: { input: 75000 - hit, output: 10, cacheRead: hit, cacheWrite: 0, cacheReadReported: true, cost: { total: 0.0001 } } } }];
+			const ctx = fakeCtx({ model, sessionManager: { getSessionId: () => 'deepseek-hot-resume', getBranch: () => branch } });
+			hooks.get(event).forEach(handler => handler({ type: event }, ctx));
+			return hooks.get('context')[0]({ type: 'context', messages }, ctx);
+		};
+		assert.equal(evaluate(5000, model.id), undefined, 'hot resume keeps append-only request history');
+		assert.ok(evaluate(12 * 60000, model.id)?.messages, 'old cached response does not imply a warm resume');
+		assert.ok(evaluate(5000, 'deepseek-v4-pro')?.messages, 'model switch does not transfer cache');
+		assert.ok(evaluate(5000, model.id, 'session_tree')?.messages, 'tree navigation keeps cold protections');
+		assert.ok(evaluate(5000, model.id, 'session_start', 10000)?.messages, 'only an observed high hit ratio qualifies');
+	} finally {
+		if (old === undefined) delete process.env.PI_CONTEXT_BUDGET; else process.env.PI_CONTEXT_BUDGET = old;
+	}
+});

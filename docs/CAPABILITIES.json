@@ -2797,7 +2797,7 @@
       {
         "name": "budget",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 901
+        "line": 931
       },
       {
         "name": "catalog-status",
@@ -3396,7 +3396,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 259,
+        "line": 261,
         "kind": "literal"
       },
       {
@@ -3748,7 +3748,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 259,
+        "line": 261,
         "kind": "literal"
       },
       {

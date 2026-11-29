@@ -23,8 +23,9 @@
  *
  * Cache-first: a mid-session rewrite invalidates the provider's prefix cache,
  * so a DeepSeek route (any provider serving a DeepSeek model) folds only near
- * the model window, never at a flat 100k. A resume still trims the first call
- * because that prefix is already cold. Other routes keep the original budget.
+ * the model window, never at a flat 100k. A cold resume trims the first call;
+ * a very recent measured same-route hit keeps its prefix intact. Other routes
+ * keep the original budget.
  *
  * Kill switches:
  *   PI_CONTEXT_GOVERNOR=off          disable folding, caps and budget
@@ -90,6 +91,7 @@ const HYSTERESIS = 8_000;
 const DEFAULT_BUDGET_USD = 0.1;
 const ECONOMY_CONTEXT_BUDGET = 60_000;
 const RESUME_CONTEXT_BUDGET = 60_000;
+const WARM_RESUME_LIMIT_MS = 10 * 60_000;
 const READ_MANY_MAX_FILES = 6;
 const READ_MANY_TOTAL_CHARS = 64_000;
 const READ_MANY_FILE_CHARS = 24_000;
@@ -346,6 +348,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 	let economy = false;
 	let noticeLevel = 0;
 	let resumed = false;
+	let warmResumeRoute: string | undefined;
 	let initialized = false;
 	let effortCeiling: string | undefined;
 	let effort: ReturnType<typeof createEffortController> | undefined;
@@ -383,7 +386,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		// tool cap and effort policy change there.
 		if (economy && !cacheFirst) configured = Math.min(configured, ECONOMY_CONTEXT_BUDGET);
 		// A resumed prefix is already cold, so its first call can still trim.
-		if (resumed) configured = Math.min(configured, RESUME_CONTEXT_BUDGET);
+		if (resumed && (!cacheFirst || warmResumeRoute !== `${model?.provider}/${model?.id}`)) configured = Math.min(configured, RESUME_CONTEXT_BUDGET);
 		if (window <= 0) return configured;
 		// Never fold a small window down to something that cannot hold the
 		// recent turn plus a digest. DeepSeek keeps its automatic prefix cache
@@ -424,6 +427,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		economy = false;
 		noticeLevel = 0;
 		resumed = false;
+		warmResumeRoute = undefined;
 		initialized = false;
 		effortCeiling = undefined;
 		effort = undefined;
@@ -520,9 +524,10 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		effortAutoSource = undefined;
 	};
 
-	const restore = (ctx: any) => {
+	const restore = (ctx: any, permitWarmResume = false) => {
 		reset();
 		let latest: FoldState | undefined;
+		let lastResponse: any;
 		let savedEffort: Record<string, unknown> | undefined;
 		const entries = (() => {
 			try {
@@ -532,7 +537,11 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			}
 		})();
 		for (const entry of entries) {
-			if (entry?.type === "message" && entry.message?.role === "assistant" && entry.message.usage) addUsage(totals, entry.message.usage, entry.message.provider);
+			if (entry?.type === "message" && entry.message?.role === "assistant" && entry.message.usage) {
+				addUsage(totals, entry.message.usage, entry.message.provider);
+				lastResponse = entry.message;
+			}
+			if (entry?.type === "compaction" || (entry?.type === "custom" && entry.customType === FOLD_ENTRY)) lastResponse = undefined;
 			if (entry?.type === "custom" && entry.customType === FOLD_ENTRY && isFoldState(entry.data)) latest = entry.data;
 			if (entry?.type === "custom" && entry.customType === EFFORT_ENTRY && entry.data?.version === 1) savedEffort = entry.data;
 		}
@@ -542,6 +551,23 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			foldedTotalTokens = Math.max(0, latest.foldedTokens);
 		}
 		resumed = totals.turns > 0;
+		// A quick same-route reopen need not re-bill a known warm prefix. Never
+		// assume warmth after a fork, a tree/compaction rewrite, or a route switch.
+		const route = ctx?.model;
+		const usage = lastResponse?.usage;
+		const age = Date.now() - Number(lastResponse?.timestamp);
+		const cached = num(usage?.cacheRead);
+		const prompt = cached + num(usage?.input) + num(usage?.cacheWrite);
+		if (permitWarmResume && process.env.PI_SUBAGENT_CHILD !== "1" && cacheFirstRoute(route) && route?.provider === lastResponse?.provider &&
+			route?.id === lastResponse?.model && age >= 0 && age < WARM_RESUME_LIMIT_MS &&
+			usage?.cacheReadReported === true && prompt >= 4_000 && cached >= prompt * 0.7 &&
+			(lastResponse?.stopReason === "stop" || lastResponse?.stopReason === "toolUse")) {
+			warmResumeRoute = `${route.provider}/${route.id}`;
+			effortCacheCold = false;
+			if (prompt > 0) {
+				try { effortMarks.set(String(pi.getThinkingLevel()), prompt); } catch {}
+			}
+		}
 		initialized = true;
 		if (currentBudget() > 0 && totals.cost >= currentBudget()) economy = true;
 		initEffort();
@@ -558,11 +584,15 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			try { current = String(pi.getThinkingLevel()); } catch { current = undefined; }
 			effortAuto = !effortManual && savedAuto && current === savedAuto ? savedAuto : undefined;
 			effortAutoSource = effortAuto ? "jev" : undefined;
-			if (effortAuto && effortCeiling) applyEffort(effortCeiling, ctx, "session restored at the configured level", "restore");
+			if (effortAuto && effortCeiling) {
+				warmResumeRoute = undefined; // Reapplying the chosen effort can change provider wire state.
+				effortCacheCold = true;
+				applyEffort(effortCeiling, ctx, "session restored at the configured level", "restore");
+			}
 		}
 	};
 
-	pi.on("session_start", (_event, ctx) => restore(ctx));
+	pi.on("session_start", (_event, ctx) => restore(ctx, true));
 	pi.on("session_switch", (_event, ctx) => restore(ctx));
 	pi.on("session_tree", (_event, ctx) => restore(ctx));
 	pi.on("session_compact", () => {
@@ -767,7 +797,7 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 	// Observation only: fingerprint the outgoing request so a cache miss can be named, never alter it.
 	pi.on("before_provider_request", (event: any, ctx: any) => {
 		try {
-			const provider = String(ctx?.model?.provider ?? ""), id = String(ctx?.model?.id ?? "");
+			const provider = String(event?.model?.provider ?? ctx?.model?.provider ?? ""), id = String(event?.model?.id ?? ctx?.model?.id ?? "");
 			sentinel.request(event?.payload, `${provider}/${id}`, Date.now(), cacheProfileFor(provider, id).ttlSeconds * 1000);
 		} catch {
 			/* diagnostics never break a request */
@@ -779,10 +809,10 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		const message = event?.message;
 		if (message?.role !== "assistant" || !message.usage) return;
 		try {
-			const cost = ctx?.model?.cost;
+			const cost = message.usage.cost?.rates ?? ctx?.model?.cost;
 			const premium = Math.max(0, num(cost?.input) - num(cost?.cacheRead));
 			const miss = sentinel.response(message.usage, premium, Date.now(), message.usage.cacheReadReported !== false);
-			if (miss && miss.rebilledTokens >= 20_000) pi.appendEntry?.("cache-miss-v1", { ...miss, route: `${ctx?.model?.provider ?? ""}/${ctx?.model?.id ?? ""}` });
+			if (miss && miss.rebilledTokens >= 20_000) pi.appendEntry?.("cache-miss-v1", { ...miss, route: `${message.provider ?? ""}/${message.model ?? ""}` });
 		} catch {
 			/* diagnostics never break a turn */
 		}

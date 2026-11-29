@@ -243,3 +243,22 @@ for (const failed of [false, true]) {
     }
   });
 }
+
+
+test("direct DeepSeek wire bytes do not change when the same tool set is registered in another order", async () => {
+  const tools = ["write", "read", "grep"].map(name => ({ name, description: `Fixture ${name}`, parameters: { type: "object", properties: {} } }));
+  const captured = [];
+  for (const selection of [tools, [tools[1], tools[0], tools[2]]]) {
+    const result = await chat(flash, { ...context, tools: selection }, {
+      apiKey: "synthetic-token", retryOwner: "session",
+      fetch: async (_url, init) => {
+        captured.push(init.body);
+        return fixtureResponse([[null, chatText], [null, meteredFinish], [null, "[DONE]"]]);
+      }
+    }).result();
+    assert.equal(result.stopReason, "stop");
+  }
+  assert.equal(captured[0], captured[1], "entire request replay is byte-stable");
+  assert.deepEqual(JSON.parse(captured[0]).tools.map(t => t.function.name), ["grep", "read", "write"]);
+  assert.deepEqual(tools.map(t => t.name), ["write", "read", "grep"], "source registration order is untouched");
+});
