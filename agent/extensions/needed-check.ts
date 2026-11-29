@@ -13,6 +13,8 @@ import { askTypedDecision } from "./lib/micro-intelligence/jev-decisions.ts";
 import { Needed, type DetourAsk } from "./lib/needed.ts";
 
 const DECISION_TIMEOUT_MS = 1_500;
+/** A worker asks rarely and nobody waits on its turn: room for the cheap decider and then Jev. */
+const WORKER_DECISION_TIMEOUT_MS = 3_000;
 /** A brief that says it must not leave the machine, in any of the usual spellings. */
 const SENSITIVE_BRIEF = /^\s*(?:[-*]\s*)?sensitive\s*:\s*yes\b/im;
 
@@ -44,7 +46,7 @@ export default function neededCheck(pi: ExtensionAPI): void {
 	const ask: DetourAsk = async (state) => {
 		const judged = await askTypedDecision("detour", { state }, {
 			judge: (site, evidence, questions, options) => askJev(site, evidence, questions, {
-				pi, signal: options?.signal, timeoutMs: DECISION_TIMEOUT_MS,
+				pi, signal: options?.signal, timeoutMs: worker ? WORKER_DECISION_TIMEOUT_MS : DECISION_TIMEOUT_MS,
 				...(firstAllowed() ? { first: FIRST_MODEL } : {}),
 			}),
 		});

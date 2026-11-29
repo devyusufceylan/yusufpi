@@ -74,8 +74,9 @@ export const JEV_PRICE_PER_M_INPUT = 0.042;
  * joins the route table, the alternation, the breaker or the Jev answer cache. */
 export const FIRST_MODEL = "perplexity/pplx-decider-v1.2";
 export const FIRST_PRICE_PER_M_INPUT = 0.02;
-/** Its slice of the call: at most this long, and never more than half the caller's budget. */
-export const FIRST_MAX_MS = 550;
+/** Its slice of the call: at most this long, and never more than half the caller's budget. A check asked
+ * half a minute apart meets a closed connection, and a new TLS handshake alone was measured at 0.5 s. */
+export const FIRST_MAX_MS = 1_400;
 /** A first answer stands alone only outside this band for every noul question. */
 export const FIRST_UNSURE_LOW = 0.25;
 export const FIRST_UNSURE_HIGH = 0.75;

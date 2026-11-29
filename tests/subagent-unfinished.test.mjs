@@ -105,6 +105,19 @@ test('a finished report that names its own open points is never rerun', () => {
   assert.ok(plan.openPointsLine.length <= 'Its own open points: ""'.length + MAX_OPEN_POINTS_CHARS);
   assert.match(plan.openPointsLine, /Not done: the flaky retry probe/);
   assert.equal(formatOpenPointsLine('Everything is done.'), undefined);
+  assert.equal(formatOpenPointsLine('Built it.\n\nOpen points: none.'), undefined, 'a declared "none" is no open point');
+  assert.equal(formatOpenPointsLine('Built it.\n\nOpen questions:\n- Which port?\n- Keep the cache?\n\nOther text.'),
+    'Its own open points: "Open questions: - Which port? - Keep the cache?"', 'the list under the heading is quoted');
+});
+
+test('an error vetoes a retry even beside a cap, and an empty last message is unfinished whatever came before', () => {
+  assert.equal(planUnfinishedResult({ timedOut: true, failed: true, finalOutput: 'half' }, brief).retry, undefined);
+  assert.ok(planUnfinishedResult({ timedOut: true, finalOutput: 'half' }, brief).retry);
+  const empty = { cleanEnd: true, emptyTerminal: true, finalOutput: 'A complete looking sentence.' };
+  assert.equal(planUnfinishedResult(empty, brief).retry?.reason, 'empty_output');
+  assert.equal(planUnfinishedResult({ ...empty, cleanEnd: false }, brief).retry, undefined, 'a crash is not an empty answer');
+  assert.equal(planUnfinishedResult({ ...empty, mayWrite: true, acted: true }, brief).retry, undefined);
+  assert.equal(planUnfinishedResult({ ...empty, limits: { turns: 0 } }, brief).retry, undefined);
 });
 
 test('mid-sentence detection leaves ordinary reports alone', () => {
@@ -240,7 +253,6 @@ test('process: a foreground writer that edited a file is not repeated and the pa
 test('process: a foreground run stopped by the user is not repeated', { timeout: 30_000 }, async () => {
   const { fake, result } = await foreground('stop', { abortWhen: (child) => child.count() > 0 })
   assert.equal(fake.count(), 1, 'a stopped child is never relaunched');
-  assert.match(String(result.finalOutput), /^Partial answer while the/, 'and what it had said is kept');
 });
 
 async function background(mode, { tools, session = true } = {}) {

@@ -2200,7 +2200,7 @@ async function runSyncCompletionInner(
 				const emptyTerminal = hasEmptyTerminalAssistantResponse(messages)
 					&& !(messages.findLast((message) => message.role === "assistant") as { errorMessage?: string } | undefined)?.errorMessage?.trim();
 				const cleanEnd = !result.structuredOutputFailed && !result.protocolError
-					&& ((result.exitCode === 0 && !result.error) || (emptyTerminal && result.stopReason !== "error"))
+					&& ((result.exitCode === 0 && !result.error) || (emptyTerminal && result.exitCode === 1 && result.error === formatEmptyTerminalAssistantResponseError(messages)))
 					&& result.stopReason !== "error" && result.stopReason !== "aborted";
 				const deliveredOutput = result.structuredOutput !== undefined
 					|| Boolean(result.savedOutputPath)
@@ -2212,6 +2212,8 @@ async function runSyncCompletionInner(
 					timedOut: result.timedOut === true,
 					turnBudgetExceeded: result.turnBudgetExceeded === true,
 					cleanEnd,
+					failed: result.stopReason === "error" || Boolean(result.protocolError),
+					emptyTerminal: emptyTerminal && result.structuredOutput === undefined,
 					deliveredOutput,
 					launchFailed: !launched,
 					alreadyRetried: unfinishedRetryAttempted || recoveringAbort,
@@ -2222,6 +2224,7 @@ async function runSyncCompletionInner(
 						timeMs: options.deadlineAt !== undefined
 							? Math.max(0, options.deadlineAt - Date.now())
 							: result.timedOut ? 0 : options.timeoutMs,
+						turns: result.toolBudgetBlocked ? 0 : undefined,
 						costUsd: options.usageBudget?.costUsd?.hard !== undefined
 							? options.usageBudget.costUsd.hard - aggregateUsage.cost
 							: undefined,

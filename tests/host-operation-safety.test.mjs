@@ -14,6 +14,8 @@ const source = fs.readFileSync(filename, 'utf8')
   .replace(/from "(\.\/?[^"\n]+)"/g, (_, ref) => `from ${JSON.stringify(new URL(ref, pathToFileURL(filename)).href)}`);
 const { default: register, assessShellMutation } = await import('data:text/javascript;base64,' + Buffer.from(stripTypeScriptTypes(source)).toString('base64'));
 const {hostOperationRisk, sessionAncestorPids} = await import(pathToFileURL(path.join(agent, 'extensions/lib/host-operation-safety.ts')));
+// Node 24 names its processes MainThread; the name-wide stops below need one that is really called node.
+process.title = 'node';
 const assess = command => assessShellMutation(command, '/tmp/host-safety-fixture', {});
 
 test('dangerous host commands are blocked before execution, including wrappers and substitutions', () => {
@@ -212,4 +214,5 @@ test('a pkill or killall that matches no process passes, and one that cannot be 
   assert.equal(hostOperationRisk('killall', ['teach_yunus'], [1], probe([])), undefined);
   assert.equal(hostOperationRisk('pkill', ['-f', '[s]erver.py'], [1], probe(undefined))?.level, 'block');
   assert.equal(hostOperationRisk('pkill', ['-f', '[s]erver.py'], [1], probe([{ pid: 9, name: 'python3' }]))?.level, 'block');
+  assert.equal(hostOperationRisk('pkill', ['node'], [1], probe([{ pid: 9, name: 'node' }]))?.level, 'block');
 });

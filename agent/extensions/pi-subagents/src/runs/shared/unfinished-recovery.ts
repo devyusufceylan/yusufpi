@@ -48,6 +48,10 @@ export interface UnfinishedFacts {
 	detached?: boolean;
 	/** The attempt ended cleanly: exit 0, stop/length stop reason, no error. */
 	cleanEnd?: boolean;
+	/** A provider, transport or protocol error: vetoes the retry even when a cap was reached as well. */
+	failed?: boolean;
+	/** The last assistant message is empty, whatever earlier text `finalOutput` still holds. */
+	emptyTerminal?: boolean;
 	/** The answer arrived through structured output, an output file or acceptance evidence. */
 	deliveredOutput?: boolean;
 	/** The child process itself never launched. */
@@ -141,16 +145,27 @@ const OPEN_POINT_PATTERNS: readonly RegExp[] = [
 	/^\s*(?:[-*+]\s*)?open\b/im,
 ];
 
+const LIST_ITEM_PATTERN = /^(?:[-*+]|\d+[.)])\s+/;
+/** "Open points: none." names no open point. */
+const NO_OPEN_POINTS_PATTERN = /\bopen\b[^:]*:\W*(?:none|no|nothing|n\/a)\W*$/i;
+
 /** The child's own declared open points, or undefined when it named none. */
 export function namedOpenPoints(finalOutput: string | undefined): string | undefined {
 	const output = text(finalOutput);
 	if (!output.trim()) return undefined;
 	const lines = output.split(/\r?\n/);
 	const hits: string[] = [];
+	// A heading ("Open questions:") carries its points in the list under it.
+	let underHeading = false;
 	for (const line of lines) {
 		const trimmed = line.trim();
 		if (!trimmed) continue;
-		if (OPEN_POINT_PATTERNS.some((pattern) => pattern.test(trimmed))) hits.push(trimmed);
+		if (NO_OPEN_POINTS_PATTERN.test(trimmed)) underHeading = false;
+		else if (OPEN_POINT_PATTERNS.some((pattern) => pattern.test(trimmed))) {
+			hits.push(trimmed);
+			underHeading = /:\W*$|^#/.test(trimmed);
+		} else if (underHeading && LIST_ITEM_PATTERN.test(trimmed)) hits.push(trimmed);
+		else underHeading = false;
 	}
 	if (hits.length === 0) return undefined;
 	return hits.join(" ").replace(/\s+/g, " ").trim();
@@ -176,7 +191,7 @@ function detectReason(facts: UnfinishedFacts): UnfinishedReason | undefined {
 	if (facts.turnBudgetExceeded) return "turn_cap";
 	const stopReason = text(facts.stopReason).toLowerCase();
 	if (stopReason === "length" || stopReason === "max_tokens" || stopReason === "max-tokens" || stopReason.includes("length")) return "output_cap";
-	if (!output.trim()) return "empty_output";
+	if (facts.emptyTerminal || !output.trim()) return "empty_output";
 	if (endsMidSentence(output)) return "mid_sentence";
 	return undefined;
 }
@@ -228,7 +243,7 @@ export function planUnfinishedResult(facts: UnfinishedFacts, brief = ""): Unfini
 	// answer: it keeps the existing fallback, startup and abort handling.
 	// Only a clean end or a real time/turn cap qualifies.
 	const realCap = facts.timedOut === true || facts.turnBudgetExceeded === true;
-	if (!facts.cleanEnd && !realCap) return {};
+	if (facts.failed || (!facts.cleanEnd && !realCap)) return {};
 	if (facts.stopped || facts.interrupted || facts.cancelled || facts.detached) return {};
 	if (facts.launchFailed) return {};
 	if (facts.alreadyRetried) return {};

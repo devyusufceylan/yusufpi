@@ -2211,8 +2211,8 @@ async function runSingleStepInner(
 		// An empty last answer is reported as an error by the output check above, but the child itself ended cleanly.
 		const emptyTerminal = hasEmptyTerminalAssistantResponse(run.messages)
 			&& !(run.messages.findLast((message) => message.role === "assistant") as { errorMessage?: string } | undefined)?.errorMessage?.trim();
-		const cleanEnd = !toolAvailabilityError && !midToolExitError && !structuredError && !run.protocolError
-			&& ((run.exitCode === 0 && !run.error && !hiddenError?.hasError) || emptyTerminal)
+		const cleanEnd = run.exitCode === 0 && !run.error && !toolAvailabilityError && !midToolExitError && !structuredError && !run.protocolError
+			&& (!hiddenError?.hasError || emptyTerminal)
 			&& run.stopReason !== "error" && run.stopReason !== "aborted";
 		const deliveredOutput = validatedStructuredOutput
 			|| (step.outputPath ? finalRequiredOutputMissing === false : false)
@@ -2223,14 +2223,18 @@ async function runSingleStepInner(
 			timedOut: run.timedOut === true,
 			turnBudgetExceeded: false,
 			cleanEnd,
+			failed: run.stopReason === "error" || Boolean(run.protocolError),
+			emptyTerminal: emptyTerminal && !validatedStructuredOutput,
 			deliveredOutput,
 			launchFailed: run.messages.length === 0 && run.toolCount === 0 && run.usage.input === 0 && run.usage.output === 0,
 			alreadyRetried: unfinishedRetryAttempted || recoveringAbort,
 			mayWrite: hasMutationToolCapability(completionTools, completionToolPlan?.effectiveMcpTools ?? step.mcpDirectTools),
-			acted: mutationAttemptObserved,
+			// The completion guard may ignore a tracked change (siblings share the tree); a retry may not.
+			acted: mutationAttemptObserved || mutationEvidence?.attemptedMutation === true,
 			hasRetainedSession: Boolean(step.sessionFile && fs.existsSync(step.sessionFile)),
 			limits: {
 				timeMs: ctx.deadlineAt === undefined ? undefined : Math.max(0, ctx.deadlineAt - Date.now()),
+				turns: run.toolBudgetBlocked || toolBudgetBlocked ? 0 : undefined,
 				costUsd: ctx.usageBudgetExhausted?.() ? 0 : undefined,
 			},
 		}, task);
