@@ -104,3 +104,16 @@ test('ordinary permission approval and pre-cancelled rejection retain their beha
   assert.equal((await handler({ toolName: 'read', input: {} }, { signal: controller.signal })).block, true);
   assert.equal(calls, 1);
 });
+
+test('unattended permission requests skip promptly without asking any model', async t => {
+  const old = process.env.YUNUSPI_APPROVAL_MODE;
+  process.env.YUNUSPI_APPROVAL_MODE = 'unattended';
+  t.after(() => { if (old === undefined) delete process.env.YUNUSPI_APPROVAL_MODE; else process.env.YUNUSPI_APPROVAL_MODE = old; });
+  let calls = 0;
+  const handler = gate(t, async () => { calls++; throw new Error('must not request remote approval'); });
+  const result = await handler({ toolName: 'read', input: {} }, { hasUI: true });
+  assert.equal(result.block, true);
+  assert.match(result.reason, /skipped in unattended mode/);
+  assert.equal(await handler({ toolName: 'grep', input: {} }, {}), undefined);
+  assert.equal(calls, 0);
+});

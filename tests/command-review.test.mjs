@@ -572,3 +572,14 @@ test('a message the harness wrote in the user\'s place is never read as the user
   assert.match((await session.run('git push --force')).reason, /nothing in the user's messages asks for that/);
   assert.doesNotMatch(session.asked.at(-1), /Worker report/);
 });
+
+test('unattended review skips unapproved commands without a dialog or decision tokens', async t => {
+  const old = process.env.YUNUSPI_APPROVAL_MODE;
+  process.env.YUNUSPI_APPROVAL_MODE = 'unattended';
+  t.after(() => { if (old === undefined) delete process.env.YUNUSPI_APPROVAL_MODE; else process.env.YUNUSPI_APPROVAL_MODE = old; });
+  const run = harness(fixture(t), { words: ['Please push this branch'], answer: () => 'requested', confirm: () => true });
+  assert.equal(await run.run('git status --short'), undefined);
+  assert.equal((await run.run('git push origin main')).block, true);
+  assert.equal(run.asked.length, 0);
+  assert.equal(run.confirmations.length, 0);
+});

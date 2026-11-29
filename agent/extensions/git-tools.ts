@@ -388,7 +388,7 @@ export default function gitTools(pi: any) {
     } catch { return undefined; }
     if (!risks.length) return undefined;
     const reason = `Commit stopped before recording: ${risks.slice(0, 5).join("; ")}. Remove the secret (rotate it if it was ever pushed) or resolve the marker, then commit again; git_info review lists the flagged files. Deliberate test fixtures can build such values at runtime.`;
-    if (ctx?.hasUI && !ctx.signal?.aborted) {
+    if (process.env.YUNUSPI_APPROVAL_MODE !== "unattended" && ctx?.hasUI && !ctx.signal?.aborted) {
       const allowed = await ctx.ui.confirm("Commit may contain a secret or conflict marker", `${reason}\n\nCommit anyway?`, { signal: ctx.signal }).catch(() => false);
       if (allowed) return undefined;
     }

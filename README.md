@@ -128,3 +128,10 @@ A push to `main` runs the quick checks on the minimum supported Node version: th
 Installed structural checks and live provider availability are separate checks; passing local tests does not establish every provider's behavior or model output quality.
 
 Custom code is MIT licensed. Vendored components retain their own licenses; see [third-party notices](THIRD_PARTY_NOTICES.md). External models and applications have separate terms.
+
+
+### Unattended approvals
+
+Launch with `yunuspi --unattended` (or set `YUNUSPI_APPROVAL_MODE=unattended` in the launch environment). Existing permissions and native safeguards stay in force. The filesystem, commit guard and subagent permission/management gates skip requests that require approval instead of waiting for a dialog or asking a model. Existing approved paths and local safety checks still work; nowhere does this option grant new access. Launch with `yunuspi --interactive-approvals` to override an inherited unattended setting.
+
+Keep model selection separate: Settings → Team → Decision model chooses the bounded workflow advisor. Neither DeepSeek nor GPT Luna is called to clear a blocked unattended action. Use a sandbox when leaving a session unattended.

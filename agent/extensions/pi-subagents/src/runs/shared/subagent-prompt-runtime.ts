@@ -441,6 +441,8 @@ export function registerPermissionGate(
 		const decision = permissionDecision(rules, toolName);
 		if (decision === "allow") return undefined;
 		if (decision === "deny") return { block: true, reason: `Blocked by pi-subagents permission rule: '${toolName}' is denied.` };
+		// Unattended is stricter than the interactive policy: skip unresolved asks without a provider call.
+		if (process.env.YUNUSPI_APPROVAL_MODE === "unattended") return { block: true, reason: `Blocked by pi-subagents permission rule: '${toolName}' needs approval; skipped in unattended mode. Continue within scope.` };
 		const rawWatchdogConfig = process.env[CHILD_WATCHDOG_CONFIG_ENV];
 		let timeoutMs = 30_000;
 		try {

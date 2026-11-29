@@ -2086,6 +2086,8 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 	// receipt counts them so reconciliation subtracts the wait once per
 	// hook record it inflated instead of once per dialog.
 	const confirmAccounted = async (ctx: any, title: string, body: string, waiters?: () => number): Promise<boolean> => {
+		// Keep every existing denial, scope check and snapshot; just decline unresolved modal requests.
+		if (process.env.YUNUSPI_APPROVAL_MODE === "unattended") return false;
 		const started = Date.now();
 		let allowed = false;
 		try {
@@ -2153,7 +2155,7 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 		const decided = async (asks: ShellRisk[]) => {
 			const readings = new Map<ShellRisk, IntentReading>();
 			const copy = asks.find(one => one.copy);
-			if (!copy && !unread && process.env.PI_COMMAND_JUDGE !== "off" && asks.length <= MAX_JUDGED) {
+			if (process.env.YUNUSPI_APPROVAL_MODE !== "unattended" && !copy && !unread && process.env.PI_COMMAND_JUDGE !== "off" && asks.length <= MAX_JUDGED) {
 				let words: string[] = [];
 				try { words = child ? [] : userWords(ctx.sessionManager?.getBranch?.()); } catch { words = []; }
 				for (const one of asks) {
@@ -2176,7 +2178,7 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 			}
 			const named = asks.every((one) => one.consequence);
 			const effects = open.filter((one) => one.consequence).map((one) => one.consequence!.effect);
-			if (ctx.hasUI && !(copy && child) && !ctx.signal?.aborted) {
+			if (process.env.YUNUSPI_APPROVAL_MODE !== "unattended" && ctx.hasUI && !(copy && child) && !ctx.signal?.aborted) {
 				const unasked = (one: ShellRisk) => readings.get(one)?.intent === "unrequested";
 				const body = asks.length === 1
 					? named

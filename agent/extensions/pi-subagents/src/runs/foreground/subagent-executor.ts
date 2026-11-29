@@ -5799,7 +5799,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 				}
 				let confirmed = decision === "auto";
 				if (decision === "confirm") {
-					if (!ctx.hasUI) return { content: [{ type: "text", text: "Authority policy requires user confirmation for worktree discard, but this session has no interactive UI. Preserved worktrees were not changed." }], isError: true, details: { mode: "management", results: [] } };
+					if (!ctx.hasUI || process.env.YUNUSPI_APPROVAL_MODE === "unattended") return { content: [{ type: "text", text: "Authority policy requires user confirmation for worktree discard, but approvals are unavailable in this session. Preserved worktrees were not changed." }], isError: true, details: { mode: "management", results: [] } };
 					confirmed = await ctx.ui.confirm("Discard preserved subagent worktrees?", `This permanently removes preserved worktrees and temporary branches recorded in:\n${paramsWithResolvedCwd.handoffPath}`);
 				}
 				if (!confirmed) return { content: [{ type: "text", text: "Worktree discard canceled; preserved worktrees were not changed." }], details: { mode: "management", results: [] } };
@@ -5879,7 +5879,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 					return { content: [{ type: "text", text: `Authority policy forbids action '${action}'.` }], isError: true, details: { mode: "management", results: [] } };
 				}
 				if (decision === "confirm") {
-					if (!ctx.hasUI) return { content: [{ type: "text", text: `Authority policy requires user confirmation for action '${action}', but this session has no interactive UI.` }], isError: true, details: { mode: "management", results: [] } };
+					if (!ctx.hasUI || process.env.YUNUSPI_APPROVAL_MODE === "unattended") return { content: [{ type: "text", text: `Authority policy requires user confirmation for action '${action}', but approvals are unavailable in this session.` }], isError: true, details: { mode: "management", results: [] } };
 					const confirmed = await ctx.ui.confirm(`Authorize subagent ${action}?`, `Authority policy requires confirmation before '${action}'.`);
 					if (!confirmed) return { content: [{ type: "text", text: `Action '${action}' canceled; authority was not granted.` }], details: { mode: "management", results: [] } };
 				}
@@ -5920,7 +5920,7 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 			if (action === "grant-spawn-budget") {
 				const authority = resolveAuthorityDecision({ action: "spawnBudgetGrant", ...(deps.config.authorityPolicy === undefined ? {} : { policy: deps.config.authorityPolicy }) });
 				// A grant is bounded by the configured limit (preflightSpawnBudgetGrant), so only a child or a "confirm" policy without a UI is refused.
-				if (deps.allowMutatingManagementActions === false || process.env.PI_SUBAGENT_CHILD === "1" || (authority === "confirm" && !ctx.hasUI)) {
+				if (deps.allowMutatingManagementActions === false || process.env.PI_SUBAGENT_CHILD === "1" || (authority === "confirm" && (!ctx.hasUI || process.env.YUNUSPI_APPROVAL_MODE === "unattended"))) {
 					return {
 						content: [{ type: "text", text: "Action 'grant-spawn-budget' is available only from the root interactive parent session." }],
 						isError: true,

@@ -20,6 +20,11 @@ if [[ "${1:-}" == update ]]; then
     exec "$NODE" "$SCRIPTS/core-update.mjs" "$@"
   fi
 fi
+# Explicit launch flags override the inherited mode; no policy is broadened.
+case "${1:-}" in
+  --unattended) export YUNUSPI_APPROVAL_MODE=unattended; shift ;;
+  --interactive-approvals) export YUNUSPI_APPROVAL_MODE=interactive; shift ;;
+esac
 if [[ ! -f "$ENTRY" ]]; then
   echo 'YunusPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.' >&2
   exit 1
