@@ -2082,3 +2082,29 @@ kbd {
 .workbench[role="dialog"] {
   z-index:8
 }
+
+/* Desktop surfaces: quiet depth for long working sessions. */
+:root {
+  color-scheme:dark;
+  --bg:#101722; --sidebar:#0c121b; --surface:#192433;
+  --surface-hover:#223247; --ink:#edf4fb; --muted:#aab9c9;
+  --faint:#95a8bc; --line:rgba(255,255,255,.08);
+  --accent:#58a6ff; --accent-ink:#071624;
+}
+.sidebar { box-shadow:8px 0 28px rgba(0,0,0,.12) }
+.session-row.active { background:#1b3045; box-shadow:inset 2px 0 #58a6ff }
+.composer { background:#192635; border-color:rgba(255,255,255,.12); box-shadow:0 12px 32px rgba(0,0,0,.17); transition:border-color .18s,box-shadow .18s }
+.composer:focus-within { border-color:#58a6ff; box-shadow:0 0 0 3px rgba(88,166,255,.16),0 12px 32px rgba(0,0,0,.2) }
+.dialog { background:#131e2b; border-color:rgba(255,255,255,.12); padding:26px; box-shadow:0 28px 90px rgba(0,0,0,.55) }
+.dialog::backdrop { background:rgba(4,9,16,.72); backdrop-filter:blur(12px) }
+.team-section-group { margin-top:16px; padding:16px; border:1px solid rgba(255,255,255,.08); border-radius:12px; background:#182533 }
+.team-group-header { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.team-group-header h4 { margin:0; font-size:12px; font-weight:650; letter-spacing:.01em }
+.team-group-badge { color:#9dcaff; background:rgba(88,166,255,.1); border:1px solid rgba(88,166,255,.2); border-radius:999px; padding:4px 8px; font-size:10px }
+.team-picker,.dialog input.team-number { background:#101b28; border-color:rgba(255,255,255,.1); min-height:42px }
+.team-picker[aria-expanded="true"] { border-color:rgba(88,166,255,.6) }
+.team-panel { background:#0d1824; border-color:rgba(255,255,255,.12); border-radius:10px; box-shadow:0 14px 32px rgba(0,0,0,.25) }
+.team-panel .dialog-list button { transition:background .15s ease }
+.team-panel .dialog-list button:hover,.team-panel .dialog-list button.selected { background:rgba(88,166,255,.13) }
+.team-panel .dialog-list .team-option-meta { color:#a7bfd4; line-height:1.5 }
+.dialog-list,.dialog,.session-list { scrollbar-width:thin; scrollbar-color:#3b5167 transparent }

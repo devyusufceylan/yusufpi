@@ -508,8 +508,8 @@ async function dispatch(action, input = {}) {
     case 'teamSettings': {
       const manager = await teamSettingsManager();
       const team = readTeam(manager.getGlobalSettings().team);
-      const { models, selectors } = await teamCatalog({ libDirs: [path.join(agentDir, 'extensions/lib'), path.join(root, 'agent/extensions/lib')], models: await availableForTeam(), paidVendors: team.paidVendors, oauthProviders: await oauthProviders() });
-      return { team, models, selectors };
+      const { models, selectors, decisionModels } = await teamCatalog({ libDirs: [path.join(agentDir, 'extensions/lib'), path.join(root, 'agent/extensions/lib')], models: await availableForTeam(), paidVendors: team.paidVendors, oauthProviders: await oauthProviders() });
+      return { team, models, selectors, decisionModels };
     }
     case 'setTeam': {
       const key = text(input.role, 20), value = text(input.value, 300);

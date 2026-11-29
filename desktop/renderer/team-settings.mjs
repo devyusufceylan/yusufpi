@@ -8,8 +8,9 @@ export const TEAM_ROLES = [
   { key: 'sublegwork', title: 'Sub-legwork', hint: 'Legwork launched by a legwork child', fallback: 'inherit', first: { value: 'inherit', label: 'Same as legwork' } },
   { key: 'advisor', title: 'Advisor', hint: 'One hard question at a time', fallback: 'off', first: { value: 'off', label: 'Off' } },
   { key: 'consultant', title: 'Consultant', hint: 'A second model for one hard question', fallback: 'off', first: { value: 'off', label: 'Off' } },
-  { key: 'decision', title: 'Decision model', hint: 'Short effort decisions for prompts, workers and advisor questions', fallback: 'auto', first: { value: 'auto', label: 'Auto (Jev/Kev)' },
-    extras: [{ value: 'jev', label: 'Jev only' }, { value: 'kev', label: 'Kev only' }, { value: 'off', label: 'Off' }] },
+  { key: 'decision', title: 'Decision model (main)', hint: 'Thinking adjustments for main agent prompts & advisor (OpenRouter live · best value first)', fallback: 'auto', decisionOnly: true, first: { value: 'auto', label: 'Auto (Jev/Kev)' } },
+  { key: 'decisionSubagent', title: 'Subagent decision model', hint: 'Thinking adjustments for subagents (inherits main by default)', fallback: 'inherit', decisionOnly: true, first: { value: 'inherit', label: 'Same as main decision' } },
+  { key: 'decisionSubsubagent', title: 'Sub-subagent decision model', hint: 'Thinking adjustments for nested sub-subagents (inherits subagent by default)', fallback: 'inherit', decisionOnly: true, first: { value: 'inherit', label: 'Same as subagent decision' } },
 ];
 
 export const PAID_VENDOR_VALUES = ['block', 'allow'];
@@ -46,7 +47,24 @@ export const teamLabel = model => `${model.provider} · ${model.id}`;
  * value saved somewhere the current list does not reach (shown as its raw
  * provider/id so the choice stays visible rather than silently reset).
  */
-export function teamOptions(role, models = [], saved, selectors = []) {
+export function teamOptions(role, models = [], saved, selectors = [], decisionOptions = []) {
+  if (role.decisionOnly) {
+    const fallback = [
+      { value: 'auto', label: 'Auto (Jev/Kev)' }, { value: 'jev', label: 'Jev only' },
+      { value: 'kev', label: 'Kev only' }, { value: 'pplx', label: 'Perplexity Decider' },
+      ...models.filter(model => model?.provider === 'openrouter' && typeof model.id === 'string' && model.id).map(model => ({ value: teamValue(model), label: model.name || teamLabel(model) })),
+      { value: 'off', label: 'Off' },
+    ];
+    const options = role.first.value === 'inherit' ? [{ ...role.first }] : [];
+    const seen = new Set(options.map(option => option.value));
+    for (const option of decisionOptions.length ? decisionOptions : fallback) {
+      if (!option || !validTeamValue(role.key, option.value) || typeof option.label !== 'string' || seen.has(option.value)) continue;
+      seen.add(option.value); options.push({ ...option });
+    }
+    const selected = typeof saved === 'string' && validTeamValue(role.key, saved) ? saved : role.fallback;
+    if (!seen.has(selected)) options.push({ value: selected, label: selected });
+    return options.map(option => ({ ...option, selected: option.value === selected }));
+  }
   const options = [{ ...role.first }, ...(role.extras ?? [])];
   const seen = new Set(options.map(option => option.value));
   for (const selector of selectors) {
@@ -129,7 +147,7 @@ export function validTeamValue(key, value) {
   if (key === 'subscriptionPoints') return /^\d+(\.\d+)?$/.test(value) && Number.isFinite(Number(value));
   const role = roleFor(key);
   if (!role) return false;
-  if (key === 'decision' && ['auto', 'jev', 'kev', 'off'].includes(value)) return true;
+  if (role.decisionOnly) return ['auto', 'jev', 'kev', 'pplx', 'off'].includes(value) || (value === 'inherit' && role.fallback === 'inherit') || /^openrouter\/[^\s/]+\/[^\s]+$/.test(value);
   if (value === 'inherit') return role.fallback === 'inherit';
   if (value === 'off') return role.fallback === 'off';
   if (/\s/.test(value)) return false;

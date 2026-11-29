@@ -11,7 +11,7 @@ const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi-team-catalo
 const role = key => TEAM_ROLES.find(candidate => candidate.key === key);
 const models = [{ provider: 'desktop-example', id: 'desktop-fixture' }, { provider: 'openrouter', id: 'vendor/model-a' }];
 
-const defaults = { helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', paidVendors: 'block', subscriptionPoints: 3 };
+const defaults = { helper: 'inherit', legwork: 'inherit', sublegwork: 'inherit', advisor: 'off', consultant: 'off', decision: 'auto', decisionSubagent: 'inherit', decisionSubsubagent: 'inherit', paidVendors: 'block', subscriptionPoints: 3 };
 
 test('a missing team block reads as the session model for the working roles, no advisor or consultant, paid vendors blocked and 3 quota points', () => {
   assert.deepEqual(readTeam(undefined), defaults);
@@ -25,7 +25,7 @@ test('helper and legwork offer the session model first, sub-legwork offers legwo
   for (const key of ['helper', 'legwork']) assert.deepEqual(teamOptions(role(key), [], 'inherit')[0], { value: 'inherit', label: 'Same as the session', selected: true });
   assert.deepEqual(teamOptions(role('sublegwork'), [], 'inherit')[0], { value: 'inherit', label: 'Same as legwork', selected: true });
   for (const key of ['advisor', 'consultant']) assert.deepEqual(teamOptions(role(key), [], 'off')[0], { value: 'off', label: 'Off', selected: true });
-  assert.deepEqual(TEAM_ROLES.map(item => item.key), ['helper', 'legwork', 'sublegwork', 'advisor', 'consultant', 'decision']);
+  assert.deepEqual(TEAM_ROLES.map(item => item.key), ['helper', 'legwork', 'sublegwork', 'advisor', 'consultant', 'decision', 'decisionSubagent', 'decisionSubsubagent']);
 });
 
 test('latest-tier selectors follow the first option and come before the exact models, each named for what it resolves to', () => {
@@ -120,9 +120,12 @@ test('the switches and the new roles are written as the harness reads them: a nu
     assert.equal(applyTeamValue(manager, 'paidVendors', 'allow'), 'allow');
     assert.equal(applyTeamValue(manager, 'consultant', 'openai-codex/latest-astra'), 'openai-codex/latest-astra');
     assert.equal(applyTeamValue(manager, 'sublegwork', 'inherit'), 'inherit');
+    assert.equal(applyTeamValue(manager, 'decisionSubagent', 'pplx'), 'pplx');
+    assert.equal(applyTeamValue(manager, 'decisionSubsubagent', 'inherit'), 'inherit');
+    assert.throws(() => applyTeamValue(manager, 'decisionSubagent', 'openai-codex/latest-astra'));
     await manager.flush();
     const written = JSON.parse(fs.readFileSync(path.join(agentDir, 'settings.json'), 'utf8'));
-    assert.deepEqual(written.team, { helper: 'inherit', sideCalls: 'session', subscriptionPoints: 5, paidVendors: 'allow', consultant: 'openai-codex/latest-astra', sublegwork: 'inherit' });
+    assert.deepEqual(written.team, { helper: 'inherit', sideCalls: 'session', subscriptionPoints: 5, paidVendors: 'allow', consultant: 'openai-codex/latest-astra', sublegwork: 'inherit', decisionSubagent: 'pplx', decisionSubsubagent: 'inherit' });
     assert.deepEqual(written.run, { softMinutes: 30 });
     assert.equal(readTeam(written.team).subscriptionPoints, 5);
   } finally {
@@ -149,6 +152,8 @@ test('the catalog drops routes the vendor policy refuses and lists one selector 
     assert.deepEqual(routes(blocked), ['openrouter/qwen/qwen3.8-flash', 'openai/gpt-6', 'openai-codex/gpt-6-terra', 'openai-codex/gpt-6.1-terra', 'openai-codex/gpt-6.1-terra-pro']);
     assert.deepEqual(blocked.selectors, [{ setting: 'openai-codex/latest-terra', label: 'latest terra → gpt-6.1-terra' }]);
     assert.ok(blocked.models.every(model => !('baseUrl' in model)));
+    assert.deepEqual(blocked.decisionModels.slice(0, 4).map(option => option.value), ['auto', 'jev', 'kev', 'pplx']);
+    assert.equal(blocked.decisionModels.at(-1).value, 'off');
     const oauth = await teamCatalog({ libDirs: [path.join(agentDir, 'extensions/lib')], models: available, paidVendors: 'block', oauthProviders: new Set(['anthropic']) });
     assert.ok(routes(oauth).includes('anthropic/claude-y') && !routes(oauth).includes('openrouter/anthropic/claude-x'));
     const allowed = await teamCatalog({ libDirs: [path.join(agentDir, 'extensions/lib')], models: available, paidVendors: 'allow', oauthProviders: new Set() });
@@ -202,8 +207,27 @@ test('a query that matches nothing lists nothing rather than old models', () => 
   assert.deepEqual(rankModels(many, 'ling'), []);
 });
 
-test('decision picker offers typed judges, off, and registered models', () => {
-  assert.deepEqual(teamOptions(role('decision'), models, 'kev').map(option => option.value), ['auto', 'jev', 'kev', 'off', 'desktop-example/desktop-fixture', 'openrouter/vendor/model-a']);
-  for (const value of ['auto', 'jev', 'kev', 'off', 'openrouter/vendor/model-a']) assert.equal(validTeamValue('decision', value), true);
-  assert.equal(validTeamValue('decision', 'inherit'), false);
+test('decision pickers enforce OpenRouter and preserve live ranking and metadata', () => {
+  const live = [
+    { value: 'auto', label: 'Auto (Jev/Kev)', description: 'Typed judge', category: 'builtin' },
+    { value: 'jev', label: 'Jev', description: 'Typed judge', category: 'builtin' },
+    { value: 'kev', label: 'Kev', description: 'Typed judge', category: 'builtin' },
+    { value: 'pplx', label: 'Perplexity Decider', description: 'Typed judge', category: 'builtin' },
+    { value: 'openrouter/free/model', label: 'Free', description: 'Free · 262k context · JSON', category: 'recommended' },
+    { value: 'openrouter/cheap/model', label: 'Cheap', description: '~$0.01/M · 524k context · JSON', category: 'recommended' },
+    { value: 'off', label: 'Off', description: 'Disable', category: 'control' },
+    { value: 'openai-codex/latest-astra', label: 'Invalid' },
+  ];
+  for (const key of ['decision', 'decisionSubagent', 'decisionSubsubagent']) {
+    const options = teamOptions(role(key), models, role(key).fallback, [{ setting: 'openai-codex/latest-astra', label: 'Astra' }], live);
+    assert.deepEqual(options.map(o => o.value), [...(key === 'decision' ? [] : ['inherit']), ...live.slice(0, -1).map(o => o.value)]);
+    assert.equal(options.find(o => o.value === 'openrouter/free/model').description, live[4].description);
+    assert.equal(options.find(o => o.value === 'openrouter/free/model').category, 'recommended');
+    for (const value of ['auto', 'jev', 'kev', 'pplx', 'off', 'openrouter/vendor/model-a']) assert.equal(validTeamValue(key, value), true);
+    for (const value of ['openai-codex/latest-astra', 'desktop-example/desktop-fixture', 'openrouter/invalid']) assert.equal(validTeamValue(key, value), false);
+    assert.equal(validTeamValue(key, 'inherit'), key !== 'decision');
+  }
+  assert.equal(teamOptions(role('decisionSubagent'))[0].label, 'Same as main decision');
+  assert.equal(teamOptions(role('decisionSubsubagent'))[0].label, 'Same as subagent decision');
+  assert.deepEqual(teamOptions(role('decision'), models, 'kev').map(option => option.value), ['auto', 'jev', 'kev', 'pplx', 'openrouter/vendor/model-a', 'off']);
 });

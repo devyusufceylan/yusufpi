@@ -53,10 +53,10 @@ export function rankOpenRouterDecisionModels(rawModels: readonly unknown[], opts
     const text = `${id} ${name}`.toLowerCase();
     const ended = (date: unknown) => typeof date === "string" && Number.isFinite(Date.parse(date)) && Date.parse(date) <= now;
     if (m.deprecated === true || ended(m.expiration_date) || ended(m.deprecation?.deprecation_date)
-      || m.reasoning?.mandatory === true || /:(?:extended|thinking)(?:\b|$)|(?:^|[\s/_.:-])(?:image|audio|embedding|moderation|guard|nano)(?:[\s/_.:-]|$)|(?:^|[^\d])(?:[1-6](?:\.\d+)?)[bB](?:\b|[-_:])/i.test(text)) continue;
+      || m.reasoning?.mandatory === true || /:(?:extended|thinking)(?:\b|$)|(?:^|[\s/_.:-])(?:image|audio|music|lyria|video|speech|tts|whisper|transcribe|flux|imagen|veo|sora|sdxl|midjourney|ocr|embedding|moderation|guard|nano)(?:[\s/_.:-]|$)|(?:^|[^\d])(?:[1-6](?:\.\d+)?)[bB](?:\b|[-_:])/i.test(text)) continue;
     const outputs = m.architecture?.output_modalities;
-    if (Array.isArray(outputs) && !outputs.includes("text")) continue;
-    if (typeof m.architecture?.modality === "string" && !/->\s*text(?:\b|\+)/i.test(m.architecture.modality)) continue;
+    if (Array.isArray(outputs) && (!outputs.includes("text") || outputs.some(o => o === "audio" || o === "image" || o === "video"))) continue;
+    if (typeof m.architecture?.modality === "string" && !/->\s*text(?:\b|$)/i.test(m.architecture.modality)) continue;
     const context = number(m.context_length ?? m.contextWindow);
     if (!Number.isFinite(context) || context < 16000) continue;
     const prompt = m.pricing ? number(m.pricing.prompt) : number(m.cost?.input) / 1_000_000;
@@ -72,7 +72,9 @@ export function rankOpenRouterDecisionModels(rawModels: readonly unknown[], opts
     const power = (family ? 2 : 0) + (structured ? 1 : 0) + (context >= 64000 ? 1 : 0) + (context >= 128000 ? 1 : 0) + (age < 365 * 86400 ? 1 : 0);
     const qualified = power >= 2;
     seen.add(route);
-    ranked.push({ callCost, power, option: { value: route, label: name, description: `~$${pricePerM.toFixed(pricePerM < 0.01 ? 4 : 2)}/M blended · ${Math.round(context / 1000)}k context`, pricePerM, contextWindow: context, category: qualified ? "recommended" : "openrouter" } });
+    const priceLabel = pricePerM === 0 ? "Free" : `~$${pricePerM.toFixed(pricePerM < 0.01 ? 4 : 2)}/M`;
+    const desc = `${priceLabel} · ${Math.round(context / 1000)}k context${structured ? " · JSON" : ""}`;
+    ranked.push({ callCost, power, option: { value: route, label: name, description: desc, pricePerM, contextWindow: context, category: qualified ? "recommended" : "openrouter" } });
   }
   ranked.sort((a, b) => Number(b.option.category === "recommended") - Number(a.option.category === "recommended") || a.callCost - b.callCost || b.power - a.power || a.option.value.localeCompare(b.option.value));
   return ranked.map(({ option }) => option);

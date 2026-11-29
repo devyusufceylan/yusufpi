@@ -23,7 +23,8 @@ function passiveStatsPrefix(id, text) {
 }
 // The core's cost label is a compact footer token ("sub", "$?", "$~1.20+?"); spell it out here.
 const costText = stats => {
-  const label = String(stats.costLabel || '$?');
+  const rawLabel = String(stats.costLabel || '$?');
+  const label = /^\$~?-/.test(rawLabel) || Number(stats.cost) < 0 || Number(stats.cost?.total) < 0 || Number(stats.totalCost) < 0 ? '$0.00' : rawLabel;
   if (label.startsWith('sub')) return `subscription${label.includes('+?') ? ', some cost unknown' : ''}`;
   if (label === '$?') return 'cost unknown';
   return `${label.replace(' (sub)', ' incl. subscription').replace('+?', ' + unknown')} total`;
@@ -922,6 +923,13 @@ function teamSection() {
   const section = element('section', 'team-section');
   section.append(element('h3', 'dialog-section', 'Team'));
   const pickers = new Map();
+  const groups = {};
+  for (const [key, title] of [['delegation', 'Delegation Models'], ['decision', 'Decision Models · OpenRouter Live'], ['policy', 'Policies & Budgets']]) {
+    const group = element('div', 'team-section-group'), header = element('div', 'team-group-header');
+    header.append(element('h4', '', title));
+    if (key === 'decision') header.append(element('span', 'team-group-badge', 'OpenRouter · best value first'));
+    group.append(header); section.append(group); groups[key] = group;
+  }
   let open = null;
   const close = () => { if (!open) return; open.panel.hidden = true; open.toggle.setAttribute('aria-expanded', 'false'); open = null; };
   for (const role of [...TEAM_ROLES, TEAM_VENDOR_PICKER]) {
@@ -930,17 +938,22 @@ function teamSection() {
     hint.id = `${toggle.id}-hint`; toggle.setAttribute('aria-describedby', hint.id); toggle.setAttribute('aria-expanded', 'false');
     toggle.append(current, icon('down'));
     const panel = element('div', 'team-panel'), search = element('input', 'dialog-search'), list = element('div', 'dialog-list');
-    panel.hidden = true; search.type = 'search'; search.placeholder = 'Search: a model, openrouter, codex…'; search.setAttribute('aria-label', `Search models for ${role.title}`);
+    panel.hidden = true; search.type = 'search'; search.placeholder = role.decisionOnly ? 'Search OpenRouter decision models...' : 'Search: a model, openrouter, codex…'; search.setAttribute('aria-label', `Search models for ${role.title}`);
     panel.append(search, list);
     // A fixed picker (two options) has no search; its options are tabbable buttons.
     search.hidden = Boolean(role.fixed);
     const picker = { role, toggle, current, panel, search, list, options: [], rows: [], saved: role.fixed ? role.options[0].value : role.first.value };
     const draw = () => {
       list.replaceChildren();
-      const ranked = rankModels(picker.rows, search.value, picker.saved);
-      for (const { option, name, label } of ranked.slice(0, PICKER_LIMIT)) {
+      const ranked = role.decisionOnly && !search.value.trim() ? picker.rows : rankModels(picker.rows, search.value, picker.saved);
+      const visible = ranked.slice(0, PICKER_LIMIT);
+      const off = role.decisionOnly && ranked.length > PICKER_LIMIT ? ranked.find(row => row.value === 'off') : null;
+      if (off && !visible.includes(off)) visible.push(off);
+      for (const { option, name, label } of visible) {
         const button = element('button'), text = element('span', '', name);
-        if (name !== label) text.append(element('small', '', label));
+        if (option.description) text.append(element('small', 'team-option-meta', option.description));
+        else if (name !== label) text.append(element('small', '', label));
+        button.classList.toggle('selected', option.value === picker.saved);
         button.type = 'button'; button.append(text);
         if (option.value === picker.saved) button.append(icon('check'));
         button.onclick = () => choose(picker, option);
@@ -963,7 +976,7 @@ function teamSection() {
       search.value = ''; draw();
       (role.fixed ? list.querySelector('button') : search).focus();
     };
-    pickers.set(role.key, picker); section.append(label, toggle, hint, panel);
+    pickers.set(role.key, picker); (role.fixed ? groups.policy : role.decisionOnly ? groups.decision : groups.delegation).append(label, toggle, hint, panel);
   }
   const show = picker => { const option = picker.options.find(o => o.value === picker.saved); picker.current.textContent = option ? (option.name ? `${option.name} · ${option.label}` : option.label) : picker.saved; };
   // Saved the moment it is chosen; on failure the earlier choice stays shown.
@@ -988,14 +1001,15 @@ function teamSection() {
       .catch(error => { points.value = before; toast(safeError(error), 'error'); })
       .finally(() => points.removeAttribute('aria-busy'));
   };
-  section.append(pointsLabel, points, pointsHint);
+  groups.policy.append(pointsLabel, points, pointsHint);
   // A saved value the list does not reach stays chosen, shown as its raw provider/id.
-  api.teamSettings().then(({ team, models, selectors }) => {
+  api.teamSettings().then(({ team, models, selectors, decisionModels }) => {
     if (!$('dialog').open) return;
     for (const role of [...TEAM_ROLES, TEAM_VENDOR_PICKER]) {
       const picker = pickers.get(role.key);
       picker.saved = team[role.key];
-      picker.options = role.fixed ? role.options.map(option => ({ ...option, selected: option.value === picker.saved })) : teamOptions(role, models, picker.saved, selectors);
+      picker.options = role.fixed ? role.options.map(option => ({ ...option, selected: option.value === picker.saved })) : teamOptions(role, models, picker.saved, selectors, decisionModels);
+      picker.saved = picker.options.find(option => option.selected)?.value ?? picker.saved;
       picker.rows = picker.options.map(option => ({ ...modelRow(option.value, { name: option.name || option.label, label: option.label }), option }));
       show(picker); picker.toggle.disabled = false;
     }
