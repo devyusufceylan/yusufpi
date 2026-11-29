@@ -228,3 +228,19 @@ test('the built-in worker (helper) and delegate (legwork) may launch children; t
   const nested = Object.fromEntries(found.filter((agent) => agent.source === 'builtin').map((agent) => [agent.name, agent.allowNestedSubagents === true]));
   assert.deepEqual(nested, { delegate: true, worker: true, scout: false, researcher: false, reviewer: false, oracle: false });
 });
+
+test('permission to nest puts the subagent tool in a declared allowlist, and nothing else does', async () => {
+  const { resolvePiLaunchToolPlan } = piArgs;
+  const plan = (input) => resolvePiLaunchToolPlan({ tools: ['read', 'bash'], ...input });
+  const has = (input) => plan(input).effectiveToolAllowlist.includes('subagent');
+  assert.equal(has({ allowNestedSubagents: true }), true);
+  assert.equal(plan({ allowNestedSubagents: true }).fanoutAuthorized, true);
+  assert.equal(has({}), false);
+  assert.equal(has({ allowNestedSubagents: false }), false);
+  assert.equal(has({ allowNestedSubagents: true, excludeTools: ['subagent'] }), false);
+  const ceiling = (allowedTools) => ({ version: 1, allowedTools, denyExtensions: false, sources: ['fixture'] });
+  assert.equal(has({ allowNestedSubagents: true, capabilityCeiling: ceiling(['read']) }), false);
+  assert.equal(has({ allowNestedSubagents: true, capabilityCeiling: ceiling(['read', 'subagent']) }), true);
+  // Without a declared allowlist there is nothing to filter: the plan stays as it was.
+  assert.deepEqual(resolvePiLaunchToolPlan({ allowNestedSubagents: true }).effectiveToolAllowlist, []);
+});

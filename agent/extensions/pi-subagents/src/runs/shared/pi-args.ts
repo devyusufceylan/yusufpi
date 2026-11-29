@@ -578,6 +578,8 @@ export function resolvePiLaunchToolPlan(
 	const effectiveToolAllowlist = [
 		...new Set([
 			...effectiveDeclaredBuiltinTools,
+			// Permission to nest without the tool in the allowlist would load the extension and then filter its tool out.
+			...(fanoutAuthorized && explicitToolAllowlist ? ["subagent"] : []),
 			...effectiveMcpTools,
 			...internalTools,
 		]),

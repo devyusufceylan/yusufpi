@@ -13,6 +13,7 @@
 - A check that prints nothing and exits 0 passes. A lost result neither passes nor fails. A printed `EXIT_CODE=1` is a failure.
 - A background shell with no output for minutes is named once; a heavy command started under high load gets a note.
 - `verify-harness.mjs` proves the customizations are in force after an update: the rule in the built core prompts, every extension loading, every hook name known to the core, a fresh build, a supported Node. `yunuspi update` prints its result.
+- The worker and delegate agents really can launch children: since 0.57.0 the permission loaded the subagent extension and the tool allowlist then filtered its tool out.
 
 ## 0.57.0 — A team on the subscriptions you pay for
 
