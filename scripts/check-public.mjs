@@ -13,7 +13,32 @@ const PUBLIC_BINARY_SHA256 = {
   "core/coding-agent/src/modes/interactive/assets/clankolas.png": "169acd0dfe6fbb8d8742ed24a3fc654fd0b2e2d4223c733249c5493723f1b72d",
   // Rendered from desktop/renderer/assets/app-icon.svg at 256px.
   "desktop/renderer/assets/app-icon.png":
-    "f25c2043ba71b940a7ca88e02e06ed7bb4e5103279fceca09678df1cc6618712",
+    "9471b81e6e4738a5541ea810e197f64e3c0ddfd1cb839515172ceba29656a0c3",
+  // Self-hosted OFL desktop fonts (Fraunces, IBM Plex Sans, JetBrains Mono).
+  "desktop/renderer/assets/fonts/fraunces-latin.woff2":
+    "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
+  "desktop/renderer/assets/fonts/fraunces-latin-ext.woff2":
+    "a21ecfbf41fbc393e24ef9b7e38532a27e8da5e0a074aa7d66802d1b5ccec2f0",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-400-latin.woff2":
+    "3b646991d30055a93a4ecc499713d4347953a74a947ecab435ab72070cbdab0e",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-400-latin-ext.woff2":
+    "c93d2a12aaa280f68b9ab7b726ff8dfedda67c99ef9abed047c1847a1cc6d583",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-500-latin.woff2":
+    "0717336fb31fcdcde4b8deb3675bb4a0f7f6d484864afcd6751ac29975962203",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-500-latin-ext.woff2":
+    "2846035d85100f84c79393f80f1442d4ee720129ab8b3ffa8969aae281db8c6c",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-600-latin.woff2":
+    "8960851d691c054ed38e259bdcf1a6190d157b4203ed5bb32c632a863fb8ec2f",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-600-latin-ext.woff2":
+    "b25dfd4f979e442ae1e25cd0894463434cf01ba21ac1a35d39f4a82bd4cc060e",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-700-latin.woff2":
+    "42e7b0c143c19df9d99fd896e76b48f846edf0902d200bc29796b34d12c33aa7",
+  "desktop/renderer/assets/fonts/ibm-plex-sans-700-latin-ext.woff2":
+    "92f0392bd74fa3955bfa92f6ec747e7246d3567b6f46b32ddbaf271104836ab8",
+  "desktop/renderer/assets/fonts/jetbrains-mono-400-latin.woff2":
+    "14425ba9c695763c1547f48a206b7aa60350a33ae23de09f0407877f3fcd89eb",
+  "desktop/renderer/assets/fonts/jetbrains-mono-500-latin.woff2":
+    "cb182feeed4d798ff6961d3c79f7026279448fca0676438aaecb21f3fc39553a",
   "docs/assets/metrics-demo.png":
     "640054a295677ff9b522e30ac6a42612c16395ecc093ee7217780a668b00acf9",
   // The painterly-canvas skill's example render (720x1240), drawn by its
@@ -68,9 +93,11 @@ const REVIEWED_HISTORICAL_BINARY = Object.freeze({
   // Import-free Guardian kernel, reviewed at 511b6f4.
   "core/coding-agent/src/core/guardian/similarity.wasm":
     "8c7650bb3c798e0c3c0c1d84d04b9c8e4b14ea3db29c66028ea36dd789850d95",
-  // The launcher icon before the 0.51 redraw.
-  "desktop/renderer/assets/app-icon.png":
+  // Earlier launcher icons before the 0.51 and 0.60 redraws.
+  "desktop/renderer/assets/app-icon.png": [
     "2e90e33676c0831eab4d05cd6daa49fc8fc978c286ae0e853d42c1ad8c124865",
+    "f25c2043ba71b940a7ca88e02e06ed7bb4e5103279fceca09678df1cc6618712",
+  ],
 });
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -312,8 +339,10 @@ export function scanGit(root, { history = true } = {}) {
       if (end >= data.length || data[end] !== 10) throw Error('Truncated Git blob; publication blocked.');
       const content = data.subarray(headerEnd + 1, end);
       for (const [filename, origin] of objects.get(oid)) {
+        const historical = REVIEWED_HISTORICAL_BINARY[filename];
+        const digest = createHash("sha256").update(content).digest("hex");
         const reviewedHistory = origin === "history" && Object.hasOwn(REVIEWED_HISTORICAL_BINARY, filename)
-          && createHash("sha256").update(content).digest("hex") === REVIEWED_HISTORICAL_BINARY[filename];
+          && (Array.isArray(historical) ? historical.includes(digest) : digest === historical);
         if (!reviewedHistory) findings.push(...scanContent(filename, content).map(f => ({ ...f, origin })));
       }
       offset = end + 1;
