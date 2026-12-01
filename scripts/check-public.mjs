@@ -11,9 +11,9 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const PUBLIC_BINARY_SHA256 = {
   // Pi 0.85.1 asset; byte-identical to fork origin d981de1229ef899957bbe968bc8dcda02a21f477.
   "core/coding-agent/src/modes/interactive/assets/clankolas.png": "169acd0dfe6fbb8d8742ed24a3fc654fd0b2e2d4223c733249c5493723f1b72d",
-  // Rendered from desktop/renderer/assets/app-icon.svg at 256px.
+  // Rendered from desktop/renderer/assets/app-icon.svg.
   "desktop/renderer/assets/app-icon.png":
-    "9471b81e6e4738a5541ea810e197f64e3c0ddfd1cb839515172ceba29656a0c3",
+    "9047748efc5d51f0ae26f35e16e9bc9ced32d3e9dfd76d595b5d3932e5895ff9",
   // Self-hosted OFL desktop fonts (Fraunces, IBM Plex Sans, JetBrains Mono).
   "desktop/renderer/assets/fonts/fraunces-latin.woff2":
     "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
@@ -93,10 +93,11 @@ const REVIEWED_HISTORICAL_BINARY = Object.freeze({
   // Import-free Guardian kernel, reviewed at 511b6f4.
   "core/coding-agent/src/core/guardian/similarity.wasm":
     "8c7650bb3c798e0c3c0c1d84d04b9c8e4b14ea3db29c66028ea36dd789850d95",
-  // Earlier launcher icons before the 0.51 and 0.60 redraws.
+  // Earlier launcher icons before the 0.51, 0.60, and pie-rat redraws.
   "desktop/renderer/assets/app-icon.png": [
     "2e90e33676c0831eab4d05cd6daa49fc8fc978c286ae0e853d42c1ad8c124865",
     "f25c2043ba71b940a7ca88e02e06ed7bb4e5103279fceca09678df1cc6618712",
+    "9471b81e6e4738a5541ea810e197f64e3c0ddfd1cb839515172ceba29656a0c3",
   ],
 });
 

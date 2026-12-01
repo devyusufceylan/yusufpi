@@ -104,19 +104,19 @@
    -------------------------------------------------------------------------- */
 :root {
   color-scheme: dark light;
-  --bg: oklch(.152 .016 55);
-  --sidebar: oklch(.124 .014 52);
-  --surface: oklch(.192 .018 56);
-  --surface-hover: oklch(.236 .021 58);
+  --bg: oklch(.17 .025 300);
+  --sidebar: oklch(.135 .025 300);
+  --surface: oklch(.215 .033 300);
+  --surface-hover: oklch(.27 .04 300);
   --ink: oklch(.945 .010 78);
   --muted: oklch(.745 .016 68);
   --faint: oklch(.655 .018 64);
-  --line: oklch(.285 .018 56);
-  --accent: oklch(.79 .138 78);
+  --line: oklch(.33 .04 300);
+  --accent: oklch(.80 .16 72);
   --accent-ink: oklch(.16 .025 55);
-  --route: oklch(.80 .115 198);
-  --success: oklch(.77 .115 156);
-  --danger: oklch(.71 .175 18);
+  --route: oklch(.83 .14 195);
+  --success: oklch(.82 .16 160);
+  --danger: oklch(.76 .18 12);
   --warning: oklch(.82 .135 88);
   --shadow: oklch(.06 .010 52);
 
@@ -590,7 +590,7 @@ kbd {
 }
 
 .session-row.active {
-  background: color-mix(in oklch, var(--accent) 7%, var(--surface-hover));
+  background: color-mix(in oklch, var(--route) 14%, var(--surface-hover));
 }
 
 .session-row.active::before {
@@ -601,7 +601,7 @@ kbd {
   bottom: 7px;
   width: 2.5px;
   border-radius: 2px;
-  background: var(--accent);
+  background: var(--route);
 }
 
 .session-select {
@@ -878,7 +878,7 @@ kbd {
 
 .hero-rat {
   object-fit: contain;
-  margin-bottom: 22px;
+  margin-bottom: 4px;
   filter: drop-shadow(0 14px 28px color-mix(in oklch, var(--sidebar) 55%, transparent));
   animation: ratFloat 5.5s ease-in-out infinite;
   transition: transform var(--dur-slow) var(--ease-spring), filter var(--dur-slow) var(--ease);
@@ -1172,7 +1172,7 @@ kbd {
 }
 
 .prose a {
-  color: var(--accent);
+  color: var(--route);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklch, var(--accent) 55%, transparent);
   text-underline-offset: 3px;
@@ -3630,7 +3630,7 @@ kbd {
     --line: oklch(.875 .010 245);
     --accent: oklch(.49 .135 66);
     --accent-ink: oklch(.99 .004 80);
-    --route: oklch(.46 .11 198);
+    --route: oklch(.47 .12 205);
     --success: oklch(.45 .115 156);
     --danger: oklch(.49 .175 18);
     --warning: oklch(.52 .13 78);
@@ -3689,3 +3689,30 @@ kbd {
     border-color: var(--accent);
   }
 }
+
+/* Color cues for the pie-rat workspace. */
+.hero-caption { margin: 0 0 18px; padding: 5px 14px; border-radius: 999px; background: linear-gradient(135deg, oklch(.52 .22 330), oklch(.58 .20 45)); color: white; font-size: 12px; font-weight: 700; letter-spacing: .02em; box-shadow: 0 4px 18px oklch(.52 .22 330 / .35); }
+.sidebar .brand { background: linear-gradient(135deg, oklch(.26 .09 305 / .85), oklch(.22 .07 215 / .75)); border-bottom: 1px solid oklch(.58 .16 320 / .35); }
+.sidebar .brand span { background: linear-gradient(90deg, oklch(.82 .16 80), oklch(.78 .20 340), oklch(.80 .16 195)); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; }
+.new-session { border-color: oklch(.65 .18 320 / .45); background: linear-gradient(135deg, oklch(.30 .11 315 / .55), oklch(.26 .09 250 / .5)); }
+.new-session:hover { border-color: oklch(.76 .20 325 / .75); box-shadow: 0 0 16px oklch(.60 .20 320 / .28); }
+.session-row.active { border-left: 3px solid oklch(.76 .17 195); background: linear-gradient(90deg, oklch(.30 .09 205 / .45), oklch(.24 .06 270 / .25)); }
+.composer { border-color: color-mix(in oklch, var(--accent) 45%, var(--line)); }
+.composer:focus-within { border-color: oklch(.74 .18 195 / .8); box-shadow: 0 0 0 3px oklch(.70 .18 195 / .18), 0 8px 28px oklch(.45 .16 310 / .22); }
+.send-button:not(:disabled) { background: linear-gradient(135deg, oklch(.66 .21 335), oklch(.72 .19 50)); color: white; }
+.send-button:hover:not(:disabled) { filter: brightness(1.1); box-shadow: 0 4px 16px oklch(.64 .21 340 / .4); }
+.model-button { border-color: oklch(.68 .16 205 / .45); color: oklch(.86 .11 200); }
+.goal-pill { border-color: oklch(.70 .18 320 / .5); background: oklch(.32 .12 320 / .35); color: oklch(.88 .12 330); }
+.work-chip { border-color: oklch(.68 .15 155 / .45); }
+.turn-status { color: oklch(.82 .15 195); }
+.suggestions button { border-color: oklch(.55 .14 280 / .38); background: linear-gradient(145deg, oklch(.24 .07 285 / .65), oklch(.21 .05 220 / .55)); }
+.suggestions button:nth-child(1) { border-color: oklch(.68 .18 330 / .5); }
+.suggestions button:nth-child(2) { border-color: oklch(.68 .16 200 / .5); }
+.suggestions button:nth-child(3) { border-color: oklch(.72 .16 145 / .5); }
+.suggestions button:nth-child(4) { border-color: oklch(.74 .17 65 / .5); }
+.suggestions button:hover { transform: translateY(-2px); transition: transform 200ms var(--ease-spring); box-shadow: 0 6px 20px oklch(.55 .18 310 / .28); }
+.suggestions button:active { transform: scale(.96); }
+.confetti { position: fixed; left: 50%; top: 24%; z-index: 100; pointer-events: none; }
+.confetti i { position: absolute; width: 7px; height: 10px; border-radius: 2px; background: var(--color); animation: confetti-fall 900ms ease-out forwards; }
+@keyframes confetti-fall { from { opacity: 1; transform: translate(0, 0) rotate(0); } to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--spin)); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } .suggestions button:hover, .hero-rat:hover { transform: none; } }

@@ -1379,6 +1379,21 @@ async function handleShortcut(action) {
   }
 }
 
+function celebrateTurn() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const burst = element('div', 'confetti'); burst.setAttribute('aria-hidden', 'true');
+  const colors = ['#f6bd4b', '#f678ae', '#64dedc', '#ab8bff', '#76dfab'];
+  for (let i = 0; i < 12; i++) {
+    const piece = element('i');
+    piece.style.setProperty('--color', colors[i % colors.length]);
+    piece.style.setProperty('--x', `${(i - 5.5) * 14}px`);
+    piece.style.setProperty('--y', `${50 + (i % 4) * 15}px`);
+    piece.style.setProperty('--spin', `${(i % 2 ? 1 : -1) * (120 + i * 20)}deg`);
+    burst.append(piece);
+  }
+  document.body.append(burst); setTimeout(() => burst.remove(), 1000);
+}
+
 api.onEvent(value => {
   switch (value.type) {
     case 'workspace': syncWorkspace(value.data); break;
@@ -1400,6 +1415,9 @@ api.onEvent(value => {
       else if (value.event.type === 'extension_ui_request') extensionRequest(value.sessionId, value.event, value.sequence);
       else {
         const view = viewOf(value.sessionId);
+        if (value.event.type === 'agent_start') view.lastStopReason = null;
+        if (value.event.type === 'message_end' && value.event.message?.role === 'assistant') view.lastStopReason = value.event.message.stopReason;
+        if (value.event.type === 'agent_end' && value.sessionId === activeId && view.lastStopReason === 'stop') celebrateTurn();
         view.replay?.push({ event: value.event, sequence: value.sequence });
         applyAgentEvent(conversationOf(value.sessionId), value.event);
         if (value.event.type === 'agent_end' && value.sessionId !== activeId) { unseen.add(value.sessionId); renderSidebar(); }
