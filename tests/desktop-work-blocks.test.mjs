@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyAgentEvent, createConversation, duration, filesChanged, messageText, toolIcon, toolKind, toolLine, toolTrouble, workBlocks, workSummary } from "../desktop/renderer/conversation.mjs";
+import { applyAgentEvent, createConversation, duration, filesChanged, messageText, shortPath, since, toolIcon, toolKind, toolLine, toolTrouble, workBlocks, workSummary } from "../desktop/renderer/conversation.mjs";
 
 const tool = (name, args = {}, extra = {}) => ({ kind: "tool", name, args, status: "done", ...extra });
 
@@ -213,4 +213,25 @@ test('a failed edit or read is not counted as a file edited or read; a failed co
   assert.equal(summary.failed, 3);
   assert.equal(summary.tools, 4);
   assert.equal(workSummary([steps[0]]).phrase, '', 'a block whose only edit failed claims no edit');
+});
+
+test('since words a span in the shortest units, and is empty for an unmeasured time', () => {
+  assert.equal(since(1000, 1000 + 30_000), 'now');
+  assert.equal(since(1000, 1000 + 5 * 60_000), '5 min ago');
+  assert.equal(since(1000, 1000 + 3 * 3_600_000), '3 h ago');
+  assert.equal(since(1000, 1000 + 2 * 86_400_000), '2 d ago');
+  for (const at of [NaN, Infinity, -Infinity, undefined]) assert.equal(since(at, 1000), '', String(at));
+});
+
+test('shortPath keeps a short path and shows a long one as its last two parts', () => {
+  assert.equal(shortPath('src/a.js'), 'src/a.js');
+  assert.equal(shortPath('/home/user/projects/app/src/components/deep/Button.tsx'), '…/deep/Button.tsx');
+  const short = shortPath(`/root/${'a'.repeat(30)}/${'b'.repeat(30)}.js`);
+  assert.ok(short.length <= 44, `shortPath stays within its limit (${short.length})`);
+  assert.ok(short.startsWith('…'), short);
+});
+
+test('workSummary lists each kind of step as a part in reading order', () => {
+  const steps = [tool('read', { path: 'a.ts' }), tool('bash', { command: 'npm test' })];
+  assert.deepEqual(workSummary(steps).parts.map(part => part.kind), ['command', 'read']);
 });

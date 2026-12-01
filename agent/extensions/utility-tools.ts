@@ -20,9 +20,12 @@ export default function utilityTools(pi: any) {
     if (client && client.root !== root) { client.close(); client = undefined; }
     return client ??= new UtilityClient(root);
   };
-  const start = async (_event: any, ctx: any) => {
-    try { await ensure(ctx.cwd).start(); }
-    catch { ctx.ui?.notify?.('Utility MCP startup failed; the harness will retry automatically on use.', 'warning'); }
+  // The handshake runs beside the session start instead of holding it; a call that arrives
+  // meanwhile joins the same start, and a failure is still reported to the person.
+  const start = (_event: any, ctx: any) => {
+    const failed = () => { ctx.ui?.notify?.('Utility MCP startup failed; the harness will retry automatically on use.', 'warning'); };
+    try { void ensure(ctx.cwd).start().catch(failed); }
+    catch { failed(); }
   };
   pi.on('session_start', start);
   pi.on('session_switch', start);

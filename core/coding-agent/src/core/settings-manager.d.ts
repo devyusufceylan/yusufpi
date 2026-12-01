@@ -76,6 +76,8 @@ export interface Settings {
     defaultModel?: string;
     defaultThinkingLevel?: ThinkingLevel;
     modelThinkingLevels?: Record<string, ThinkingLevel>;
+    modelProviders?: Record<string, string>;
+    openrouterUpstream?: Record<string, string>;
     transport?: TransportSetting;
     steeringMode?: "all" | "one-at-a-time";
     followUpMode?: "all" | "one-at-a-time";
@@ -217,6 +219,11 @@ export declare class SettingsManager {
     getModelThinkingLevel(provider: string, modelId: string): ThinkingLevel | undefined;
     getAllModelThinkingLevels(): Record<string, ThinkingLevel>;
     setModelThinkingLevel(provider: string, modelId: string, level: ThinkingLevel): void;
+    getModelProviders(): Record<string, string>;
+    setModelProviderChoice(modelId: string, provider: string | null | undefined): void;
+    getOpenrouterUpstreams(): Record<string, string>;
+    setOpenrouterUpstreamChoice(modelId: string, upstream: string | null | undefined): void;
+    setRoutingChoice(key: "modelProviders" | "openrouterUpstream", modelId: string, value: string | null | undefined): void;
     removeModelThinkingLevel(provider: string, modelId: string): void;
     getTransport(): TransportSetting;
     setTransport(transport: TransportSetting): void;

@@ -16,6 +16,7 @@ const TOOL_KINDS = [
 const KIND_ICON = { command: 'terminal', read: 'file', edit: 'code', agent: 'people', plan: 'target', memory: 'memory', web: 'compass', search: 'search', other: 'tune' };
 export const toolKind = name => TOOL_KINDS.find(([, pattern]) => pattern.test(String(name ?? '')))?.[0] ?? 'other';
 export const toolIcon = name => KIND_ICON[toolKind(name)];
+export const kindIcon = kind => KIND_ICON[kind] ?? KIND_ICON.other;
 
 const firstLine = value => String(value ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? '';
 const squeeze = (value, limit = 140) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > limit ? `${text.slice(0, limit - 1)}…` : text; };
@@ -85,6 +86,26 @@ export function duration(ms) {
   return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;
 }
 
+/** A long file path as its last two parts behind an ellipsis, so a step row shows the file and its folder. */
+export function shortPath(path, limit = 44) {
+  const text = String(path ?? '');
+  if (text.length <= limit) return text;
+  const parts = text.split('/').filter(Boolean);
+  const tail = parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : text;
+  return tail.length <= limit ? tail : `…${tail.slice(-(limit - 1))}`;
+}
+
+/** How long ago something happened, in the shortest words: `now`, `5 min ago`, `3 h ago`, `2 d ago`, then the date. */
+export function since(at, now = Date.now()) {
+  if (!Number.isFinite(at)) return '';
+  const seconds = Math.max(0, (now - at) / 1000);
+  if (seconds < 60) return 'now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ago`;
+  if (seconds < 7 * 86400) return `${Math.floor(seconds / 86400)} d ago`;
+  return new Date(at).toLocaleDateString('en', { month: 'short', day: 'numeric' });
+}
+
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** What a block of work came to: how many steps of each kind, how it ended and how long it took. */
 export function workSummary(steps, live = false) {
@@ -97,19 +118,19 @@ export function workSummary(steps, live = false) {
     if (files[kind]) for (const file of toolFiles(tool)) files[kind].add(file);
   }
   const parts = [];
-  if (counts.command) parts.push(`ran ${count(counts.command, 'command')}`);
-  if (counts.edit) parts.push(`edited ${count(files.edit.size || counts.edit, 'file')}`);
-  if (counts.read) parts.push(`read ${count(files.read.size || counts.read, 'file')}`);
-  if (counts.search) parts.push(count(counts.search, 'search', 'searches'));
-  if (counts.web) parts.push(count(counts.web, 'web step'));
-  if (counts.agent) parts.push(count(counts.agent, 'subagent run'));
+  if (counts.command) parts.push({ kind: 'command', text: `ran ${count(counts.command, 'command')}` });
+  if (counts.edit) parts.push({ kind: 'edit', text: `edited ${count(files.edit.size || counts.edit, 'file')}` });
+  if (counts.read) parts.push({ kind: 'read', text: `read ${count(files.read.size || counts.read, 'file')}` });
+  if (counts.search) parts.push({ kind: 'search', text: count(counts.search, 'search', 'searches') });
+  if (counts.web) parts.push({ kind: 'web', text: count(counts.web, 'web step') });
+  if (counts.agent) parts.push({ kind: 'agent', text: count(counts.agent, 'subagent run') });
   const other = (counts.plan ?? 0) + (counts.memory ?? 0) + (counts.other ?? 0);
-  if (other) parts.push(count(other, parts.length ? 'other step' : 'step'));
+  if (other) parts.push({ kind: 'other', text: count(other, parts.length ? 'other step' : 'step') });
   const times = steps.flatMap(step => [step.startedAt, step.at]).filter(Number.isFinite);
   const last = tools.at(-1), failed = tools.filter(tool => tool.status === 'error').length;
   // A turn that is over cannot still be running a tool: that call was cut off.
   const state = live ? 'live' : tools.some(tool => tool.status === 'running') ? 'stopped' : last?.status === 'error' ? 'failed' : 'done';
-  return { tools: tools.length, failed, state, phrase: parts.join(', '), ms: times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined, last };
+  return { tools: tools.length, failed, state, phrase: parts.map(part => part.text).join(', '), parts, ms: times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined, last };
 }
 
 /**

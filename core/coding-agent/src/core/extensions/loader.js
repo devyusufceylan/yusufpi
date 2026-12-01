@@ -23,7 +23,7 @@ import { createJiti } from "jiti/static";
 import * as _bundledTypebox from "typebox";
 import * as _bundledTypeboxCompile from "typebox/compile";
 import * as _bundledTypeboxValue from "typebox/value";
-import { CONFIG_DIR_NAME, getAgentDir, isBunBinary, isBundledNode } from "../../config.js";
+import { CONFIG_DIR_NAME, getAgentDir, isBunBinary, isBundledNode, VERSION } from "../../config.js";
 // NOTE: This import works because loader.ts exports are NOT re-exported from index.ts,
 // avoiding a circular dependency. Extensions can import from @yunuspi/coding-agent.
 import * as _bundledPiCodingAgent from "../../index.js";
@@ -33,6 +33,7 @@ import { execCommand } from "../exec.js";
 import { readPiManifest } from "../pi-manifest.js";
 import { createSyntheticSourceInfo } from "../source-info.js";
 import { time } from "../timings.js";
+import { buildExtensionBundles, getExtensionBundleDir, loadBundledExtension } from "./extension-bundles.js";
 /** Modules available to extensions via virtualModules (for compiled binaries) */
 const VIRTUAL_MODULES = {
     typebox: _bundledTypebox,
@@ -107,6 +108,7 @@ function getAliases() {
     const piAiProvidersEntry = resolveWorkspaceOrImport("ai/dist/providers/all.js", "@yunuspi/ai/providers/all");
     const piAiAbortEntry = resolveWorkspaceOrImport("ai/dist/utils/abort.js", "@yunuspi/ai/utils/abort");
     _aliases = {
+        "@yunuspi/coding-agent/model-preferences": path.resolve(__dirname, "../model-preferences.js"),
         "@yunuspi/coding-agent/session-accounting": path.resolve(__dirname, "../session-accounting.js"),
         "@yunuspi/coding-agent/session-write-lock": path.resolve(__dirname, "../../utils/session-write-lock.js"),
         "@yunuspi/coding-agent": piCodingAgentEntry,
@@ -674,6 +676,17 @@ function isCurrentCacheToken(cacheToken) {
         extensionCacheCwd === cacheToken.cwd &&
         extensionCacheGeneration === cacheToken.generation);
 }
+function reportBundleFallback(entry, reason) {
+    try {
+        sessionObservability()[Symbol.for("yunus-pi.health.v1")]?.("extension.bundle.fallback", {
+            extension: entry,
+            reason,
+        });
+    }
+    catch {
+        /* visibility only */
+    }
+}
 async function loadExtensionModule(extensionPath, cacheToken) {
     if (isCurrentCacheToken(cacheToken)) {
         const cachedFactory = extensionCache.get(extensionPath);
@@ -681,9 +694,26 @@ async function loadExtensionModule(extensionPath, cacheToken) {
             return cachedFactory;
         }
     }
+    // The alias branch is the only one whose externals a bundle can import by file URL.
+    const bundlesApply = !(isBunBinary || isNodeSeaBinary || isBundledNode || isTypeScriptSourceRuntime);
+    if (bundlesApply) {
+        const bundled = await loadBundledExtension(extensionPath, {
+            aliases: getAliases(),
+            version: VERSION,
+            cacheDir: getExtensionBundleDir(getAgentDir()),
+            onFallback: reportBundleFallback,
+        });
+        if (bundled?.factory) {
+            if (isCurrentCacheToken(cacheToken)) {
+                extensionCache.set(extensionPath, bundled.factory);
+            }
+            return bundled.factory;
+        }
+    }
     const jiti = createJiti(import.meta.url, {
         moduleCache: false,
-        fsCache: true,
+        // One stable folder for the jiti path, so it does not depend on a node_modules folder next to the loader.
+        fsCache: bundlesApply ? path.join(getAgentDir(), "cache", "jiti") : true,
         // Compiled binaries and the bundled Node distribution use embedded modules.
         // Source TypeScript reuses host modules and root tsconfig paths. Unbundled
         // Node builds use dist aliases.
@@ -790,6 +820,15 @@ async function loadExtensionsInternal(paths, cwd, eventBus, runtime, useCache = 
 }
 export async function loadExtensions(paths, cwd, eventBus, runtime) {
     return loadExtensionsInternal(paths, cwd, eventBus, runtime);
+}
+/**
+ * Build or refresh the bundle cache for every extension in `<agentDir>/extensions` (install and update time).
+ */
+export async function buildInstalledExtensionBundles(agentDir, options = {}) {
+    const entries = discoverExtensionsInDir(path.join(agentDir, "extensions"));
+    if (entries.length === 0)
+        return { current: 0, built: 0, fallbacks: [] };
+    return buildExtensionBundles(entries, { aliases: getAliases(), version: VERSION, cacheDir: getExtensionBundleDir(agentDir) }, options.concurrency ?? 4);
 }
 export async function loadExtensionsCached(paths, cwd, eventBus, runtime) {
     return loadExtensionsInternal(paths, cwd, eventBus, runtime, true);

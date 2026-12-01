@@ -6,6 +6,7 @@ import chalk from "chalk";
 import { minimatch } from "minimatch";
 import { isValidThinkingLevel } from "../cli/args.js";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.js";
+import { routeRefusal, preferredProvider } from "./model-preferences.js";
 import { vendorModelAlias } from "./model-aliases.js";
 /** Default model IDs for each known provider */
 export const defaultModelPerProvider = {
@@ -71,7 +72,11 @@ function isAlias(id) {
  * Supports either a bare model id or a canonical provider/modelId reference.
  * When matching by bare id, ambiguous matches across providers are rejected.
  */
-export function findExactModelReferenceMatch(modelReference, availableModels) {
+export function findExactModelReferenceMatch(modelReference, availableModels, modelProviders) {
+    const model = findExactModelReferenceMatchUnchecked(modelReference, availableModels, modelProviders);
+    return model && !routeRefusal(model.provider, model.id) ? model : undefined;
+}
+function findExactModelReferenceMatchUnchecked(modelReference, availableModels, modelProviders) {
     const trimmedReference = modelReference.trim();
     if (!trimmedReference) {
         return undefined;
@@ -100,14 +105,22 @@ export function findExactModelReferenceMatch(modelReference, availableModels) {
         }
     }
     const idMatches = availableModels.filter((model) => model.id.toLowerCase() === normalizedReference);
+    if (idMatches.length > 1) {
+        // A saved per-model provider choice settles a bare id several providers offer.
+        const preferred = preferredProvider(availableModels, trimmedReference, modelProviders);
+        const chosen = preferred && !routeRefusal(preferred, idMatches[0].id)
+            ? idMatches.find((model) => model.provider === preferred)
+            : undefined;
+        return chosen;
+    }
     return idMatches.length === 1 ? idMatches[0] : undefined;
 }
 /**
  * Try to match a pattern to a model from the available models list.
  * Returns the matched model or undefined if no match found.
  */
-function tryMatchModel(modelPattern, availableModels) {
-    const exactMatch = findExactModelReferenceMatch(modelPattern, availableModels);
+function tryMatchModel(modelPattern, availableModels, modelProviders) {
+    const exactMatch = findExactModelReferenceMatchUnchecked(modelPattern, availableModels, modelProviders);
     if (exactMatch) {
         return exactMatch;
     }
@@ -160,8 +173,12 @@ function buildFallbackModel(provider, modelId, availableModels) {
  */
 export function parseModelPattern(pattern, availableModels, options) {
     // Try exact match first
-    const exactMatch = tryMatchModel(pattern, availableModels);
+    const exactMatch = tryMatchModel(pattern, availableModels, options?.modelProviders);
     if (exactMatch) {
+        const reason = routeRefusal(exactMatch.provider, exactMatch.id);
+        if (reason) {
+            return { model: undefined, thinkingLevel: undefined, warning: routeRefusedDiagnostic(pattern, exactMatch, reason).message };
+        }
         return { model: exactMatch, thinkingLevel: undefined, warning: undefined };
     }
     // No match - try splitting on last colon if present
@@ -205,8 +222,18 @@ export function parseModelPattern(pattern, availableModels, options) {
         return result;
     }
 }
-export function resolveModelScopeFromModels(patterns, models) {
+/** A pattern's match on a route the policy forbids: a diagnostic, and the model stays out of scope. */
+function routeRefusedDiagnostic(pattern, model, reason) {
+    return {
+        type: "warning",
+        code: "route-refused",
+        message: `Model pattern "${pattern}" resolves to ${model.provider}/${model.id}, which is refused: ${reason}.`,
+        pattern,
+    };
+}
+export function resolveModelScopeFromModels(patterns, models, options) {
     const availableModels = [...models];
+    const modelProviders = options?.modelProviders;
     const scopedModels = [];
     const diagnostics = [];
     for (const pattern of patterns) {
@@ -223,8 +250,13 @@ export function resolveModelScopeFromModels(patterns, models) {
                     globPattern = pattern.substring(0, colonIdx);
                 }
             }
-            const exactMatch = findExactModelReferenceMatch(globPattern, availableModels);
+            const exactMatch = findExactModelReferenceMatch(globPattern, availableModels, modelProviders);
             if (exactMatch) {
+                const reason = routeRefusal(exactMatch.provider, exactMatch.id);
+                if (reason) {
+                    diagnostics.push(routeRefusedDiagnostic(pattern, exactMatch, reason));
+                    continue;
+                }
                 if (!scopedModels.find((sm) => modelsAreEqual(sm.model, exactMatch))) {
                     scopedModels.push({ model: exactMatch, thinkingLevel });
                 }
@@ -232,11 +264,26 @@ export function resolveModelScopeFromModels(patterns, models) {
             }
             // Match against "provider/modelId" format OR just model ID
             // This allows "*sonnet*" to match without requiring "anthropic/*sonnet*"
-            const matchingModels = availableModels.filter((m) => {
+            const globMatches = availableModels.filter((m) => {
                 const fullId = `${m.provider}/${m.id}`;
                 return minimatch(fullId, globPattern, { nocase: true }) || minimatch(m.id, globPattern, { nocase: true });
             });
-            if (matchingModels.length === 0) {
+            // One diagnostic per pattern, naming the first forbidden route it matched.
+            const matchingModels = [];
+            let refusedRoute;
+            for (const model of globMatches) {
+                const reason = routeRefusal(model.provider, model.id);
+                if (!reason) {
+                    matchingModels.push(model);
+                }
+                else if (!refusedRoute) {
+                    refusedRoute = { model, reason };
+                }
+            }
+            if (refusedRoute) {
+                diagnostics.push(routeRefusedDiagnostic(pattern, refusedRoute.model, refusedRoute.reason));
+            }
+            if (globMatches.length === 0) {
                 diagnostics.push({
                     type: "warning",
                     code: "no-match",
@@ -252,9 +299,11 @@ export function resolveModelScopeFromModels(patterns, models) {
             }
             continue;
         }
-        const { model, thinkingLevel, warning } = parseModelPattern(pattern, availableModels);
+        const { model, thinkingLevel, warning } = parseModelPattern(pattern, availableModels, { modelProviders });
         if (warning) {
-            diagnostics.push({ type: "warning", code: "invalid-thinking-level", message: warning, pattern });
+            const refused = warning.includes(", which is refused: " );
+            diagnostics.push({ type: "warning", code: refused ? "route-refused" : "invalid-thinking-level", message: warning, pattern });
+            if (refused) continue;
         }
         if (!model) {
             diagnostics.push({
@@ -265,6 +314,11 @@ export function resolveModelScopeFromModels(patterns, models) {
             });
             continue;
         }
+        const reason = routeRefusal(model.provider, model.id);
+        if (reason) {
+            diagnostics.push(routeRefusedDiagnostic(pattern, model, reason));
+            continue;
+        }
         // Avoid duplicates
         if (!scopedModels.find((sm) => modelsAreEqual(sm.model, model))) {
             scopedModels.push({ model, thinkingLevel });
@@ -273,7 +327,9 @@ export function resolveModelScopeFromModels(patterns, models) {
     return { scopedModels, diagnostics };
 }
 export async function resolveModelScopeWithDiagnostics(patterns, modelRuntime, options) {
-    return resolveModelScopeFromModels(patterns, await modelRuntime.getAvailable(undefined, options));
+    const { modelProviders, ...authOptions } = options ?? {};
+    const models = await modelRuntime.getAvailable(undefined, options ? authOptions : undefined);
+    return resolveModelScopeFromModels(patterns, models, { modelProviders });
 }
 export async function resolveModelScope(patterns, modelRuntime, options) {
     const { scopedModels, diagnostics } = await resolveModelScopeWithDiagnostics(patterns, modelRuntime, options);
@@ -293,8 +349,61 @@ export async function resolveModelScope(patterns, modelRuntime, options) {
  * Note: This does not apply the thinking level by itself, but it may *parse* and
  * return a thinking level from "<pattern>:<thinking>" so the caller can apply it.
  */
+/** Bare model ids a typed reference can name: the whole text, and each suffix after a slash. */
+function requestedIds(typed) {
+    const bare = typed.split(":")[0].trim().toLowerCase();
+    const ids = new Set([bare]);
+    for (let i = bare.indexOf("/"); i !== -1; i = bare.indexOf("/", i + 1))
+        ids.add(bare.slice(i + 1));
+    return ids;
+}
+/**
+ * Saved provider choices the route policy allows. A refused choice is dropped, so
+ * resolution continues as if it were never saved; it is reported when it names this request.
+ */
+function usableSavedChoices(modelProviders, typed) {
+    if (!modelProviders)
+        return { choices: undefined, warning: undefined };
+    const wanted = requestedIds(typed ?? "");
+    const choices = {};
+    const refused = [];
+    for (const [modelId, provider] of Object.entries(modelProviders)) {
+        const reason = routeRefusal(provider, modelId);
+        if (!reason) {
+            choices[modelId] = provider;
+        }
+        else if (wanted.has(modelId.toLowerCase())) {
+            refused.push(`Saved provider choice for ${modelId} (${provider}) is refused: ${reason}; ignored.`);
+        }
+    }
+    return { choices, warning: refused.length > 0 ? refused.join(" ") : undefined };
+}
+/** Final policy check on a resolved model: a forbidden route is an error, never a silent rewrite. */
+function finishCliModel(result, cliProvider, cliModel, savedWarning) {
+    if (result.error) {
+        return { ...result, error: [result.error, savedWarning].filter(Boolean).join(" ") };
+    }
+    const warning = [result.warning, savedWarning].filter(Boolean).join(" ") || undefined;
+    const model = result.model;
+    const reason = model && !result.error ? routeRefusal(model.provider, model.id) : undefined;
+    if (!model || !reason) {
+        return { ...result, warning };
+    }
+    const typed = cliProvider ? `${cliProvider}/${cliModel}` : cliModel;
+    return {
+        model: undefined,
+        thinkingLevel: undefined,
+        warning: result.warning,
+        error: [`Model "${typed}" resolves to ${model.provider}/${model.id}, which is refused: ${reason}.`, savedWarning].filter(Boolean).join(" "),
+    };
+}
 export function resolveCliModel(options) {
-    const { cliProvider, cliModel, cliThinking, modelRuntime } = options;
+    const saved = usableSavedChoices(options.modelProviders, options.cliModel);
+    const result = matchCliModel({ ...options, modelProviders: saved.choices });
+    return finishCliModel(result, options.cliProvider, options.cliModel, saved.warning);
+}
+function matchCliModel(options) {
+    const { cliProvider, cliModel, cliThinking, modelRuntime, modelProviders } = options;
     if (!cliModel) {
         return { model: undefined, warning: undefined, error: undefined };
     }
@@ -352,6 +461,12 @@ export function resolveCliModel(options) {
             return { model: exactMatches[0], warning: undefined, thinkingLevel: undefined, error: undefined };
         }
         if (exactMatches.length > 1) {
+            // A saved per-model provider choice wins over the authentication guess.
+            const preferred = preferredProvider(availableModels, cliModel, modelProviders);
+            const chosen = preferred ? exactMatches.find((m) => m.provider === preferred) : undefined;
+            if (chosen) {
+                return { model: chosen, warning: undefined, thinkingLevel: undefined, error: undefined };
+            }
             const authenticatedExactMatches = exactMatches.filter((m) => modelRuntime.hasConfiguredAuth(m.provider));
             if (authenticatedExactMatches.length === 1) {
                 return {
@@ -372,7 +487,7 @@ export function resolveCliModel(options) {
                 model: undefined,
                 warning: undefined,
                 thinkingLevel: undefined,
-                error: `Model "${cliModel}" is ambiguous across providers: ${matches}. ${authHint} Use --provider or provider/model.`,
+                error: `Model "${cliModel}" is ambiguous across providers: ${matches}. ${authHint} Use provider/model, --provider, or save a choice with: /provider use ${cliModel} <provider>.`,
             };
         }
     }
@@ -392,6 +507,10 @@ export function resolveCliModel(options) {
     const { model, thinkingLevel, warning } = parseModelPattern(alias ? alias + pattern.slice(requestedId.length) : pattern, candidates, {
         allowInvalidThinkingLevelFallback: false,
     });
+    if (!model && warning?.includes(", which is refused: ")) {
+        const typed = cliProvider ? `${cliProvider}/${cliModel}` : cliModel;
+        return { model: undefined, thinkingLevel: undefined, warning: undefined, error: warning.replace(/^Model pattern "[^"]*"/, `Model "${typed}"`) };
+    }
     if (model) {
         // If provider inference matched an unauthenticated provider/model pair, prefer
         // one exact raw model-id match that is authenticated. This keeps
@@ -400,7 +519,8 @@ export function resolveCliModel(options) {
         // commandcode model id "xiaomi/mimo-v2.5-pro").
         if (inferredProvider) {
             const rawExactMatches = availableModels.filter((m) => m.id.toLowerCase() === cliModel.toLowerCase() && !modelsAreEqual(m, model));
-            if (rawExactMatches.length > 0 && !modelRuntime.hasConfiguredAuth(model.provider)) {
+            // A refused route is never swapped for another provider's copy of the id.
+            if (rawExactMatches.length > 0 && !modelRuntime.hasConfiguredAuth(model.provider) && !routeRefusal(model.provider, model.id)) {
                 const authenticatedRawMatches = rawExactMatches.filter((m) => modelRuntime.hasConfiguredAuth(m.provider));
                 if (authenticatedRawMatches.length === 1) {
                     return {
@@ -480,7 +600,7 @@ export function resolveCliModel(options) {
  * 5. First available model with valid API key
  */
 export async function findInitialModel(options) {
-    const { cliProvider, cliModel, scopedModels, isContinuing, defaultProvider, defaultModelId, defaultThinkingLevel, modelThinkingLevels, modelRuntime, } = options;
+    const { cliProvider, cliModel, scopedModels, isContinuing, defaultProvider, defaultModelId, defaultThinkingLevel, modelThinkingLevels, modelRuntime, modelProviders, } = options;
     let model;
     let thinkingLevel = DEFAULT_THINKING_LEVEL;
     // 1. CLI args take priority
@@ -489,6 +609,7 @@ export async function findInitialModel(options) {
             cliProvider,
             cliModel,
             modelRuntime,
+            modelProviders,
         });
         if (resolved.error) {
             console.error(chalk.red(resolved.error));
@@ -504,8 +625,8 @@ export async function findInitialModel(options) {
         }
     }
     // 2. Use first model from scoped models (skip if continuing/resuming)
-    if (scopedModels.length > 0 && !isContinuing) {
-        const scopedModel = scopedModels[0];
+    const scopedModel = !isContinuing && scopedModels.find(({ model }) => !routeRefusal(model.provider, model.id));
+    if (scopedModel) {
         const perModel = modelThinkingLevels?.[`${scopedModel.model.provider}/${scopedModel.model.id}`];
         return {
             model: scopedModel.model,
@@ -514,9 +635,11 @@ export async function findInitialModel(options) {
         };
     }
     // 3. Try saved default from settings if auth is configured.
+    let savedRefusal;
     if (defaultProvider && defaultModelId) {
         const found = modelRuntime.getModel(defaultProvider, defaultModelId);
-        if (found && modelRuntime.hasConfiguredAuth(found.provider)) {
+        savedRefusal = found && routeRefusal(found.provider, found.id);
+        if (found && !savedRefusal && modelRuntime.hasConfiguredAuth(found.provider)) {
             model = found;
             const perModel = modelThinkingLevels?.[`${defaultProvider}/${defaultModelId}`];
             if (perModel) {
@@ -529,7 +652,10 @@ export async function findInitialModel(options) {
         }
     }
     // 4. Try first available model with valid API key
-    const availableModels = [...modelRuntime.getAvailableSnapshot()];
+    const availableModels = [...modelRuntime.getAvailableSnapshot()].filter((candidate) => !routeRefusal(candidate.provider, candidate.id));
+    const fallbackMessage = (candidate) => savedRefusal
+        ? `Saved default ${defaultProvider}/${defaultModelId} is refused: ${savedRefusal}. Using ${candidate.provider}/${candidate.id}.`
+        : undefined;
     if (availableModels.length > 0) {
         // Try to find a default model from known providers
         for (const provider of Object.keys(defaultModelPerProvider)) {
@@ -540,7 +666,7 @@ export async function findInitialModel(options) {
                 return {
                     model: match,
                     thinkingLevel: perModel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
-                    fallbackMessage: undefined,
+                    fallbackMessage: fallbackMessage(match),
                 };
             }
         }
@@ -550,7 +676,7 @@ export async function findInitialModel(options) {
         return {
             model: first,
             thinkingLevel: perModel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
-            fallbackMessage: undefined,
+            fallbackMessage: fallbackMessage(first),
         };
     }
     // 5. No model found

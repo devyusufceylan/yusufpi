@@ -1,13 +1,20 @@
-import { createConversation, prependConversation, recentTools, stagePendingInput, settlePendingInput, applyAgentEvent, messageText, imageParts, toolIcon, toolLine, toolTrouble, duration, workSummary, workBlocks, filesChanged } from './conversation.mjs';
+import { createConversation, prependConversation, recentTools, stagePendingInput, settlePendingInput, applyAgentEvent, messageText, imageParts, toolIcon, toolLine, toolTrouble, duration, since, shortPath, kindIcon, workSummary, workBlocks, filesChanged } from './conversation.mjs';
 import { element, icon, markdown } from './markdown.mjs';
 import { readCommand, goalFromStatus } from './command-lens.mjs';
-import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, modelRow, rankModels, readTeam, teamOptions } from './team-settings.mjs';
+import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, formatContext, formatPrices, modelRow, rankModels, readTeam, routeIsSaved, teamOptions } from './team-settings.mjs';
 
 const api = window.yunuspi;
 const $ = id => document.getElementById(id);
 let workspace = { projects: [], sessions: [], runtime: [] }, activeId = null, archived = false;
-let switchVersion = 0, renderTimer, toastTimer, modalCancel, modalOwner, modalTimer, modalSequence = 0, opening = false;
+let switchVersion = 0, renderTimer, toastTimer, modalCancel, modalOwner, modalTimer, modalSequence = 0, opening = false, modelsRefresh = null;
+// The last modelChoices entries, for the saved provider of each model; and the OpenRouter upstream lists fetched while the picker is open.
+let routeEntries = null, routesRequested = false;
+const upstreamLists = new Map();
 const conversations = new Map(), views = new Map(), attachments = new Map(), commandLists = new Map(), extensionQueue = [];
+// Sessions whose turn ended while another was open, until they are opened; projects the user folded in the sidebar.
+const unseen = new Set(), folded = new Set(readFolded());
+function readFolded() { try { const saved = JSON.parse(localStorage.getItem('yunuspi.folded') || '[]'); return Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []; } catch { return []; } }
+function saveFolded() { try { localStorage.setItem('yunuspi.folded', JSON.stringify([...folded])); } catch { /* the fold then lasts until the window closes */ } }
 const safeError = error => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': Error: /, '').slice(-1800);
 const current = () => workspace.sessions.find(s => s.id === activeId);
 const projectOf = session => workspace.projects.find(p => p.id === session?.projectId);
@@ -66,7 +73,21 @@ function syncWorkspace(value) {
   }
   renderSidebar(); renderChrome(); renderContext();
 }
+// The five states a session shows, as a shape and a colour: working (a turning ring), needs attention (a diamond),
+// finished while another session was open (a square), ready (a dot) and closed or not started (an empty ring).
+const MARK_LABEL = { running: 'Working', attention: 'Needs attention', unseen: 'Finished', ready: 'Ready', closed: 'Closed' };
+function sessionMark(session) {
+  const runtime = workspace.runtime.find(r => r.id === session.id);
+  if (conversations.get(session.id)?.error) return 'attention';
+  if (runtime?.busy) return 'running';
+  if (unseen.has(session.id) && session.id !== activeId) return 'unseen';
+  return runtime?.status === 'ready' ? 'ready' : 'closed';
+}
+const sessionMeta = node => [node.dataset.lead, since(Number(node.dataset.at))].filter(Boolean).join(' · ');
+const refreshMeta = () => { for (const node of document.querySelectorAll('.session-meta[data-at]')) node.textContent = sessionMeta(node); };
+setInterval(refreshMeta, 30_000);
 function renderSidebar() {
+  if (activeId) unseen.delete(activeId);
   const query = $('session-search').value.trim().toLocaleLowerCase();
   const fragment = document.createDocumentFragment();
   for (const project of workspace.projects) {
@@ -75,7 +96,13 @@ function renderSidebar() {
     const sessions = workspace.sessions.filter(s => s.projectId === project.id && (project.archived || (archived ? s.state === 'archived' : s.state !== 'archived')) && (!query || `${s.title} ${project.name}`.toLocaleLowerCase().includes(query))).sort((a, b) => b.updatedAt - a.updatedAt);
     if (!sessions.length && (query || archived) && !(archived && project.archived && !query)) continue;
     const group = element('section', 'project-group'), heading = element('div', 'project-heading');
-    heading.append(icon(project.archived ? 'archive' : 'folder'), element('span', '', project.name)); heading.title = project.path;
+    // A folded project keeps its open session in view, so the list never hides where the user is.
+    const isFolded = folded.has(project.id) && !query;
+    const toggle = element('button', 'project-toggle'); toggle.type = 'button'; toggle.title = project.path;
+    toggle.setAttribute('aria-expanded', String(!isFolded)); toggle.setAttribute('aria-label', `${project.name}, ${sessions.length} ${sessions.length === 1 ? 'session' : 'sessions'}. ${isFolded ? 'Show' : 'Hide'} sessions`);
+    toggle.append(icon('down', 'fold-mark'), element('span', 'project-title', project.name), element('span', 'project-count', String(sessions.length)));
+    toggle.onclick = () => { if (isFolded) folded.delete(project.id); else folded.add(project.id); saveFolded(); renderSidebar(); };
+    heading.append(toggle);
     if (project.archived) {
       const restore = element('button', 'icon-button'); restore.append(icon('restore')); restore.setAttribute('aria-label', `Restore project ${project.name}`); restore.title = 'Restore project'; restore.onclick = () => tryAction(() => api.projectAction(project.id, 'restore')); heading.append(restore);
     } else {
@@ -83,15 +110,20 @@ function renderSidebar() {
       const more = element('button', 'icon-button project-menu'); more.append(icon('dots')); more.setAttribute('aria-label', `Actions for project ${project.name}`); more.onclick = () => showProjectMenu(project.id);
       heading.append(add, more);
     }
-    group.append(heading);
+    heading.dataset.projectId = project.id; group.append(heading);
     for (const session of sessions) {
-      const runtime = workspace.runtime.find(r => r.id === session.id);
+      if (isFolded && session.id !== activeId) continue;
+      const mark = sessionMark(session), label = mark === 'closed' && session.state !== 'closed' ? '' : MARK_LABEL[mark];
       const row = element('div', `session-row${session.id === activeId ? ' active' : ''}`);
       row.dataset.sessionId = session.id;
       const select = element('button', 'session-select');
-      const dot = element('span', `session-dot ${runtime?.busy ? 'running' : runtime?.status === 'ready' ? 'ready' : session.state === 'closed' ? 'closed' : ''}`);
-      select.append(dot, element('span', 'session-name', session.title)); select.title = `${session.title}${runtime?.busy ? ' · Working' : session.state === 'closed' ? ' · Closed' : ''}`;
-      select.setAttribute('aria-label', `${session.title}${runtime?.busy ? ', working' : ''}`);
+      const text = element('span', 'session-text'), meta = element('span', 'session-meta');
+      meta.dataset.at = String(session.updatedAt); meta.dataset.lead = label && mark !== 'ready' ? label : '';
+      meta.textContent = sessionMeta(meta);
+      text.append(element('span', 'session-name', session.title), meta);
+      const dot = element('span', 'mark'); dot.dataset.mark = mark;
+      select.append(dot, text); select.title = `${session.title}${label ? ` · ${label}` : ''}`;
+      select.setAttribute('aria-label', `${session.title}${label ? `, ${label.toLowerCase()}` : ''}`);
       if (session.id === activeId) select.setAttribute('aria-current', 'page');
       select.onclick = () => archived ? showSessionMenu(session.id) : tryAction(() => openSession(session.id));
       const more = element('button', 'icon-button row-menu'); more.append(icon('dots')); more.setAttribute('aria-label', `Actions for ${session.title}`); more.onclick = () => showSessionMenu(session.id);
@@ -105,19 +137,29 @@ function renderSidebar() {
   const focused = document.activeElement?.closest('[data-session-id]');
   const focusedId = focused?.dataset.sessionId;
   const wasMenu = document.activeElement?.classList.contains('row-menu');
+  const focusedProject = document.activeElement?.classList.contains('project-toggle') ? document.activeElement.closest('.project-heading')?.dataset.projectId : null;
   $('session-list').replaceChildren(fragment);
+  if (focusedProject) $('session-list').querySelector(`[data-project-id="${focusedProject}"] .project-toggle`)?.focus({ preventScroll: true });
   if (focusedId) $('session-list').querySelector(`[data-session-id="${focusedId}"] ${wasMenu ? '.row-menu' : '.session-select'}`)?.focus({ preventScroll: true });
   const shelved = new Set(workspace.projects.filter(p => p.archived).map(p => p.id));
   $('archive-count').textContent = String(shelved.size + workspace.sessions.filter(s => s.state === 'archived' && !shelved.has(s.projectId)).length || '');
   $('archive-view').setAttribute('aria-pressed', String(archived));
   $('archive-view').querySelector('span').textContent = archived ? 'All sessions' : 'Archive';
 }
+// How many of the meter's four steps each thinking level fills.
+const THINKING_STEPS = { minimal: 1, low: 1, medium: 2, high: 3, xhigh: 4, max: 4 };
 function renderChrome() {
   const session = current(), project = projectOf(session), state = activeId ? conversationOf(activeId) : null;
   const runtime = workspace.runtime.find(r => r.id === activeId);
   const busy = Boolean(state?.busy || runtime?.busy);
   const hasDraft = Boolean($('prompt').value.trim() || attachments.get(activeId)?.length);
   $('project-name').textContent = project?.name || 'Workspace'; $('project-button').title = project?.path || 'Open a project';
+  // A long title keeps its start and its last characters and gives up the middle; the full title is the tooltip.
+  const title = session?.title || '', tail = title.length > 30 ? 12 : 0;
+  $('session-title').hidden = $('crumb-sep').hidden = !session;
+  $('session-title').title = title;
+  $('session-title').firstElementChild.textContent = tail ? title.slice(0, -tail) : title;
+  $('session-title').lastElementChild.textContent = tail ? title.slice(-tail) : '';
   $('session-menu').disabled = !session;
   $('prompt').disabled = !session || opening;
   $('attach').disabled = !session || opening;
@@ -127,12 +169,22 @@ function renderChrome() {
   $('model-button').disabled = !session || opening || busy;
   $('thinking-button').disabled = !session || opening || busy;
   const model = state?.model || session?.model;
-  $('model-button').querySelector('span').textContent = model?.name || model?.id || (opening ? 'Connecting…' : 'Choose model');
+  $('model-button').querySelector('.model-name').textContent = model?.name || model?.id || (opening ? 'Connecting…' : 'Choose model');
+  const route = $('model-button').querySelector('.model-route');
+  route.textContent = model?.provider || ''; route.hidden = !model?.provider;
+  // Ochre only for a provider the person saved for this model; the rest of the chip is neutral.
+  route.dataset.saved = String(routeIsSaved(routeEntries, model));
+  if (model?.id && !routeEntries && !routesRequested) loadRoutes();
+  $('model-button').title = model ? `${model.name || model.id} through ${model.provider}. Choose another model or provider` : 'Choose a model';
   const thinking = state?.thinkingLevel ?? session?.thinkingLevel;
-  $('thinking-button').querySelector('span').textContent = thinking && thinking !== 'off' ? thinking[0].toUpperCase() + thinking.slice(1) : 'Thinking';
+  const level = thinking && thinking !== 'off' ? thinking[0].toUpperCase() + thinking.slice(1) : 'Thinking';
+  $('thinking-button').querySelector('.thinking-name').textContent = level;
+  $('thinking-button').dataset.steps = String(THINKING_STEPS[thinking] ?? (thinking && thinking !== 'off' ? 2 : 0));
+  $('thinking-button').title = thinking ? `Thinking level: ${thinking}. Choose another` : 'Thinking level';
   $('thinking-button').classList.toggle('enabled', Boolean(thinking && thinking !== 'off'));
   const status = state?.error ? 'error' : busy ? 'working' : opening ? 'connecting' : runtime ? 'ready' : '';
   $('connection').dataset.status = status;
+  $('connection').querySelector('i').dataset.mark = { error: 'attention', working: 'running', connecting: 'running', ready: 'ready' }[status] || 'closed';
   $('connection').querySelector('span').textContent = { error: 'Needs attention', working: 'Working', connecting: 'Connecting…', ready: 'Ready' }[status] || 'Local workspace';
   $('turn-status').hidden = !busy;
   renderGoal();
@@ -151,6 +203,23 @@ function renderChrome() {
   $('welcome-project').hidden = Boolean(session);
   $('welcome').hidden = Boolean(state?.messages.length);
   $('welcome').querySelector('h1').textContent = archived ? 'A little room to think.' : 'What are we building?';
+  renderRecent();
+}
+// The welcome screen offers the last three sessions touched, so a returning user is one click from their work.
+function renderRecent() {
+  const recent = workspace.sessions.filter(s => s.state !== 'archived' && s.id !== activeId && !projectOf(s)?.archived).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
+  const box = $('welcome-recent'), signature = JSON.stringify(recent.map(s => [s.id, s.title, s.updatedAt, s.projectId, sessionMark(s)]));
+  box.hidden = !recent.length;
+  if (box.dataset.signature === signature) return;
+  box.dataset.signature = signature;
+  const list = $('welcome-recent-list'); list.replaceChildren();
+  for (const session of recent) {
+    const button = element('button', 'recent-row'), text = element('span', 'session-text'), meta = element('span', 'session-meta'), mark = element('i', 'mark');
+    button.type = 'button'; mark.dataset.mark = sessionMark(session);
+    meta.dataset.at = String(session.updatedAt); meta.dataset.lead = projectOf(session)?.name ?? ''; meta.textContent = sessionMeta(meta);
+    text.append(element('span', 'session-name', session.title), meta); button.append(mark, text);
+    button.onclick = () => tryAction(() => openSession(session.id)); list.append(button);
+  }
 }
 async function newSession(projectId) {
   if (!projectId) projectId = current()?.projectId || workspace.projects.find(p => !p.archived)?.id;
@@ -290,8 +359,11 @@ function renderWork(block, view) {
   const signature = JSON.stringify([summary.state, open, title, text, flag, summary.tools]);
   if (head.dataset.signature !== signature) {
     head.dataset.signature = signature;
-    const line = element('span', 'work-line'); line.append(element('b', 'work-title', title), element('span', 'work-text', text));
-    head.replaceChildren(icon(summary.state === 'live' ? 'pulse' : summary.state === 'failed' ? 'alert' : summary.state === 'stopped' ? 'stop' : 'check', 'work-mark'), line);
+    const line = element('span', 'work-line'), chips = element('span', 'work-chips');
+    for (const part of summary.parts) { const chip = element('span', 'work-chip'); chip.dataset.kind = part.kind; chip.append(icon(kindIcon(part.kind)), document.createTextNode(part.text)); chips.append(chip); }
+    line.append(element('b', 'work-title', title), chips);
+    const mark = element('i', 'mark work-mark'); mark.dataset.mark = { live: 'running', failed: 'attention', stopped: 'closed', done: 'ready' }[summary.state];
+    head.replaceChildren(mark, line);
     if (flag) { const note = element('small', 'work-flag', flag); note.dataset.tone = summary.state === 'failed' ? 'error' : 'warning'; line.append(note); }
     head.append(element('small', 'work-count', `${summary.tools} ${summary.tools === 1 ? 'step' : 'steps'}`), icon('down', 'work-chevron'));
     head.setAttribute('aria-label', `${title}${text ? `, ${text}` : ''}${flag ? `, ${flag}` : ''}. ${open ? 'Hide' : 'Show'} the ${summary.tools} steps`);
@@ -316,10 +388,11 @@ function renderMessage(message, existing) {
     const line = toolLine(message), trouble = toolTrouble(message), took = duration(message.at - message.startedAt);
     const details = element('details', 'tool-card'); details.open = wasOpen || false; details.dataset.status = message.status;
     const summary = element('summary'), title = element('span', 'tool-title');
-    title.append(element('b', 'tool-verb', line.verb)); if (line.detail) title.append(element('span', line.code ? 'tool-detail code' : 'tool-detail', line.detail));
+    // A file step shows the file and its folder; the whole path stays in the tooltip.
+    const target = ['read', 'edit'].includes(line.kind) ? line.detail.split(', ').map(path => shortPath(path)).join(', ') : line.detail;
+    title.append(element('b', 'tool-verb', line.verb)); if (target) { const detail = element('span', line.code ? 'tool-detail code' : 'tool-detail', target); if (target !== line.detail) detail.title = line.detail; title.append(detail); }
     summary.append(icon(toolIcon(message.name)), title);
-    if (took) summary.append(element('small', 'tool-time', took));
-    summary.append(icon(message.status === 'done' ? 'check' : message.status === 'error' ? 'close' : 'dots', 'tool-state'));
+    summary.append(element('small', 'tool-time', took));
     // A failed step says why on its own row, so nobody has to open it to find out.
     if (trouble) summary.append(element('span', 'tool-trouble', trouble));
     summary.setAttribute('aria-label', `${line.verb} ${line.detail}, ${message.status === 'error' ? `failed${trouble ? `: ${trouble}` : ''}` : message.status}`);
@@ -643,7 +716,8 @@ async function updateLens() {
 
 function closeModal(cancelled = true) {
   clearTimeout(modalTimer); modalTimer = null;
-  const cancel = modalCancel; modalCancel = null; modalOwner = null;
+  const cancel = modalCancel; modalCancel = null; modalOwner = null; modelsRefresh = null;
+  $('dialog').classList.remove('wide', 'settings');
   if ($('dialog').open) $('dialog').close();
   $('dialog-content').replaceChildren();
   if (cancelled) cancel?.();
@@ -763,25 +837,143 @@ function renameSession(id) {
     form.onsubmit = event => { event.preventDefault(); tryAction(async () => { await api.updateSession(id, { title: input.value }); closeModal(false); }); }; content.append(form); queueMicrotask(() => { input.focus(); input.select(); });
   });
 }
+// One row per model id. A model that several providers offer shows each of them on its
+// row; choosing one there is remembered for that model and used from then on.
+function modelRows(models, current) {
+  const byId = new Map();
+  for (const entry of models) if (!byId.has(entry.id)) byId.set(entry.id, entry);
+  return [...byId.values()].map(entry => {
+    const providers = entry.providers?.length ? entry.providers : [entry.provider];
+    const active = current?.id === entry.id && providers.includes(current.provider) ? current.provider : providers.includes(entry.preferred) ? entry.preferred : entry.provider;
+    const text = `${entry.name || entry.id} ${entry.id} ${providers.map(provider => `${provider} ${provider}/${entry.id}`).join(' ')}`;
+    return { ...modelRow(`${active}/${entry.id}`, { name: entry.name, provider: active, id: entry.id }), providers, active, initial: active, preferred: entry.preferred ?? null, upstream: entry.upstream ?? '', upstreams: entry.upstreams ?? [], text };
+  });
+}
+function modelRowView(row, isCurrent, choose) {
+  const item = element('div', 'model-row'); item.dataset.current = String(isCurrent);
+  const pick = element('button', 'model-pick'); pick.type = 'button';
+  const label = element('span', 'model-label'); label.append(element('span', 'model-name', row.name));
+  if (row.name !== row.id) label.append(element('small', 'model-id', row.id));
+  pick.append(label); if (isCurrent) pick.append(icon('check'));
+  // Choosing a provider other than the one the row opened on is a decision worth remembering.
+  pick.onclick = () => choose(pick, row.active, row.active !== row.initial);
+  const routes = element('div', 'model-routes');
+  if (row.providers.length > 1) {
+    routes.setAttribute('role', 'group'); routes.setAttribute('aria-label', `Provider for ${row.name}. Left and Right arrows change it`);
+    for (const provider of row.providers) {
+      const chip = element('button', 'route-chip', provider); chip.type = 'button'; chip.setAttribute('aria-pressed', String(provider === row.active));
+      if (provider === row.preferred) chip.dataset.saved = 'true';
+      chip.onclick = () => choose(chip, provider, true); routes.append(chip);
+    }
+  } else routes.append(element('span', 'route-fixed', row.active));
+  item.append(pick, routes);
+  // Without the upstream catalog bridge, only the saved slugs can be offered.
+  if (row.active === 'openrouter' && (row.upstreams.length || api.modelUpstreams)) item.append(upstreamControl(row));
+  return item;
+}
+// Loads the routes the composer chip reads: the saved provider of each model.
+function loadRoutes() {
+  routesRequested = true;
+  api.modelChoices(activeId ?? undefined).then(choices => rememberChoices(choices.models)).catch(error => toast(safeError(error), 'error'));
+}
+function rememberChoices(models) { routeEntries = models; renderChrome(); }
+// A provider the person just saved shows as saved at once, before the next catalog refresh.
+function markPreferred(id, provider) { for (const entry of routeEntries ?? []) if (entry.id === id) entry.preferred = provider; renderChrome(); }
+// One fetch per model and picker opening. A failed fetch is not kept, so opening the control again retries it.
+function fetchUpstreams(id) {
+  if (!upstreamLists.has(id)) {
+    upstreamLists.set(id, api.modelUpstreams(id).then(result => {
+      if (result?.error) upstreamLists.delete(id);
+      return result ?? {};
+    }, error => { upstreamLists.delete(id); return { error: safeError(error) }; }));
+  }
+  return upstreamLists.get(id);
+}
+// The OpenRouter upstream a model is pinned to. Its list is fetched when the control opens, never when the picker draws.
+function upstreamControl(row) {
+  const wrap = element('div', 'route-upstreams');
+  const toggle = element('button', 'route-upstream-toggle'); toggle.type = 'button'; toggle.setAttribute('aria-expanded', 'false');
+  const panel = element('div', 'route-upstream-panel'); panel.hidden = true; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', `OpenRouter upstreams for ${row.name}`);
+  const rows = element('div', 'route-upstream-rows'), status = element('p', 'route-upstream-status'); status.setAttribute('role', 'status');
+  panel.append(rows, status); wrap.append(toggle, panel);
+  const showPinned = () => { toggle.textContent = row.upstream ? `Upstream: ${row.upstream}` : 'Upstream: any'; };
+  const markPinned = () => { for (const button of rows.querySelectorAll('.route-upstream-row')) button.setAttribute('aria-pressed', String(button.dataset.slug === (row.upstream || ''))); };
+  const pin = slug => tryAction(async () => {
+    await api.setModelUpstream(row.id, slug || null);
+    row.upstream = slug; showPinned(); markPinned();
+  });
+  // Saved slugs stay usable while the catalog loads or after it fails.
+  const draw = (result, pending = false) => {
+    const fetched = Array.isArray(result?.upstreams) ? result.upstreams : [], details = result?.upstreamDetails ?? {};
+    const slugs = [...new Set([...fetched, ...row.upstreams, row.upstream].filter(slug => typeof slug === 'string' && slug))];
+    rows.replaceChildren(...[{ slug: '', detail: {} }, ...slugs.map(slug => ({ slug, detail: details[slug] ?? {} }))].map(({ slug, detail }) => {
+      const button = element('button', 'route-upstream-row'); button.type = 'button'; button.dataset.slug = slug;
+      button.append(element('span', 'route-upstream-name', (typeof detail.name === 'string' && detail.name) || slug || 'Any upstream'));
+      const facts = [formatPrices(detail), formatContext(detail.context), typeof detail.quantization === 'string' ? detail.quantization : ''].filter(Boolean);
+      if (facts.length) button.append(element('span', 'route-upstream-meta', facts.join(' · ')));
+      button.onclick = () => pin(slug);
+      return button;
+    }));
+    const error = typeof result?.error === 'string' ? result.error : '';
+    status.classList.toggle('dialog-error', Boolean(error));
+    status.textContent = error || (pending ? 'Loading upstreams…' : slugs.length ? '' : 'No upstreams are listed for this model.');
+    markPinned();
+  };
+  toggle.onclick = () => {
+    const willOpen = panel.hidden;
+    panel.hidden = !willOpen; toggle.setAttribute('aria-expanded', String(willOpen));
+    if (!willOpen) return;
+    if (!api.modelUpstreams) return draw({});
+    draw({}, true);
+    fetchUpstreams(row.id).then(result => draw(result));
+  };
+  showPinned();
+  return wrap;
+}
 async function showModels() {
   const id = activeId; if (!id) return;
-  await loadingModal('Choose a model', id, () => api.models(id), (content, { models }) => {
+  upstreamLists.clear();
+  await loadingModal('Choose a model', id, () => api.modelChoices(id), (content, choices) => {
+    let { models, current } = choices;
+    rememberChoices(models);
+    $('dialog').classList.add('wide');
     const search = element('input', 'dialog-search'); search.type = 'search'; search.placeholder = 'Search models or providers'; search.setAttribute('aria-label', 'Search models');
-    const list = element('div', 'dialog-list');
-    const rows = models.map(model => modelRow(`${model.provider}/${model.id}`, { name: model.name, provider: model.provider, id: model.id }));
-    const currentValue = () => { const model = conversationOf(id).model; return model ? `${model.provider}/${model.id}` : ''; };
+    const list = element('div', 'dialog-list model-list');
+    const choose = (button, provider, remember) => tryAction(async () => {
+      const row = button.closest('.model-row')._row;
+      button.disabled = true; button.setAttribute('aria-busy', 'true');
+      try { if (remember) { await api.setModelProvider(row.id, provider); markPreferred(row.id, provider); } await api.setModel(id, provider, row.id); closeModal(false); }
+      finally { button.disabled = false; button.removeAttribute('aria-busy'); }
+    });
     const draw = () => {
-      list.replaceChildren();
-      const ranked = rankModels(rows, search.value, currentValue());
+      const live = conversationOf(id).model, shown = live ? { provider: live.provider, id: live.id } : current;
+      const rows = modelRows(models, shown), ranked = rankModels(rows, search.value, shown ? `${shown.provider}/${shown.id}` : '');
+      const fragment = document.createDocumentFragment();
       for (const row of ranked.slice(0, PICKER_LIMIT)) {
-        const button = element('button'), name = element('span', '', row.name); name.append(element('small', '', row.label)); button.append(name);
-        if (row.value === currentValue()) button.append(icon('check'));
-        button.onclick = () => tryAction(async () => { button.disabled = true; button.setAttribute('aria-busy', 'true'); try { await api.setModel(id, row.provider, row.id); closeModal(false); } finally { button.disabled = false; button.removeAttribute('aria-busy'); } }); list.append(button);
+        const view = modelRowView(row, row.id === shown?.id, choose); view._row = row; fragment.append(view);
       }
-      if (ranked.length > PICKER_LIMIT) list.append(element('p', 'empty-hint', `${ranked.length - PICKER_LIMIT} more: type to narrow`));
-      if (!list.childNodes.length) list.append(element('p', 'empty-hint', 'No configured models match. Add a provider in Settings.'));
+      if (ranked.length > PICKER_LIMIT) fragment.append(element('p', 'empty-hint', `${ranked.length - PICKER_LIMIT} more: type to narrow`));
+      if (!ranked.length) fragment.append(element('p', 'empty-hint', 'No configured models match. Add a provider in Settings.'));
+      list.replaceChildren(fragment);
     };
-    search.oninput = draw; content.append(search, list); draw(); search.focus();
+    modelsRefresh = value => { models = value.models; current = value.current; draw(); };
+    const step = (event, from) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      const picks = [...list.querySelectorAll('.model-pick')], next = picks[(from ? picks.indexOf(from) : -1) + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next || (from && event.key === 'ArrowUp')) { event.preventDefault(); (next || search).focus(); }
+    };
+    // Left and Right move the row's provider; Enter then picks that model through it.
+    const turn = (event, item) => {
+      const row = item._row, offered = row.providers;
+      if (offered.length < 2 || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      const next = offered[Math.min(offered.length - 1, Math.max(0, offered.indexOf(row.active) + (event.key === 'ArrowRight' ? 1 : -1)))];
+      event.preventDefault(); if (next === row.active) return;
+      row.active = next;
+      const fresh = modelRowView(row, item.dataset.current === 'true', choose); fresh._row = row; item.replaceWith(fresh); fresh.querySelector('.model-pick').focus();
+    };
+    search.oninput = draw; search.onkeydown = event => step(event, null);
+    list.onkeydown = event => { const pick = event.target.closest('.model-pick'); if (pick) { step(event, pick); turn(event, pick.closest('.model-row')); } };
+    content.append(search, list); draw(); search.focus();
   });
 }
 async function showThinking() {
@@ -920,8 +1112,7 @@ function acceptCommand() {
 // Team: the model that takes each kind of delegated work. Each choice is saved the
 // moment it is made, through the harness's own settings writer; the dialog keeps no copy.
 function teamSection() {
-  const section = element('section', 'team-section');
-  section.append(element('h3', 'dialog-section', 'Team'));
+  const section = element('div', 'team-section');
   const pickers = new Map();
   const groups = {};
   for (const [key, title] of [['delegation', 'Delegation Models'], ['decision', 'Decision Models · OpenRouter Live'], ['policy', 'Policies & Budgets']]) {
@@ -1017,18 +1208,77 @@ function teamSection() {
   }).catch(error => { if ($('dialog').open) toast(safeError(error), 'error'); });
   return section;
 }
+// A setting reads as its name and a line of what it does on the left, and its control on the right.
+function settingRow(name, note, control, id = '') {
+  const row = element('div', 'setting-row'), text = element('div', 'setting-text');
+  text.append(element('b', 'setting-name', name)); if (id) text.append(element('small', 'setting-id', id)); if (note) text.append(element('small', 'setting-note', note));
+  row.append(text); if (control) row.append(control);
+  return row;
+}
+function generalPane() {
+  const pane = element('div', 'settings-rows');
+  const data = element('button', 'quiet-button', 'Open folder'); data.onclick = () => tryAction(() => api.openData());
+  const imported = element('button', 'quiet-button', 'Import…'); imported.onclick = () => { closeModal(false); tryAction(importSession); };
+  if (workspace.version) pane.append(settingRow('Version', '', element('span', 'setting-value', String(workspace.version))));
+  pane.append(settingRow('Workspace data', 'Sessions, drafts and settings are stored in a folder on this computer.', data), settingRow('Import a session', 'Add a session you already have to this workspace.', imported));
+  const form = element('form', 'credentials-form'), providerLabel = element('label', '', 'Provider ID'), provider = element('input'); provider.id = 'provider-id'; provider.placeholder = 'openai, anthropic, openrouter…'; provider.autocomplete = 'off'; providerLabel.htmlFor = provider.id;
+  const keyLabel = element('label', '', 'API key'), key = element('input'); key.id = 'provider-key'; key.type = 'password'; key.autocomplete = 'new-password'; keyLabel.htmlFor = key.id;
+  const status = element('p', 'form-status'); status.setAttribute('role', 'status'); const actions = element('div', 'dialog-actions'), save = element('button', 'primary-button', 'Save provider'); save.type = 'submit'; actions.append(save);
+  form.append(providerLabel, provider, keyLabel, key, status, actions);
+  form.onsubmit = event => { event.preventDefault(); save.disabled = true; void api.saveCredential(provider.value.trim(), key.value).then(() => { key.value = ''; status.textContent = 'Saved. Reconnect a session to load the provider.'; }).catch(error => { status.textContent = safeError(error); }).finally(() => { save.disabled = false; }); };
+  pane.append(element('h4', 'settings-subhead', 'Provider keys'), element('p', 'settings-note', 'Existing provider credentials are reused. Add an API key to the harness’s locked credential store.'), form);
+  return pane;
+}
+// Routes the user has saved: a provider chosen for a model, an OpenRouter upstream pinned for it. Each can be cleared here.
+function modelsPane() {
+  const pane = element('div', 'settings-rows'), list = element('div', 'saved-routes');
+  const note = text => { const line = element('p', 'empty-hint', text); line.setAttribute('role', 'status'); return line; };
+  const clear = (label, run) => { const button = element('button', 'quiet-button', label); button.onclick = () => { button.disabled = true; tryAction(run).finally(() => { button.disabled = false; }); }; return button; };
+  const draw = ({ models }) => {
+    rememberChoices(models);
+    const saved = new Map();
+    for (const entry of models) if ((entry.preferred || entry.upstream) && !saved.has(entry.id)) saved.set(entry.id, entry);
+    list.replaceChildren();
+    if (!saved.size) { list.append(note('No saved routes. When you pick a provider for a model, or pin an OpenRouter upstream, it is kept here.')); return; }
+    const refresh = () => api.modelChoices(activeId ?? undefined).then(draw);
+    for (const entry of [...saved.values()].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id))) {
+      const controls = element('div', 'setting-controls'), facts = [];
+      if (entry.preferred) { facts.push(`through ${entry.preferred}`); controls.append(clear('Clear provider', async () => { await api.setModelProvider(entry.id, null); await refresh(); })); }
+      if (entry.upstream) { facts.push(`pinned to ${entry.upstream} on OpenRouter`); controls.append(clear('Clear upstream', async () => { await api.setModelUpstream(entry.id, null); await refresh(); })); }
+      list.append(settingRow(entry.name || entry.id, facts.join(', '), controls, entry.name && entry.name !== entry.id ? entry.id : ''));
+    }
+  };
+  list.append(note('Loading…'));
+  const load = () => api.modelChoices(activeId ?? undefined).then(draw).catch(error => {
+    const retry = element('button', 'quiet-button', 'Try again'); retry.onclick = () => { list.replaceChildren(note('Loading…')); load(); };
+    list.replaceChildren(element('p', 'dialog-error', safeError(error)), retry);
+  });
+  load();
+  modelsRefresh = value => draw(value);
+  pane.append(element('p', 'settings-note', 'The provider a model runs through, and the OpenRouter upstream it is pinned to. Choose them in the model picker.'), list);
+  return pane;
+}
 function showSettings() {
   modal('Settings', content => {
-    content.append(element('p', '', `YunusPi ${workspace.version || ''} · Desktop`));
-    const data = element('button', 'quiet-button'); data.append(icon('folder'), document.createTextNode('Open workspace data')); data.onclick = () => tryAction(() => api.openData()); content.append(data);
-    const imported = element('button', 'quiet-button'); imported.append(icon('restore'), document.createTextNode('Import existing session…')); imported.onclick = () => { closeModal(false); tryAction(importSession); }; content.append(imported);
-    content.append(teamSection());
-    content.append(element('p', '', 'Existing provider credentials are reused. Add an API key to the harness’s locked credential store.'));
-    const form = element('form'), providerLabel = element('label', '', 'Provider ID'), provider = element('input'); provider.id = 'provider-id'; provider.placeholder = 'openai, anthropic, openrouter…'; provider.autocomplete = 'off'; providerLabel.htmlFor = provider.id;
-    const keyLabel = element('label', '', 'API key'), key = element('input'); key.id = 'provider-key'; key.type = 'password'; key.autocomplete = 'new-password'; keyLabel.htmlFor = key.id;
-    const status = element('p'); status.setAttribute('role', 'status'); const actions = element('div', 'dialog-actions'), save = element('button', 'primary-button', 'Save provider'); save.type = 'submit'; actions.append(save);
-    form.append(providerLabel, provider, keyLabel, key, status, actions);
-    form.onsubmit = event => { event.preventDefault(); save.disabled = true; void api.saveCredential(provider.value.trim(), key.value).then(() => { key.value = ''; status.textContent = 'Saved. Reconnect a session to load the provider.'; }).catch(error => { status.textContent = safeError(error); }).finally(() => { save.disabled = false; }); }; content.append(form);
+    $('dialog').classList.add('settings');
+    const sections = [['general', 'General', generalPane], ['team', 'Team', teamSection], ['models', 'Models', modelsPane]];
+    const layout = element('div', 'settings-layout'), nav = element('div', 'settings-nav'), panes = element('div', 'settings-panes');
+    nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Settings sections');
+    const tabs = sections.map(([key, label, build], index) => {
+      const tab = element('button', 'settings-tab', label); tab.type = 'button'; tab.id = `settings-tab-${key}`; tab.setAttribute('role', 'tab'); tab.setAttribute('aria-controls', `settings-pane-${key}`);
+      const pane = element('section', 'settings-pane'); pane.id = `settings-pane-${key}`; pane.setAttribute('role', 'tabpanel'); pane.setAttribute('aria-labelledby', tab.id); pane.tabIndex = -1;
+      pane.append(element('h3', 'settings-title', label), build()); panes.append(pane); nav.append(tab);
+      return { tab, pane, index };
+    });
+    const select = (index, focus = false) => { for (const item of tabs) { const on = item.index === index; item.tab.setAttribute('aria-selected', String(on)); item.tab.tabIndex = on ? 0 : -1; item.pane.hidden = !on; } if (focus) tabs[index].tab.focus(); };
+    nav.onkeydown = event => {
+      const move = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key], at = tabs.findIndex(item => item.tab === document.activeElement);
+      if (move === undefined || at < 0) return;
+      event.preventDefault(); select((at + move + tabs.length) % tabs.length, true);
+    };
+    for (const item of tabs) item.tab.onclick = () => select(item.index);
+    select(0);
+    layout.append(nav, panes); content.append(layout);
   });
 }
 async function importSession() { const session = await api.importSession(); if (session) { archived = false; await openSession(session.id); } }
@@ -1132,6 +1382,7 @@ async function handleShortcut(action) {
 api.onEvent(value => {
   switch (value.type) {
     case 'workspace': syncWorkspace(value.data); break;
+    case 'modelChoices': rememberChoices(value.models); modelsRefresh?.(value); break;
     case 'prompt-dispatched': {
       const input = conversations.get(value.sessionId)?.pendingInputs.get(value.id);
       if (input) input.workerRevision = value.revision;
@@ -1151,6 +1402,7 @@ api.onEvent(value => {
         const view = viewOf(value.sessionId);
         view.replay?.push({ event: value.event, sequence: value.sequence });
         applyAgentEvent(conversationOf(value.sessionId), value.event);
+        if (value.event.type === 'agent_end' && value.sessionId !== activeId) { unseen.add(value.sessionId); renderSidebar(); }
       }
       // The end of a turn is the moment its steps fold. Draw it now rather than
       // after the debounce, so the transcript never lags behind the stop signal.
@@ -1167,7 +1419,7 @@ api.onEvent(value => {
     case 'failure': if (value.sessionId) {
       for (let index = extensionQueue.length - 1; index >= 0; index--) if (extensionQueue[index].sessionId === value.sessionId) extensionQueue.splice(index, 1);
       if (modalOwner?.sessionId === value.sessionId) closeModal(false);
-      const state = conversationOf(value.sessionId); state.error = safeError(value.message); state.busy = false; if (value.sessionId === activeId) renderChrome();
+      const state = conversationOf(value.sessionId); state.error = safeError(value.message); state.busy = false; if (value.sessionId === activeId) renderChrome(); renderSidebar();
     } else toast(value.message); break;
     case 'shortcut': tryAction(() => handleShortcut(value.action)); break;
     case 'open-session': tryAction(() => openSession(value.sessionId)); break;

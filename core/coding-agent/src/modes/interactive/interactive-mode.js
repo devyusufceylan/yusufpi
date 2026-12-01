@@ -4333,7 +4333,9 @@ export class InteractiveMode {
         const configuredEnabledIds = (models) => {
             if (!configuredPatterns?.length)
                 return null;
-            const resolved = resolveModelScopeFromModels(configuredPatterns, models);
+            const resolved = resolveModelScopeFromModels(configuredPatterns, models, {
+                modelProviders: this.settingsManager.getModelProviders(),
+            });
             const ids = resolved.scopedModels.map((scoped) => `${scoped.model.provider}/${scoped.model.id}`);
             for (const diagnostic of resolved.diagnostics) {
                 if (diagnostic.code === "no-match" && !ids.includes(diagnostic.pattern))
@@ -4350,7 +4352,9 @@ export class InteractiveMode {
             const hasEnabledAvailableModel = enabledIds?.some((id) => availableModelIds.has(id)) ?? false;
             const allAvailableModelsEnabled = enabledIds !== null && [...availableModelIds].every((id) => enabledIds.includes(id));
             if (enabledIds && hasEnabledAvailableModel && !allAvailableModelsEnabled) {
-                const newScopedModels = resolveModelScopeFromModels(enabledIds, availableModels).scopedModels;
+                const newScopedModels = resolveModelScopeFromModels(enabledIds, availableModels, {
+                    modelProviders: this.settingsManager.getModelProviders(),
+                }).scopedModels;
                 this.session.setScopedModels(newScopedModels.map((scoped) => ({
                     model: scoped.model,
                     thinkingLevel: scoped.thinkingLevel,

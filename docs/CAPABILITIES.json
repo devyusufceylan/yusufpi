@@ -2797,12 +2797,12 @@
       {
         "name": "budget",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 931
+        "line": 999
       },
       {
         "name": "catalog-status",
         "source": "agent/extensions/live-models.ts",
-        "line": 1877
+        "line": 1888
       },
       {
         "name": "claude-cache",
@@ -2962,7 +2962,7 @@
       {
         "name": "provider",
         "source": "agent/extensions/provider-cmd.ts",
-        "line": 653
+        "line": 829
       },
       {
         "name": "provider-health",
@@ -3062,7 +3062,7 @@
       {
         "name": "team",
         "source": "agent/extensions/team-command.ts",
-        "line": 546
+        "line": 567
       },
       {
         "name": "used",
@@ -3396,7 +3396,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 261,
+        "line": 262,
         "kind": "literal"
       },
       {
@@ -3748,7 +3748,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 261,
+        "line": 262,
         "kind": "literal"
       },
       {
@@ -4039,7 +4039,7 @@
           "registration loops over the static TOOLS catalog; catalog names are enumerated"
         ],
         "lines": [
-          30
+          33
         ],
         "knownNames": [
           "sqlite_probe",
@@ -4065,7 +4065,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 682,
+      "sourceFiles": 683,
       "registrationSites": 62,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 79,
@@ -4436,6 +4436,10 @@
       },
       {
         "path": "agent/extensions/lib/creative-qa.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/decision-models.ts",
         "exists": true
       },
       {
@@ -6288,6 +6292,12 @@
         ]
       },
       {
+        "source": "agent/extensions/lib/decision-models.ts",
+        "signals": [
+          "wrapper/adapter"
+        ]
+      },
+      {
         "source": "agent/extensions/lib/harness-capabilities.ts",
         "signals": [
           "MCP"
@@ -6947,6 +6957,10 @@
       {
         "name": "SKILLS-AND-CHECKS.md",
         "path": "docs/SKILLS-AND-CHECKS.md"
+      },
+      {
+        "name": "STARTUP.md",
+        "path": "docs/STARTUP.md"
       },
       {
         "name": "STRUCTURE.md",

@@ -11,6 +11,8 @@ import { readHistory, closeHistoryReaders, cancelPendingHistoryReads } from './h
 import { getRecoveredInput, listRecoveredInput, validateDesktopImages } from './recovered-input.mjs';
 import { applyTeamValue, readTeam } from './renderer/team-settings.mjs';
 import { teamCatalog } from './team-catalog.mjs';
+import { createModelChoices } from './model-choices.mjs';
+import { createUpstreamCatalog } from './openrouter-upstreams.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
@@ -140,6 +142,21 @@ async function teamSettingsManager() {
   const { SettingsManager } = await coreModule('settings-manager.js');
   // Only the global file is read and written here; the project scope stays untouched.
   return SettingsManager.create(agentDir, agentDir);
+}
+// The picker's list is served from a cache and refreshed behind it; a temporary
+// worker starts only on a cold start.
+let modelChoices = null;
+async function modelChoicesApi() {
+  return modelChoices ??= createModelChoices({
+    prefs: await coreModule('model-preferences.js'),
+    settings: teamSettingsManager,
+    listModels: liveModels,
+    cacheFile: path.join(store.directory, 'model-choices-cache.json'),
+    upstreamCatalog: createUpstreamCatalog({ cacheDir: store.directory }),
+    modelsJsonPath: path.join(agentDir, 'models.json'),
+    currentModelOf: async id => { const model = store.data.sessions.find(s => s.id === id)?.model; return model ? { provider: model.provider, id: model.id } : null; },
+    emit: send,
+  });
 }
 // Commands the renderer answers itself; they never reach the core.
 const DESKTOP_COMMANDS = ['model', 'models', 'metrics', 'cost', 'self', 'session', 'skills', 'tools', 'help', 'new', 'name'];
@@ -511,6 +528,11 @@ async function dispatch(action, input = {}) {
       const { models, selectors, decisionModels } = await teamCatalog({ libDirs: [path.join(agentDir, 'extensions/lib'), path.join(root, 'agent/extensions/lib')], models: await availableForTeam(), paidVendors: team.paidVendors, oauthProviders: await oauthProviders() });
       return { team, models, selectors, decisionModels };
     }
+    case 'modelChoices': return (await modelChoicesApi()).choices(input);
+    case 'setModelProvider': return (await modelChoicesApi()).setProvider(input);
+    case 'setModelUpstream': return (await modelChoicesApi()).setUpstream(input);
+    case 'modelUpstreams': return (await modelChoicesApi()).upstreams(input);
+    case 'currentModel': return (await modelChoicesApi()).current(input);
     case 'setTeam': {
       const key = text(input.role, 20), value = text(input.value, 300);
       const stored = applyTeamValue(await teamSettingsManager(), key, value);

@@ -1,4 +1,5 @@
 import { normalizeMediaModels } from "./media-models.js";
+import { routeRefusal } from "./model-preferences.js";
 import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { dirname, join } from "path";
@@ -536,6 +537,51 @@ export class SettingsManager {
             delete this.globalSettings.modelThinkingLevels;
         }
         this.markModified("modelThinkingLevels");
+        this.save();
+    }
+    // Per-model routing choices: model id -> provider (modelProviders) and
+    // model id -> OpenRouter upstream slug (openrouterUpstream).
+    getModelProviders() {
+        return { ...(this.settings.modelProviders ?? {}) };
+    }
+    setModelProviderChoice(modelId, provider) {
+        this.setRoutingChoice("modelProviders", modelId, provider);
+    }
+    getOpenrouterUpstreams() {
+        return { ...(this.settings.openrouterUpstream ?? {}) };
+    }
+    setOpenrouterUpstreamChoice(modelId, upstream) {
+        this.setRoutingChoice("openrouterUpstream", modelId, upstream);
+    }
+    /** Set a model's choice under `key`; a null/empty value clears it. */
+    setRoutingChoice(key, modelId, value) {
+        if (typeof modelId !== "string" || !modelId || modelId === "__proto__") {
+            throw new Error(`Invalid model id for ${key}.`);
+        }
+        if (key === "modelProviders" && value !== null && value !== undefined && value !== "") {
+            const refusal = routeRefusal(String(value), modelId);
+            if (refusal) throw new Error(refusal);
+        }
+        // save() skips the write while settings.json is unreadable, so the choice would be lost silently.
+        if (this.globalSettingsLoadError) {
+            throw new Error(`settings.json could not be read; the ${key} choice was not saved.`);
+        }
+        // Model ids are case-insensitive: drop any spelling of this id before storing the one given.
+        const table = { ...(this.globalSettings[key] ?? {}) };
+        for (const id of Object.keys(table)) {
+            if (id.toLowerCase() === modelId.toLowerCase())
+                delete table[id];
+        }
+        if (value !== null && value !== undefined && value !== "") {
+            table[modelId] = String(value);
+        }
+        if (Object.keys(table).length === 0) {
+            delete this.globalSettings[key];
+        }
+        else {
+            this.globalSettings[key] = table;
+        }
+        this.markModified(key);
         this.save();
     }
     getTransport() {

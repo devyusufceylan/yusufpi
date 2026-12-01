@@ -16,7 +16,7 @@ export interface ScopedModel {
  * Supports either a bare model id or a canonical provider/modelId reference.
  * When matching by bare id, ambiguous matches across providers are rejected.
  */
-export declare function findExactModelReferenceMatch(modelReference: string, availableModels: Model<Api>[]): Model<Api> | undefined;
+export declare function findExactModelReferenceMatch(modelReference: string, availableModels: Model<Api>[], modelProviders?: Record<string, string>): Model<Api> | undefined;
 export interface ParsedModelResult {
     model: Model<Api> | undefined;
     /** Thinking level if explicitly specified in pattern, undefined otherwise */
@@ -38,6 +38,7 @@ export interface ParsedModelResult {
  */
 export declare function parseModelPattern(pattern: string, availableModels: Model<Api>[], options?: {
     allowInvalidThinkingLevelFallback?: boolean;
+    modelProviders?: Record<string, string>;
 }): ParsedModelResult;
 /**
  * Resolve model patterns to actual Model objects with optional thinking levels
@@ -52,7 +53,7 @@ export declare function parseModelPattern(pattern: string, availableModels: Mode
  */
 export interface ModelScopeDiagnostic {
     type: "warning";
-    code: "no-match" | "invalid-thinking-level";
+    code: "no-match" | "invalid-thinking-level" | "route-refused";
     message: string;
     pattern: string;
 }
@@ -60,9 +61,15 @@ export interface ResolveModelScopeResult {
     scopedModels: ScopedModel[];
     diagnostics: ModelScopeDiagnostic[];
 }
-export declare function resolveModelScopeFromModels(patterns: string[], models: readonly Model<Api>[]): ResolveModelScopeResult;
-export declare function resolveModelScopeWithDiagnostics(patterns: string[], modelRuntime: ModelRuntime, options?: AuthOperationOptions): Promise<ResolveModelScopeResult>;
-export declare function resolveModelScope(patterns: string[], modelRuntime: ModelRuntime, options?: AuthOperationOptions): Promise<ScopedModel[]>;
+export interface ModelScopeOptions extends AuthOperationOptions {
+    /** Saved model id -> provider choices; an exact bare id several providers offer resolves to the saved one. */
+    modelProviders?: Record<string, string>;
+}
+export declare function resolveModelScopeFromModels(patterns: string[], models: readonly Model<Api>[], options?: {
+    modelProviders?: Record<string, string>;
+}): ResolveModelScopeResult;
+export declare function resolveModelScopeWithDiagnostics(patterns: string[], modelRuntime: ModelRuntime, options?: ModelScopeOptions): Promise<ResolveModelScopeResult>;
+export declare function resolveModelScope(patterns: string[], modelRuntime: ModelRuntime, options?: ModelScopeOptions): Promise<ScopedModel[]>;
 export interface ResolveCliModelResult {
     model: Model<Api> | undefined;
     thinkingLevel?: ThinkingLevel;
@@ -89,6 +96,7 @@ export declare function resolveCliModel(options: {
     cliModel?: string;
     cliThinking?: ThinkingLevel;
     modelRuntime: ModelRuntime;
+    modelProviders?: Record<string, string>;
 }): ResolveCliModelResult;
 export interface InitialModelResult {
     model: Model<Api> | undefined;
@@ -104,6 +112,7 @@ export interface InitialModelResult {
  * 5. First available model with valid API key
  */
 export declare function findInitialModel(options: {
+    modelProviders?: Record<string, string>;
     cliProvider?: string;
     cliModel?: string;
     scopedModels: ScopedModel[];

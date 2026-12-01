@@ -37,6 +37,16 @@ import type {
 	ExtensionAPI,
 	ExtensionCommandContext,
 } from "@yunuspi/coding-agent";
+import { SettingsManager } from "@yunuspi/coding-agent";
+import {
+	buildChoiceEntries,
+	providersFor,
+	routeRefusal,
+	upstreamOfRouting,
+	validateProviderChoice,
+	validateUpstreamChoice,
+	writeUpstreamPin,
+} from "@yunuspi/coding-agent/model-preferences";
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -55,6 +65,10 @@ const SUBCOMMANDS = [
 	"clear",
 	"reset",
 	"json",
+	"providers",
+	"use",
+	"upstream",
+	"saved",
 ] as const;
 type Subcommand = (typeof SUBCOMMANDS)[number] | undefined;
 
@@ -145,6 +159,7 @@ function removePin(json: ModelsJson, modelId: string | undefined): number {
 		// Retain connection settings and unrelated overrides; only remove the
 		// container this command emptied while clearing its last routing pin.
 		if (Object.keys(provider).length === 0) delete json.providers!.openrouter;
+		if (Object.keys(json.providers!).length === 0) delete json.providers;
 	}
 	return removed;
 }
@@ -307,14 +322,40 @@ function sortEndpoints(eps: Endpoint[], key: string): Endpoint[] {
 
 // ── Persisted pin writing ─────────────────────────────────────────────
 
+/** Routing never sends a model to a route the policy refuses; clearing is not routing and stays allowed. */
+function refusedRouting(ctx: ExtensionCommandContext, modelId: string): boolean {
+	const refusal = routeRefusal("openrouter", modelId);
+	if (refusal === undefined) return false;
+	ctx.ui.notify(
+		`/provider: OpenRouter refused for "${modelId}": ${refusal}. Nothing was changed.`,
+		"warning",
+	);
+	return true;
+}
+
+async function writeRouting(modelId: string, routing: Record<string, unknown> | undefined): Promise<void> {
+	const upstream = routing && Object.keys(routing).length === 2 ? upstreamOfRouting(routing) : undefined;
+	let first = true;
+	await writeUpstreamPin({
+		modelId, upstream: upstream ?? null, readModelsJson, settings: routingSettings(),
+		writeModelsJson: (json: ModelsJson) => {
+			if (first) {
+				first = false;
+				if (routing) setPin(json, modelId, routing);
+				else removePin(json, modelId);
+			}
+			writeModelsJson(json);
+		},
+	});
+}
+
 async function applyPin(
 	ctx: ExtensionCommandContext,
 	modelId: string,
 	routing: Record<string, unknown>,
 ): Promise<void> {
-	const json = readModelsJson();
-	setPin(json, modelId, routing);
-	writeModelsJson(json);
+	if (refusedRouting(ctx, modelId)) return;
+	await writeRouting(modelId, routing);
 	ctx.ui.notify(`/provider: ${modelId} → ${JSON.stringify(routing)}`, "info");
 	await refreshRegistry(ctx);
 }
@@ -408,7 +449,7 @@ async function cmdOrder(
 		return;
 	}
 	const model = resolveModel(ctx, modelQuery);
-	if (!model) return;
+	if (!model || refusedRouting(ctx, model.id)) return;
 	const eps = await fetchEndpointsOrWarn(ctx, model);
 	if (!eps) return;
 	const known = new Set(eps.map((e) => e.tag));
@@ -441,7 +482,7 @@ async function cmdSort(
 		return;
 	}
 	const model = resolveModel(ctx, modelQuery);
-	if (!model) return;
+	if (!model || refusedRouting(ctx, model.id)) return;
 	const eps = await fetchEndpointsOrWarn(ctx, model);
 	if (!eps) return;
 	const sorted = sortEndpoints(eps, key);
@@ -474,23 +515,23 @@ async function cmdClear(
 ): Promise<void> {
 	const json = readModelsJson();
 	if (allPins) {
-		const removed = removePin(json, undefined);
-		if (removed === 0) {
+		const ids = Object.keys(json.providers?.openrouter?.modelOverrides ?? {}).filter((id) => pinFor(json, id) !== undefined);
+		if (ids.length === 0) {
 			ctx.ui.notify("/provider: no pins to remove", "warning");
 			return;
 		}
-		writeModelsJson(json);
-		ctx.ui.notify(`/provider: removed all ${removed} pin(s)`, "info");
+		for (const id of ids) await writeRouting(id, undefined);
+		ctx.ui.notify(`/provider: removed all ${ids.length} pin(s)`, "info");
 		await refreshRegistry(ctx);
 		return;
 	}
 	const model = resolveModel(ctx, modelQuery);
 	if (!model) return;
-	if (removePin(json, model.id) === 0) {
+	if (pinFor(json, model.id) === undefined) {
 		ctx.ui.notify(`/provider: no pin for ${model.id}`, "warning");
 		return;
 	}
-	writeModelsJson(json);
+	await writeRouting(model.id, undefined);
 	ctx.ui.notify(`/provider: removed pin for ${model.id}`, "info");
 	await refreshRegistry(ctx);
 }
@@ -549,7 +590,7 @@ async function cmdJson(
 
 async function cmdInteractive(ctx: ExtensionCommandContext): Promise<void> {
 	const model = resolveModel(ctx, undefined);
-	if (!model) return;
+	if (!model || refusedRouting(ctx, model.id)) return;
 	const eps = await fetchEndpointsOrWarn(ctx, model);
 	if (!eps) return;
 	const options = eps.map((e) => endpointLine(e));
@@ -577,6 +618,129 @@ async function cmdInteractive(ctx: ExtensionCommandContext): Promise<void> {
 
 function pickedTag(line: string): string {
 	return line.split(" · ")[0]!.trim();
+}
+
+// ── Per-model provider choice and OpenRouter upstream ─────────────────
+
+function routingSettings(): SettingsManager {
+	return SettingsManager.create(AGENT_DIR, AGENT_DIR);
+}
+
+/** `[model] <value>`: the model is the first token when it names a known id, else the session's model. */
+function modelAndValue(
+	ctx: ExtensionCommandContext,
+	tokens: string[],
+): { modelId: string | undefined; value: string | undefined } {
+	const models = ctx.modelRegistry.getAll();
+	const first = tokens[0];
+	if (first !== undefined && providersFor(models, first).length > 0) {
+		return { modelId: first, value: tokens[1] };
+	}
+	if (tokens.length > 1) return { modelId: first, value: tokens[1] };
+	return { modelId: ctx.model?.id, value: first };
+}
+
+function cmdProviders(ctx: ExtensionCommandContext, query: string | undefined): void {
+	const modelId = query ?? ctx.model?.id;
+	if (!modelId) {
+		ctx.ui.notify("/provider providers: no model selected — pass a model id", "warning");
+		return;
+	}
+	const [entry] = buildChoiceEntries(
+		ctx.modelRegistry.getAll().filter((m) => m.id.toLowerCase() === modelId.toLowerCase()),
+		{
+			modelProviders: routingSettings().getModelProviders(),
+			openrouterUpstream: routingSettings().getOpenrouterUpstreams(),
+		},
+	);
+	if (!entry) {
+		ctx.ui.notify(`/provider: unknown model "${modelId}"`, "warning");
+		return;
+	}
+	ctx.ui.notify(
+		`/provider: ${entry.id} is offered by ${entry.providers.join(", ")}\nchosen: ${entry.preferred ?? "none (a bare id with several providers is refused)"}${
+			entry.providers.includes("openrouter") ? `\nOpenRouter upstream: ${entry.upstream ?? "none"}` : ""
+		}`,
+		"info",
+	);
+}
+
+function cmdUse(ctx: ExtensionCommandContext, tokens: string[]): void {
+	const { modelId, value } = modelAndValue(ctx, tokens);
+	if (!modelId || !value) {
+		ctx.ui.notify("/provider: usage: use [model] <provider>  (or `use [model] clear`)", "warning");
+		return;
+	}
+	const settings = routingSettings();
+	try {
+		if (value === "clear") {
+			settings.setModelProviderChoice(modelId, null);
+			ctx.ui.notify(`/provider: provider choice for ${modelId} cleared`, "info");
+			return;
+		}
+		const chosen = validateProviderChoice(ctx.modelRegistry.getAll(), modelId, value);
+		settings.setModelProviderChoice(chosen.modelId, chosen.provider);
+		ctx.ui.notify(`/provider: ${chosen.modelId} → ${chosen.provider}`, "info");
+	} catch (error) {
+		ctx.ui.notify(`/provider: ${(error as Error).message}`, "warning");
+	}
+}
+
+async function cmdUpstream(ctx: ExtensionCommandContext, tokens: string[]): Promise<void> {
+	const { modelId, value } = modelAndValue(ctx, tokens);
+	if (!modelId || !value) {
+		ctx.ui.notify("/provider: usage: upstream [model] <slug>  (or `upstream [model] clear`)", "warning");
+		return;
+	}
+	try {
+		const clear = value === "clear";
+		// A set uses the catalogue spelling of the id; a clear matches any casing in writeUpstreamPin.
+		const checked = clear
+			? { modelId, upstream: null }
+			: validateUpstreamChoice(ctx.modelRegistry.getAll(), modelId, value);
+		const written = await writeUpstreamPin({
+			modelId: checked.modelId,
+			upstream: checked.upstream,
+			readModelsJson,
+			writeModelsJson,
+			settings: routingSettings(),
+		});
+		ctx.ui.notify(
+			clear
+				? `/provider: OpenRouter upstream for ${checked.modelId} cleared`
+				: `/provider: ${checked.modelId} → OpenRouter upstream ${checked.upstream} only, no fallback`,
+			"info",
+		);
+		if (written.foreignRoutingKept) {
+			ctx.ui.notify(
+				`/provider: routing for ${checked.modelId} was set another way (order or multi-endpoint list) and was left; use /provider clear to remove it`,
+				"warning",
+			);
+		}
+		void refreshRegistry(ctx);
+	} catch (error) {
+		ctx.ui.notify(`/provider: ${(error as Error).message}`, "warning");
+	}
+}
+
+function cmdSaved(ctx: ExtensionCommandContext): void {
+	const settings = routingSettings();
+	const providers = Object.entries(settings.getModelProviders());
+	const pins = Object.entries(readModelsJson().providers?.openrouter?.modelOverrides ?? {})
+		.filter(([, o]) => o?.compat?.openRouterRouting !== undefined)
+		.map(([id, o]) => {
+			const routing = o!.compat!.openRouterRouting!;
+			const slug = Object.keys(routing).length === 2 ? upstreamOfRouting(routing) : undefined;
+			return slug ? `${id} → OpenRouter upstream ${slug}` : `${id} → ${describePin(routing)}`;
+		});
+	const lines = [
+		...providers.map(([id, p]) => `${id} → ${p}`),
+		...pins,
+	];
+	ctx.ui.notify(
+		lines.length ? `/provider: saved choices\n${lines.join("\n")}` : "/provider: no saved choices",
+		"info",
+	);
 }
 
 // ── Command registration ───────────────────────────────────────────────
@@ -613,6 +777,18 @@ async function handle(
 		case "reset":
 			await cmdClear(ctx, undefined, true);
 			return;
+		case "providers":
+			cmdProviders(ctx, rest[0]);
+			return;
+		case "use":
+			cmdUse(ctx, rest);
+			return;
+		case "upstream":
+			await cmdUpstream(ctx, rest);
+			return;
+		case "saved":
+			cmdSaved(ctx);
+			return;
 		case "json":
 			await cmdJson(ctx, args.trimStart().slice(4).trimStart());
 			return;
@@ -646,7 +822,7 @@ export default async function registerProviderCommand(
 ): Promise<void> {
 	const options = {
 		description:
-			"Select a serving provider for an OpenRouter model (persisted, affects routing).",
+			"Choose which provider runs a model, and which upstream serves an OpenRouter model (saved).",
 		getArgumentCompletions: completions,
 		handler: handle,
 	};

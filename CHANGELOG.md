@@ -1,3 +1,11 @@
+## 0.60.0 — One provider per model, a redesigned desktop and a faster start
+
+- Choose which provider runs a model and keep the choice: `/provider providers <model>` lists who offers it, `/provider use <provider> <model>` saves it, `/provider saved` shows every saved choice. For an OpenRouter model, `/provider upstream` lists the upstreams that serve it with their prices and pins one. The desktop model picker shows the same providers and upstreams, and **Settings → Models** holds what is saved. See [One provider for one model](docs/MODEL-ROUTING.md#one-provider-for-one-model).
+- A saved choice never opens a refused route: Claude, GPT and Gemini models are not sent through a paid router, whether the choice comes from a command, the settings file, a start-up flag or the desktop. A refused or stale choice is cleared with one line that says why, and the session starts on the next allowed model.
+- The desktop has a new layout: projects with their session counts in the sidebar, two-line session rows with state and last change, a top bar naming the open project and session, recent sessions on an empty window, Settings with sections on the left, and the thinking level as a meter beside the model. What the agent does between two answers folds into one work block with a summary line.
+- Extensions load from prebuilt bundles: 53 of 56 entries are compiled once into one ES module each and reused until a source file changes. Start to the first model request went from 5.0 s to 4.0 s on a busy laptop (10 interleaved pairs, faster in every pair); loading the extensions alone from 2.6 s to 1.4 s. A failed bundle falls back to the previous loader for that extension only; `PI_EXTENSION_BUNDLES=0` turns the cache off. See [start-up](docs/STARTUP.md).
+- The effort judge starts while the earlier start-of-turn checks run, and the utility tools prepare their state on first use: the session-start handler takes 7 ms where it took 43 ms.
+
 ## 0.59.0 — A selectable decision model and smaller Read results
 
 - Choose the effort decision model from desktop Team settings or `/team`: Auto (Jev/Kev), either typed judge on its own, Off, or a registered model. The route is independent of the main model. Hard, ambiguous, manually steered, and cache-expensive effort changes still use the existing decision gates.

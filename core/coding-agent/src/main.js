@@ -371,6 +371,7 @@ function buildSessionOptions(parsed, scopedModels, hasExistingSession, modelRunt
             cliModel: parsed.model,
             cliThinking: parsed.thinking,
             modelRuntime,
+            modelProviders: settingsManager.getModelProviders(),
         });
         if (resolved.warning) {
             diagnostics.push({ type: "warning", message: resolved.warning });
@@ -658,7 +659,10 @@ export async function main(args, options) {
         ];
         const modelPatterns = parsed.models ?? settingsManager.getEnabledModels();
         const scopedModels = modelPatterns && modelPatterns.length > 0
-            ? await resolveModelScope(modelPatterns, modelRuntime, { signal: AbortSignal.timeout(15_000) })
+            ? await resolveModelScope(modelPatterns, modelRuntime, {
+                signal: AbortSignal.timeout(15_000),
+                modelProviders: settingsManager.getModelProviders(),
+            })
             : [];
         const { options: sessionOptions, cliThinkingFromModel, diagnostics: sessionOptionDiagnostics, } = buildSessionOptions(parsed, scopedModels, sessionManager.buildSessionContext().messages.length > 0, modelRuntime, settingsManager);
         diagnostics.push(...sessionOptionDiagnostics);

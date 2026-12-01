@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { TEAM_ROLES, applyTeamValue, matchesQuery, modelRow, rankModels, readTeam, teamOptions, validTeamValue } from '../desktop/renderer/team-settings.mjs';
+import { TEAM_ROLES, applyTeamValue, formatContext, formatPrice, formatPrices, matchesQuery, modelRow, rankModels, readTeam, routeIsSaved, teamOptions, validTeamValue } from '../desktop/renderer/team-settings.mjs';
 import { teamCatalog } from '../desktop/team-catalog.mjs';
 import { SettingsManager } from '../core/coding-agent/dist/core/settings-manager.js';
 
@@ -230,4 +230,50 @@ test('decision pickers enforce OpenRouter and preserve live ranking and metadata
   assert.equal(teamOptions(role('decisionSubagent'))[0].label, 'Same as main decision');
   assert.equal(teamOptions(role('decisionSubsubagent'))[0].label, 'Same as subagent decision');
   assert.deepEqual(teamOptions(role('decision'), models, 'kev').map(option => option.value), ['auto', 'jev', 'kev', 'pplx', 'openrouter/vendor/model-a', 'off']);
+});
+
+test('prices read as short dollar figures per million tokens, free when zero, n/a when missing', () => {
+  assert.equal(formatPrice(0.6), '$0.60');
+  assert.equal(formatPrice(0.088), '$0.088');
+  assert.equal(formatPrice(1.5), '$1.50');
+  assert.equal(formatPrice(12.5), '$12.5');
+  assert.equal(formatPrice(150), '$150');
+  assert.equal(formatPrice(0), 'free');
+  for (const bad of [undefined, null, NaN, Infinity, -1, '0.6']) assert.equal(formatPrice(bad), '', `${String(bad)} is not a price`);
+  assert.equal(formatPrices({ promptPrice: 0.6, completionPrice: 1.2 }), '$0.60 / $1.20 per 1M');
+  assert.equal(formatPrices({ promptPrice: 0, completionPrice: 0 }), 'free');
+  assert.equal(formatPrices({ promptPrice: 0, completionPrice: 2 }), 'free / $2.00 per 1M');
+  assert.equal(formatPrices({ promptPrice: 0.6 }), '$0.60 / n/a per 1M');
+  assert.equal(formatPrices({}), '');
+});
+
+test('context lengths read as k or M, and an unknown length stays empty', () => {
+  assert.equal(formatContext(131072), '131k');
+  assert.equal(formatContext(8000), '8k');
+  assert.equal(formatContext(999), '999');
+  assert.equal(formatContext(2_000_000), '2M');
+  for (const bad of [undefined, 0, -5, NaN, '131072']) assert.equal(formatContext(bad), '', `${String(bad)} is not a length`);
+});
+
+test('the composer provider is saved only when it equals the entry preferred provider', () => {
+  const entries = [{ id: 'vendor/model-a', provider: 'openrouter', preferred: 'openrouter' }, { id: 'model-b', provider: 'deepseek', preferred: null }];
+  assert.equal(routeIsSaved(entries, { id: 'vendor/model-a', provider: 'openrouter' }), true);
+  assert.equal(routeIsSaved(entries, { id: 'vendor/model-a', provider: 'deepseek' }), false, 'a different shown provider is not the saved one');
+  assert.equal(routeIsSaved(entries, { id: 'model-b', provider: 'deepseek' }), false, 'no saved provider means the default colour');
+  assert.equal(routeIsSaved(entries, { id: 'unknown', provider: 'openrouter' }), false);
+  assert.equal(routeIsSaved(null, { id: 'model-b', provider: 'deepseek' }), false, 'before the catalog loads nothing is saved');
+  assert.equal(routeIsSaved(entries, undefined), false);
+});
+
+test('the ochre route colour is used only for a saved route in the composer chip and the picker chips', () => {
+  const css = fs.readFileSync(new URL('../desktop/renderer/styles.css', import.meta.url), 'utf8');
+  const rule = selector => {
+    const start = css.indexOf(`${selector} {`);
+    assert.notEqual(start, -1, `${selector} has a rule`);
+    return css.slice(start, css.indexOf('}', start));
+  };
+  assert.doesNotMatch(rule('.model-button .model-route'), /var\(--route\)/, 'the chip is neutral by default');
+  assert.match(rule('.model-button .model-route[data-saved="true"]'), /var\(--route\)/);
+  assert.doesNotMatch(rule('.model-list .route-chip[aria-pressed="true"]'), /var\(--route\)/, 'an open but unsaved chip is not ochre');
+  assert.match(rule('.model-list .route-chip[data-saved="true"][aria-pressed="true"]'), /var\(--route\)/);
 });

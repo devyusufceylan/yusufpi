@@ -150,6 +150,7 @@ export async function createAgentSession(options = {}) {
             defaultThinkingLevel: settingsManager.getDefaultThinkingLevel(),
             modelThinkingLevels: settingsManager.getAllModelThinkingLevels(),
             modelRuntime,
+            modelProviders: settingsManager.getModelProviders(),
         });
         model = result.model;
         if (!model) {
@@ -157,6 +158,9 @@ export async function createAgentSession(options = {}) {
         }
         else if (modelFallbackMessage) {
             modelFallbackMessage += `. Using ${model.provider}/${model.id}`;
+        }
+        else if (result.fallbackMessage) {
+            modelFallbackMessage = result.fallbackMessage;
         }
     }
     let thinkingLevel = options.thinkingLevel;

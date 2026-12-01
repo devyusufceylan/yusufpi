@@ -385,6 +385,21 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
   }
   if (backup) pruneAutomaticBackups(target, backup);
   console.log(`Public files installed. ${backup ? `Previous managed installation preserved at ${backup}. ` : ''}${deps ? `Launch ${target}/bin/yunuspi; add ${target}/bin to PATH.` : 'Source copied only. Install dependencies and build before launching; see docs/INSTALL.md.'}`);
+  if (deps && process.env.PI_EXTENSION_BUNDLES !== '0') {
+    // Build every installed extension's bundle once, so the first start imports one file per extension instead of
+    // recompiling each import closure through jiti. This only fills <target>/cache/extension-bundles and never
+    // fails the install: the loader rebuilds lazily and falls back to jiti per extension.
+    try {
+      const installedLoader = path.join(target, 'runtime/core/coding-agent/dist/core/extensions/loader.js');
+      const loader = await import(pathToFileURL(installedLoader).href);
+      if (typeof loader.buildInstalledExtensionBundles !== 'function') throw Error(`the installed loader at ${installedLoader} has no bundle builder`);
+      const summary = await loader.buildInstalledExtensionBundles(target);
+      console.log(`extension bundles: ${summary.built} built, ${summary.current} current, ${summary.fallbacks.length} left to jiti`);
+      for (const fallback of summary.fallbacks) console.log(`  ${path.relative(path.join(target, 'extensions'), fallback.entry)}: ${String(fallback.reason).slice(0, 240)}`);
+    } catch (error) {
+      console.log(`extension bundles: not built (${String(error?.message ?? error).slice(0, 300)})`);
+    }
+  }
   if (deps && target === path.join(os.homedir(), '.pi/agent') && fs.existsSync(path.join(target, 'runtime/desktop')) && process.platform === 'linux') {
     const registration = spawnSync(process.execPath, [path.join(target, 'runtime/scripts/setup-desktop.mjs'), '--register-only'], { stdio: 'inherit', timeout: 60_000 });
     if (registration.status !== 0) console.warn('Desktop entry registration did not complete; the installed launcher remains available.');

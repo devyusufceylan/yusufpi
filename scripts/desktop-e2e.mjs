@@ -85,7 +85,10 @@ const server = http.createServer(async (req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
 fs.writeFileSync(path.join(agentDir, 'settings.json'), JSON.stringify({ packages: [], skills: [], defaultProvider: 'desktop-example', defaultModel: 'desktop-fixture', defaultThinkingLevel: 'off', retry: { enabled: false } }));
-fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers: { 'desktop-example': { api: 'openai-completions', baseUrl, apiKey: 'synthetic-example-key', models: [{ id: 'desktop-fixture', name: 'Local fixture', contextWindow: 100_000, maxTokens: 2000, reasoning: true, thinkingLevelMap: { max: 'high', ultra: 'high' }, input: ['text', 'image'], cost: { input: 4, output: 30, cacheRead: 0, cacheWrite: 0 } }] } } }));
+const fixtureModel = { id: 'desktop-fixture', name: 'Local fixture', contextWindow: 100_000, maxTokens: 2000, reasoning: true, thinkingLevelMap: { max: 'high', ultra: 'high' }, input: ['text', 'image'], cost: { input: 4, output: 30, cacheRead: 0, cacheWrite: 0 } };
+fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers: { 'desktop-example': { api: 'openai-completions', baseUrl, apiKey: 'synthetic-example-key', models: [fixtureModel] }, openrouter: { api: 'openai-completions', baseUrl: 'http://127.0.0.1:9/v1', apiKey: 'synthetic-key', models: [{ ...fixtureModel, id: 'qwen/qwen3.8-flash', name: 'Qwen fixture' }] } } }));
+fs.mkdirSync(dataDir, { recursive: true });
+fs.writeFileSync(path.join(dataDir, 'openrouter-upstreams.json'), JSON.stringify({ 'qwen/qwen3.8-flash': { at: Date.now(), upstreams: ['fixture-one', 'fixture-two'], upstreamDetails: { 'fixture-one': { name: 'Fixture One', promptPrice: 0.1, completionPrice: 0.2, context: 100000, quantization: 'FP8' }, 'fixture-two': { name: 'Fixture Two', promptPrice: 0.3, completionPrice: 0.4, context: 100000, quantization: 'FP16' } } } }));
 fs.writeFileSync(path.join(agentDir, 'extensions/desktop-fixture.ts'), `import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 export default function(pi) {
@@ -151,7 +154,16 @@ try {
   electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
   page = await electron.firstWindow();
   const viewport = () => page.evaluate(() => [innerWidth, innerHeight]);
+  report.resize = 'native';
   const resizeViewport = async (width, height) => {
+    let mode = 'native';
+    await electron.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      window.webContents.disableDeviceEmulation();
+      if (window.isMaximized()) window.unmaximize();
+      if (window.isFullScreen()) window.setFullScreen(false);
+    });
+    await page.waitForTimeout(300);
     await electron.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setContentSize(size.width, size.height), { width, height });
     const atTarget = timeout => page.waitForFunction(
       ([w, h]) => innerWidth === w && innerHeight === h, [width, height], { timeout });
@@ -165,8 +177,17 @@ try {
         const window = BrowserWindow.getAllWindows()[0], [w, h] = window.getSize();
         window.setSize(w + dw, h + dh);
       }, [width - actualWidth, height - actualHeight]);
-      await atTarget(8000);
+      try { await atTarget(1500); }
+      catch (correctionError) {
+        if (correctionError.name !== 'TimeoutError') throw correctionError;
+        await electron.evaluate(({ BrowserWindow }, { width, height }) => {
+          BrowserWindow.getAllWindows()[0].webContents.enableDeviceEmulation({ screenPosition: 'desktop', screenSize: { width, height }, viewSize: { width, height }, viewPosition: { x: 0, y: 0 }, deviceScaleFactor: 0, scale: 1 });
+        }, { width, height });
+        await atTarget(8000);
+        report.resize = mode = 'emulated';
+      }
     }
+    console.log(`Resize ${width}x${height}: ${mode}`);
   };
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await page.waitForSelector('#welcome h1'); report.bootMs = Math.round(performance.now() - started);
@@ -299,6 +320,7 @@ try {
   assert.equal(await block.getAttribute('data-open'), 'true');
   await block.locator('.work-head').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(output, 'desktop-work-open.png') }); report.screenshots.push('desktop-work-open.png');
+  await block.screenshot({ path: path.join(output, 'desktop-work-timeline.png') }); report.screenshots.push('desktop-work-timeline.png');
   assert.equal(await block.locator('.tool-card').count(), 3);
   assert.equal(await block.locator('.tool-card[data-status="error"]').count(), 1);
   assert.match(await block.locator('.tool-card[data-status="error"] .tool-trouble').innerText(), /missing\.txt|ENOENT|not found|no such file/i, 'a failed step says what failed without being opened');
@@ -490,12 +512,34 @@ try {
   assert.ok(pooled.runtime.some(worker => worker.id === first.id), 'background work owner stays resident');
   await page.locator('#model-button').click();
   await page.waitForSelector('#dialog[open]', { timeout: 1000 });
-  assert.match(await page.locator('#dialog-content').innerText(), /Starting this session|Search models/);
+  assert.ok(await page.locator('#dialog-content .dialog-search, #dialog-content .dialog-loading').count(), 'the model menu shows its search or its loading state');
   await page.waitForSelector('#dialog-content .dialog-list button', { timeout: 60_000 });
   await page.locator('#dialog-content .dialog-search').fill('fixture');
   assert.match(await page.locator('#dialog-content').innerText(), /Local fixture/);
+  await page.screenshot({ path: path.join(output, 'desktop-model-picker.png') }); report.screenshots.push('desktop-model-picker.png');
   await page.locator('#dialog-close').click();
   check('the model menu opens at once on a session whose runtime is still starting');
+  await page.locator('#model-button').click();
+  await page.waitForSelector('#dialog-content .dialog-search', { timeout: 60_000 });
+  await page.locator('#dialog-content .dialog-search').fill('qwen3.8-flash');
+  const qwen = page.locator('#dialog-content .model-row').filter({ hasText: 'qwen/qwen3.8-flash' });
+  await qwen.locator('.route-upstream-toggle').click();
+  for (const [slug, name] of [['fixture-one', 'Fixture One'], ['fixture-two', 'Fixture Two']]) {
+    const row = qwen.locator(`.route-upstream-row[data-slug="${slug}"]`);
+    await row.waitFor();
+    assert.match(await row.innerText(), new RegExp(name));
+    assert.match(await row.innerText(), /\$/);
+  }
+  await page.screenshot({ path: path.join(output, 'desktop-model-upstreams.png') }); report.screenshots.push('desktop-model-upstreams.png');
+  await qwen.locator('.route-upstream-row[data-slug="fixture-one"]').click();
+  await page.waitForFunction(() => document.querySelector('.route-upstream-row[data-slug="fixture-one"]')?.getAttribute('aria-pressed') === 'true');
+  assert.match(await qwen.locator('.route-upstream-toggle').innerText(), /fixture-one/);
+  await qwen.locator('.route-upstream-row[data-slug=""]').click();
+  await page.waitForFunction(() => document.querySelector('.route-upstream-row[data-slug=""]')?.getAttribute('aria-pressed') === 'true');
+  await page.locator('#dialog-content .dialog-search').fill('desktop-fixture');
+  await page.locator('#dialog-content .model-row').filter({ hasText: 'desktop-fixture' }).locator('.model-pick').click();
+  await page.waitForSelector('#dialog[open]', { state: 'hidden' });
+  check('OpenRouter upstream names and prices are shown and the selected upstream is saved');
   await open(first.id); assert.match(await page.locator('#messages').innerText(), /TOOL read this fixture/);
   check('many histories browse without starting or stopping workers');
   await send('/desktop-notify');
@@ -516,18 +560,26 @@ try {
   // Team models: each choice is written at once through the harness settings owner,
   // and comes back selected when Settings is opened again.
   const ready = () => page.waitForFunction(() => { const picker = document.getElementById('team-legwork'); return picker && !picker.disabled; }, { timeout: 60_000 });
-  await page.locator('#settings').click(); await ready();
+  await page.locator('#settings').click(); await page.locator('#settings-tab-team').click(); await ready();
   await page.locator('#team-helper').scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(output, 'desktop-settings-team.png') }); report.screenshots.push('desktop-settings-team.png');
   // The two non-model controls look like the pickers: same height, fill and border, and nothing is cut off at the bottom.
-  const teamControls = () => page.evaluate(() => ['team-helper', 'team-paidVendors', 'team-subscriptionPoints'].map(id => {
-    const node = document.getElementById(id), style = getComputedStyle(node), box = node.getBoundingClientRect(), content = document.getElementById('dialog-content').getBoundingClientRect();
-    return { id, height: Math.round(box.height), background: style.backgroundColor, border: style.borderTopColor, radius: style.borderTopLeftRadius, inside: box.left >= content.left - 1 && box.right <= content.right + 1 };
-  }));
+  const teamControls = () => page.evaluate(() => {
+    const dialog = document.getElementById('dialog'), frame = dialog.getBoundingClientRect();
+    return {
+      overflow: dialog.scrollWidth - dialog.clientWidth,
+      controls: ['team-helper', 'team-legwork', 'team-paidVendors', 'team-subscriptionPoints'].map(id => {
+        const node = document.getElementById(id), style = getComputedStyle(node), box = node.getBoundingClientRect();
+        return { id, height: Math.round(box.height), background: style.backgroundColor, border: style.borderTopWidth, radius: style.borderTopLeftRadius, inside: box.left >= frame.left - 1 && box.right <= frame.right + 1 };
+      })
+    };
+  });
   const matching = async label => {
-    const [picker, ...others] = await teamControls();
-    for (const control of others) assert.deepEqual({ ...control, id: picker.id }, picker, `${control.id} matches the model pickers at ${label}`);
-    assert.equal(picker.inside, true, `the Team controls fit at ${label}`);
+    const { overflow, controls } = await teamControls();
+    const [picker, ...others] = controls;
+    for (const control of others) assert.deepEqual({ ...control, id: picker.id }, picker, `${control.id} matches the other Team controls at ${label}`);
+    for (const control of controls) assert.equal(control.inside, true, `${control.id} fits inside the dialog at ${label}`);
+    assert.ok(overflow <= 1, `the Team controls do not widen the dialog at ${label} (${overflow}px)`);
   };
   await page.locator('#team-subscriptionPoints').scrollIntoViewIfNeeded();
   await matching('desktop width');
@@ -583,8 +635,11 @@ try {
   assert.equal(await page.locator('#team-helper').getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('#dialog').evaluate(node => node.open), true, 'Escape in a picker leaves Settings open');
   await page.keyboard.press('Escape'); assert.equal(await page.locator('#dialog').evaluate(node => node.open), false);
-  await page.locator('#settings').click(); await ready();
+  await page.locator('#settings').click(); await page.locator('#settings-tab-team').click(); await ready();
   assert.match(await page.locator('#team-legwork').innerText(), /desktop-example · desktop-fixture$/, 'the saved model stays chosen after reopening Settings');
+  await page.locator('#settings-tab-models').click();
+  await page.waitForFunction(() => { const list = document.querySelector('#settings-pane-models .saved-routes'); return list && list.textContent.trim() && !/^Loading…$/.test(list.textContent.trim()); });
+  await page.screenshot({ path: path.join(output, 'desktop-settings-models.png') }); report.screenshots.push('desktop-settings-models.png');
   await page.keyboard.press('Escape');
   const teamFile = JSON.parse(fs.readFileSync(path.join(agentDir, 'settings.json'), 'utf8'));
   assert.equal(teamFile.team.legwork, 'desktop-example/desktop-fixture');
@@ -642,7 +697,13 @@ try {
   const recovered = page.getByRole('button', { name: 'Recovered messages (2)' });
   await recovered.press('Enter');
   await page.getByRole('button', { name: '1 image', exact: true }).press('Enter');
-  assert.match(await page.locator('#dialog-content img').getAttribute('src'), /^data:image\/png;base64,/);
+  try {
+    assert.match(await page.locator('#dialog-content img').getAttribute('src'), /^data:image\/png;base64,/);
+  } catch (error) {
+    await page.screenshot({ path: path.join(output, 'desktop-fail-696.png') });
+    console.log('Failure dialog text:', await page.locator('#dialog-content').innerText());
+    throw error;
+  }
   assert.ok(!(await page.evaluate(() => window.yunuspi.snapshot())).runtime.some(worker => worker.id === recoverySession.id));
   await page.getByRole('button', { name: 'Send recovered message' }).press('Enter');
   await page.getByRole('button', { name: 'Recovered messages (1)' }).waitFor();

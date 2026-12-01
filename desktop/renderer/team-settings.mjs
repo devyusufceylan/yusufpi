@@ -137,6 +137,39 @@ export function rankModels(rows, query, current = '') {
     .map(entry => entry.row);
 }
 
+/** A price in dollars per million tokens: `$0.60`, `$0.088`, `$12.5`, `free`; '' when unknown. */
+export function formatPrice(perMillion) {
+  if (typeof perMillion !== 'number' || !Number.isFinite(perMillion) || perMillion < 0) return '';
+  if (perMillion === 0) return 'free';
+  if (perMillion < 1) return `$${perMillion.toPrecision(2)}`;
+  if (perMillion < 10) return `$${perMillion.toFixed(2)}`;
+  if (perMillion < 100) return `$${Math.round(perMillion * 10) / 10}`;
+  return `$${Math.round(perMillion)}`;
+}
+
+/** `$input / $output per 1M`, `free` when both are free, `n/a` for a side the upstream does not report. */
+export function formatPrices({ promptPrice, completionPrice } = {}) {
+  const input = formatPrice(promptPrice), output = formatPrice(completionPrice);
+  if (!input && !output) return '';
+  if (input === 'free' && output === 'free') return 'free';
+  return `${input || 'n/a'} / ${output || 'n/a'} per 1M`;
+}
+
+/** A context length in tokens as `131k` or `1M`; '' when unknown. */
+export function formatContext(tokens) {
+  if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0) return '';
+  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M`;
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}k`;
+  return String(Math.round(tokens));
+}
+
+/** True when the shown provider for the model is the one the person saved for it. */
+export function routeIsSaved(entries, model) {
+  if (!model?.id || !model.provider || !Array.isArray(entries)) return false;
+  const preferred = entries.find(entry => entry.id === model.id)?.preferred;
+  return Boolean(preferred) && preferred === model.provider;
+}
+
 /**
  * `inherit` and `off` only for the role that means them; a switch takes its own
  * words or a number of 0 or more; anything else is provider/model-id (or provider/latest-tier).

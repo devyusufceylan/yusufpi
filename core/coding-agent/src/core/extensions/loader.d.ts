@@ -20,3 +20,14 @@ export declare function loadExtensionsCached(paths: string[], cwd: string, event
  * Discover and load extensions from standard locations.
  */
 export declare function discoverAndLoadExtensions(configuredPaths: string[], cwd: string, agentDir?: string, eventBus?: EventBus): Promise<LoadExtensionsResult>;
+/** Build or refresh the extension bundle cache for `<agentDir>/extensions`. */
+export declare function buildInstalledExtensionBundles(agentDir: string, options?: {
+    concurrency?: number;
+}): Promise<{
+    current: number;
+    built: number;
+    fallbacks: Array<{
+        entry: string;
+        reason: string;
+    }>;
+}>;

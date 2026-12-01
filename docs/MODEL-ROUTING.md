@@ -32,6 +32,23 @@ A plain model list is ids and nothing more, so limits and prices come from the *
 
 Dated facts shipped with the harness (the wire formats of DeepSeek and Cerebras, for example) carry the day they were checked. Past their review date they stay in force, because an old wire format is still the best evidence there is; only their prices stop being quoted, and the directory supplies current limits and prices instead. Inside its review window a provider's own price list outranks the directory: DeepSeek's API bills a peak rate on weekdays from 01:00 to 04:00 and 06:00 to 10:00 UTC and half that otherwise, the directory lists only the lower rate, and the harness costs each request by the hour it was sent.
 
+## One provider for one model
+
+Several providers can offer the same model id: `z-ai/glm-5` from its vendor and through OpenRouter, for example. A bare id that more than one provider offers is refused until a choice says which provider runs it.
+
+- `/provider providers [model]` lists the providers that offer the model, the saved choice and, for an OpenRouter model, the pinned upstream.
+- `/provider use [model] <provider>` saves the choice; `/provider use [model] clear` removes it.
+- `/provider upstream [model] <slug>` pins one upstream of an OpenRouter model (`deepinfra`, for example); `/provider upstream [model] clear` returns to OpenRouter's own routing. `/provider order` and `/provider only` set a list of upstreams instead of one.
+- `/provider saved` shows every saved choice and pin.
+
+Without a model the commands apply to the session's current model. A saved choice applies wherever a bare id is resolved: `--model`, scoped model patterns, the model a session starts with and the desktop picker. An explicit `provider/model` reference wins over it.
+
+Choices are stored in settings under `modelProviders` and `openrouterUpstream`. An upstream pin is also written as routing into `models.json`; the two files are written together, and a failed second write undoes the first.
+
+The desktop model picker shows the providers of each model and marks the saved one. For an OpenRouter model it lists the upstreams with their prices per million tokens, context size and quantization, read from OpenRouter's public endpoint listing and kept for a day.
+
+The vendor rule covers all of it. A route that `team.paidVendors` refuses (Claude, GPT or Gemini through an aggregator or a paid API key) is not offered in the picker, cannot be saved and is not resolved; a saved choice that has become refused is ignored, with a message that names the reason.
+
 ## Provider capability updates
 
 The parent refreshes live catalogs and the existing native catalog adapters for available providers at startup and at prompt boundaries after 15 minutes. Each adapter retains its own TTL; workers and offline sessions do not start automatic network discovery. Shutdown cancels outstanding discovery. Completed refreshes update the selected route's capacities and supported thinking level before the next prompt's context checks. Catalog disappearance never silently switches the user's route.

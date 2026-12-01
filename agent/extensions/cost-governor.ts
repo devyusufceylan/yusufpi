@@ -631,6 +631,8 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		// step-down. A Jev decision is re-judged in before_agent_start instead:
 		// pre-restoring it would move the level twice and break the prefix cache.
 		if (effortAuto && effortCeiling && effortAutoSource !== "jev") applyEffort(effortCeiling, ctx, "configured thinking level restored", "restore");
+		// The prompt the run will judge is the text this handler sees unless a later handler rewrites it; then the run asks directly.
+		try { startEffortPrefetch(event, typeof event?.text === "string" ? event.text : "", ctx); } catch { dropEffortPrefetch(); }
 	});
 	pi.on("thinking_level_select", (event: any) => {
 		const pending = effortPending.indexOf(String(event?.level ?? ""));
@@ -665,6 +667,100 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 	 * Economy mode keeps its own deterministic policy; the cache gate protects
 	 * a warm DeepSeek prefix exactly like the economy step-down does.
 	 */
+	/** What the judge would be asked this turn, or undefined when this turn never asks it. Pure: the first request of a turn is
+	 * held to the same gates whether they are read at input (to start the question early) or at the start of the run. */
+	const effortStart = (prompt: string, ctx: any): { ceiling: string; model: any; current: string } | undefined => {
+		if (!effort || !effortCeiling || !jevEffortEnabled() || effortManual || economy) return undefined;
+		const model = ctx?.model;
+		// A child launches at the ceiling its role allows and steps down here
+		// like a main-session turn, judged on its assignment.
+		if (model?.reasoning === false) return undefined;
+		if (!prompt.trim()) return undefined;
+		if (levelRank(effortCeiling) < EFFORT_MIN_CEILING_RANK) return undefined;
+		let current = "";
+		try { current = String(pi.getThinkingLevel()); } catch { return undefined; }
+		if (levelRank(current) < 0) return undefined;
+		return { ceiling: effortCeiling, model, current };
+	};
+	/** The levels the judge can move to, and whether the cache budget lets any of them happen. */
+	const effortGates = (prompt: string, systemChars: number, { ceiling, model, current }: { ceiling: string; model: any; current: string }) => {
+		const flat = prompt.replace(/\s+/g, " ").trim();
+		const shortPlain = flat.length <= 400;
+		const onOff = !!model && levelInForce("minimal", model) !== "off" && levelInForce("minimal", model) === levelInForce("high", model);
+		const targetFor = (tier: "easy" | "moderate") => levelInForce(
+			tier === "easy" && onOff ? "off" : effortLevelForTier(tier, ceiling, { shortPlain }),
+			model,
+		);
+		const promptTokens = Math.ceil((prompt.length + systemChars) / 3.5);
+		const contextTokens = Math.max(totals.lastPromptTokens, promptTokens);
+		const cacheBreaking = !effortCacheCold && thinkingChangeBreaksPromptCache(model);
+		const missTokens = (target: string) => effortMissTokens(target, effortMarks, contextTokens);
+		const gateFor = (target: string) => cacheBreaking ? gateEffortSwitch(target, current, missTokens(target)) : { level: target };
+		const targets = [targetFor("easy"), targetFor("moderate")];
+		return {
+			flat, shortPlain, targetFor, gateFor, missTokens, targets,
+			heldAtCeiling: current === levelInForce(ceiling, model) && targets.every(target => gateFor(target).level === current),
+		};
+	};
+	type EffortAnswer = Awaited<ReturnType<typeof askTypedDecision>>;
+	const askEffortTier = (ctx: any, assignment: boolean, prompt: string, flat: string, signal?: AbortSignal): Promise<EffortAnswer> => {
+		const deadline = AbortSignal.timeout(EFFORT_JUDGE_TIMEOUT_MS);
+		const decisionTier: DecisionTier = process.env.PI_SUBAGENT_CHILD !== "1" ? "main"
+			: Number(process.env.PI_SUBAGENT_PARENT_DEPTH || "1") >= 2 ? "subsubagent" : "subagent";
+		return askTypedDecision(
+			assignment ? "assignment-tier" : "effort-tier",
+			{ state: { request: assignment ? assignmentExcerpt(prompt) : flat.slice(0, 3000) } },
+			{
+				judge: (site, state, questions, options) => askEffortJudge(ctx, site, state, questions, {
+					pi,
+					tier: decisionTier,
+					signal: options?.signal,
+					timeoutMs: EFFORT_JUDGE_TIMEOUT_MS,
+				}),
+				signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+			},
+		);
+	};
+	/**
+	 * The judge's question about a typed message starts when the message arrives, so the answer is usually in by the
+	 * time the run starts instead of beginning after every earlier before_agent_start handler has finished. It is the
+	 * same call, state and deadline as the direct ask, and it is used only when the run's own gates ask the same
+	 * question about the same text; otherwise it is cancelled and the run asks directly.
+	 */
+	let effortPrefetch: { flat: string; ceiling: string; model: unknown; controller: AbortController; answer: Promise<EffortAnswer> } | undefined;
+	let lastSystemChars = 0;
+	const dropEffortPrefetch = (): void => {
+		effortPrefetch?.controller.abort();
+		effortPrefetch = undefined;
+	};
+	const startEffortPrefetch = (event: any, text: string, ctx: any): void => {
+		dropEffortPrefetch();
+		// A child judges its brief when it starts. A steering or queued message, a command and a skill never start a run of their own text.
+		if (process.env.PI_SUBAGENT_CHILD === "1" || event?.streamingBehavior || text.trimStart().startsWith("/")) return;
+		if (typeof ctx?.isIdle !== "function" || !ctx.isIdle() || ctx.signal !== undefined) return;
+		const start = effortStart(text, ctx);
+		if (!start) return;
+		const kind = classifyEffortRequest(text, { assignment: false }).kind;
+		if (kind === "ceiling" || kind === "inherit") return;
+		const gates = effortGates(text, lastSystemChars, start);
+		if (gates.heldAtCeiling) return;
+		const controller = new AbortController();
+		const answer = askEffortTier(ctx, false, text, gates.flat, controller.signal);
+		void answer.catch(() => { /* the run that takes it sees the same failure */ });
+		effortPrefetch = { flat: gates.flat, ceiling: start.ceiling, model: start.model, controller, answer };
+	};
+	const takeEffortPrefetch = (flat: string, ceiling: string, model: unknown, signal?: AbortSignal): Promise<EffortAnswer> | undefined => {
+		const held = effortPrefetch;
+		effortPrefetch = undefined;
+		if (!held) return undefined;
+		if (held.flat !== flat || held.ceiling !== ceiling || held.model !== model) { held.controller.abort(); return undefined; }
+		// An aborted run stops the question exactly as it stops the direct ask.
+		const stop = () => held.controller.abort(signal?.reason);
+		if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
+		const release = () => signal?.removeEventListener("abort", stop);
+		void held.answer.then(release, release);
+		return held.answer;
+	};
 	const judgeEffort = async (event: any, ctx: any): Promise<void> => {
 		// A subagent judges its assignment once, on its first turn: later turns
 		// are follow-ups to work already under way, not a new assignment.
@@ -674,22 +770,16 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			assignmentJudged = true;
 		}
 		if (!effortInitialized) initEffort();
-		if (!effort || !effortCeiling || !jevEffortEnabled() || effortManual || economy || event?.signal?.aborted) return;
-		const ceiling = effortCeiling;
-		const model = ctx?.model;
+		lastSystemChars = String(event?.systemPrompt ?? "").length;
+		if (event?.signal?.aborted) { dropEffortPrefetch(); return; }
 		// A forked or resumed child replays history that is cached at its launch level: it keeps that level.
 		if (assignment && resumed) return;
-		// A child launches at the ceiling its role allows and steps down here
-		// like a main-session turn, judged on its assignment.
-		if (model?.reasoning === false) return;
 		// The judge reads what the caller wrote; the task context and sibling lines the harness appends are not the assignment.
 		const raw = typeof event?.prompt === "string" ? event.prompt : "";
 		const prompt = assignment ? ownBrief(raw) : raw;
-		if (!prompt.trim()) return;
-		if (levelRank(effortCeiling) < EFFORT_MIN_CEILING_RANK) return;
-		let current = "";
-		try { current = String(pi.getThinkingLevel()); } catch { return; }
-		if (levelRank(current) < 0) return;
+		const start = effortStart(prompt, ctx);
+		if (!start) { dropEffortPrefetch(); return; }
+		const { ceiling, model, current } = start;
 		effortLevelUsed = current;
 		// The cache budget limits optional demotions. The configured level
 		// still applies when this task needs it, even on a warm route.
@@ -702,50 +792,24 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			return;
 		}
 		if (classification.kind === "inherit") return;
-		const flat = prompt.replace(/\s+/g, " ").trim();
-		const shortPlain = flat.length <= 400;
-		const onOff = !!model && levelInForce("minimal", model) !== "off" && levelInForce("minimal", model) === levelInForce("high", model);
-		const targetFor = (tier: "easy" | "moderate") => levelInForce(
-			tier === "easy" && onOff ? "off" : effortLevelForTier(tier, ceiling, { shortPlain }),
-			model,
-		);
-		const promptTokens = Math.ceil((prompt.length + String(event?.systemPrompt ?? "").length) / 3.5);
-		const contextTokens = Math.max(totals.lastPromptTokens, promptTokens);
-		const cacheBreaking = !effortCacheCold && thinkingChangeBreaksPromptCache(model);
-		const gateFor = (target: string) => cacheBreaking
-			? gateEffortSwitch(target, current, effortMissTokens(target, effortMarks, contextTokens))
-			: { level: target };
+		const gates = effortGates(prompt, String(event?.systemPrompt ?? "").length, start);
+		const { flat, shortPlain, targetFor, gateFor, targets } = gates;
 		const reportHeld = (target: string) => {
 			try {
 				sessionObservability()[Symbol.for("yunus-pi.health.v1")]?.("effort.held", {
 					to: current,
-					reason: `jev step to ${target} would re-read ~${Math.round(effortMissTokens(target, effortMarks, contextTokens))} tokens uncached`,
+					reason: `jev step to ${target} would re-read ~${Math.round(gates.missTokens(target))} tokens uncached`,
 				});
 			} catch { /* visibility only */ }
 		};
-		const targets = [targetFor("easy"), targetFor("moderate")];
-		if (current === levelInForce(ceiling, model) && targets.every(target => gateFor(target).level === current)) {
+		if (gates.heldAtCeiling) {
+			dropEffortPrefetch();
 			const held = targets.find(target => target !== current);
 			if (held) reportHeld(held);
 			return;
 		}
-		const deadline = AbortSignal.timeout(EFFORT_JUDGE_TIMEOUT_MS);
-		const decisionTier: DecisionTier = process.env.PI_SUBAGENT_CHILD !== "1" ? "main"
-			: Number(process.env.PI_SUBAGENT_PARENT_DEPTH || "1") >= 2 ? "subsubagent" : "subagent";
-		const signal = event?.signal ? AbortSignal.any([event.signal, deadline]) : deadline;
-		const judged = await askTypedDecision(
-			assignment ? "assignment-tier" : "effort-tier",
-			{ state: { request: assignment ? assignmentExcerpt(prompt) : flat.slice(0, 3000) } },
-			{
-				judge: (site, state, questions, options) => askEffortJudge(ctx, site, state, questions, {
-					pi,
-					tier: decisionTier,
-					signal: options?.signal,
-					timeoutMs: EFFORT_JUDGE_TIMEOUT_MS,
-				}),
-				signal,
-			},
-		);
+		const judged = await (takeEffortPrefetch(flat, ceiling, model, event?.signal)
+			?? askEffortTier(ctx, assignment, prompt, flat, event?.signal));
 		if (event?.signal?.aborted || effortManual || economy || ceiling !== effortCeiling
 			|| ctx?.model !== model || String(pi.getThinkingLevel()) !== current) return;
 		const verdictTier = judged.verdict?.tier;
