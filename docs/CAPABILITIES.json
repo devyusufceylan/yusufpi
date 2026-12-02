@@ -3539,7 +3539,7 @@
       {
         "name": "subagent",
         "source": "agent/extensions/pi-subagents/src/extension/index.ts",
-        "line": 814,
+        "line": 815,
         "kind": "definition"
       },
       {
@@ -4044,7 +4044,7 @@
           "registration receives the source-owned subagent definition"
         ],
         "lines": [
-          865
+          866
         ],
         "knownNames": [
           "subagent"
@@ -4147,7 +4147,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 686,
+      "sourceFiles": 689,
       "registrationSites": 64,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 81,
