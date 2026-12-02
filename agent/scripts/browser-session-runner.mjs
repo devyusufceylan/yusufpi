@@ -814,13 +814,13 @@ export async function runBrowserSession(input, output) {
             const elements = await set.getProperty("elements");
             try {
               const handles = await elements.getProperties();
-              const old = [...store.values()];
-              if (!markers) { // remember what each ref meant, for the stale-reference recovery above
+              const old = finding ? [] : [...store.values()];
+              if (!markers && !finding) { // remember what each ref meant, for the stale-reference recovery above
                 const where = safeBrowserUrl(tab.page.url());
                 for (const [ref, row] of store) tab.retired.set(ref, { identity: row.identity, url: where });
                 while (tab.retired.size > 400) tab.retired.delete(tab.retired.keys().next().value);
               }
-              store.clear();
+              if (!finding) store.clear();
               const rows = collected.map((row, index) => {
                 const ref = markers ? index + 1 : `ref-${++refSequence}`;
                 const { bounds, inViewport, role, disabled, find, ...compact } = row;
@@ -828,6 +828,13 @@ export async function runBrowserSession(input, output) {
                 if (find) return { ref, tag: row.tag, ...find, bounds, inViewport };
                 return { [markers ? "id" : "ref"]: ref, ...compact, ...(role ? { role } : {}), ...(disabled ? { disabled: true } : {}), ...(markers ? { bounds } : inViewport ? {} : { inViewport: false }) };
               });
+              if (finding) {
+                while (store.size > 400) {
+                  const [oldestKey, oldestRow] = store.entries().next().value;
+                  store.delete(oldestKey);
+                  old.push(oldestRow);
+                }
+              }
               await Promise.all(old.map(({ handle }) => handle.dispose().catch(() => {})));
               return { rows, ...meta };
             } finally { await elements.dispose(); }

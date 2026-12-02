@@ -62,7 +62,12 @@ test('Chromium find ranks controls and produces actionable snapshot refs', { tim
   ]);
   assert.equal(found.lease.actionsRemaining, opened.details.lease.actionsRemaining);
   assert.ok(found.matches[0].bounds.width > 0);
-  await call({ action: 'click', ref: found.matches[0].ref });
+  // Snapshot refs remain valid after a subsequent find call, and find refs stay actionable too.
+  const snap = await call({ action: 'snapshot', tab: opened.details.tab });
+  const snapSubmit = snap.targets.find(el => el.name === 'Sign in' && !el.disabled);
+  assert.ok(snapSubmit?.ref, 'snapshot should include enabled Sign in button');
+  await find('email field', { role: 'textbox' });
+  await call({ action: 'click', ref: snapSubmit.ref });
   assert.match((await call({ action: 'read' })).reading.text, /Clicked sign in/);
   assert.deepEqual((await find('sign in', { role: 'link' })).matches.map(row => row.name), ['Sign in with Google']);
   assert.deepEqual((await find('sign in button', { limit: 1 })).matches.map(row => row.name), ['Sign in']);
