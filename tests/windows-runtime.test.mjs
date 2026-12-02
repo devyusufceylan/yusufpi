@@ -109,7 +109,7 @@ test('guardedCommand on Linux still wraps in bubblewrap and other platforms stil
         '--gpu', '--', 'echo', 'hi'],
     });
     const other = inGuard(project, `
-      try { g.guardedCommand('echo', [], { platform: 'darwin' }); console.log('{}'); }
+      try { g.guardedCommand('echo', [], { platform: 'freebsd' }); console.log('{}'); }
       catch (error) { console.log(JSON.stringify({ error: error.message })); }`);
     assert.match(other.error, /requires Linux bubblewrap/);
   } finally { fs.rmSync(project, { recursive: true, force: true }); }

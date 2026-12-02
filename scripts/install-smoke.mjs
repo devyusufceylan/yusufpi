@@ -51,7 +51,9 @@ function seedElectronCache(destination) {
   const key = mirror => createHash('sha256').update(`${mirror}v${version}`).digest('hex');
   const cache = process.env.electron_config_cache || (win
     ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'electron', 'Cache')
-    : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'electron'));
+    : process.platform === 'darwin'
+      ? path.join(os.homedir(), 'Library', 'Caches', 'electron')
+      : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'electron'));
   const archive = path.join(cache, key('https://github.com/electron/electron/releases/download/'), item);
   if (!fs.existsSync(archive)) throw Error(`Pinned Electron archive is not cached: ${archive}. Run npm run setup:desktop first, set electron_config_cache to a populated cache, or pass --download-electron.`);
   const isolated = path.join(destination, key(electronMirror));

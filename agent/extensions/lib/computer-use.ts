@@ -162,7 +162,8 @@ export function parseWindowGeometry(output: string): Box {
   return { x: Number(position[1]), y: Number(position[2]), width: Number(geometry[1]), height: Number(geometry[2]) };
 }
 
-export function createComputerUseSession(options: { env?: Environment; lookup?: Lookup; executor?: Execution; now?: () => number } = {}) {
+export function createComputerUseSession(options: { env?: Environment; lookup?: Lookup; executor?: Execution; now?: () => number; platform?: NodeJS.Platform } = {}) {
+  const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const lookup = options.lookup ?? ((name: string) => findExecutable(name, env));
   const run = options.executor ?? createExecutor(env);
@@ -177,6 +178,7 @@ export function createComputerUseSession(options: { env?: Environment; lookup?: 
   return {
     close: () => lifetime.abort(),
     async execute(params: any, callerSignal?: AbortSignal, imageSupported = true) {
+      if (platform !== 'linux') return reply({ ok: false, error: `computer_use needs a Linux desktop (X11 with xdotool, or the Wayland portal); it is not available on ${platform === 'darwin' ? 'macOS' : platform}.` });
       if (busy) return reply({ ok: false, error: 'A desktop action is already running; retry after it finishes.' });
       busy = true;
       const signal = callerSignal ? AbortSignal.any([lifetime.signal, callerSignal]) : lifetime.signal;

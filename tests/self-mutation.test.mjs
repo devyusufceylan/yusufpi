@@ -109,7 +109,7 @@ test("custom-named copied installation owns only its actual root, settings, memo
   fs.mkdirSync(lib, { recursive: true }); fs.mkdirSync(skills); fs.mkdirSync(localSkills);
   fs.mkdirSync(path.dirname(maintenance), { recursive: true }); fs.writeFileSync(maintenance, "fixture maintenance guidance");
   fs.mkdirSync(path.join(custom, "scripts"));
-  fs.copyFileSync(path.join(agent, "extensions/lib/self-mutation-guard.ts"), path.join(lib, "self-mutation-guard.ts"));
+  for (const name of ["self-mutation-guard.ts", "seatbelt-profile.ts"]) fs.copyFileSync(path.join(agent, "extensions/lib", name), path.join(lib, name));
   fs.copyFileSync(wrapper, path.join(custom, "scripts/harness-readonly-exec.py"));
   fs.writeFileSync(path.join(custom, "settings.json"), JSON.stringify({ skills: ["../shared-skills", "+relative-skills"] }));
   // A sibling's settings do not own installation protection or authority.
@@ -667,10 +667,8 @@ test("native guards distinguish protected inode aliases from ordinary project ha
  try {
   const lib = path.join(f.protectedDir, "agent/extensions/lib");
   fs.mkdirSync(lib, { recursive: true });
-  fs.copyFileSync(
-   path.join(agent, "extensions/lib/self-mutation-guard.ts"),
-   path.join(lib, "self-mutation-guard.ts"),
-  );
+  for (const name of ["self-mutation-guard.ts", "seatbelt-profile.ts"])
+   fs.copyFileSync(path.join(agent, "extensions/lib", name), path.join(lib, name));
   const guard = pathToFileURL(path.join(lib, "self-mutation-guard.ts")).href;
   fs.symlinkSync(
    path.join(f.protectedDir, "agent"),

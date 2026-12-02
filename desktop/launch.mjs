@@ -44,8 +44,9 @@ export function electronSandboxArgs(electronPath) {
  * (a source checkout) node runs the entry directly. `args` begins with the entry file.
  */
 export function workerCommand({ agentDir, node, args, platform = process.platform, exists = fs.existsSync }) {
-  if (platform === 'win32') {
-    const launcher = path.win32.join(agentDir, 'scripts', 'pi-launch.mjs');
+  if (platform !== 'linux') {
+    // No flock outside Linux: the Node launcher holds the session lease instead of the bash one.
+    const launcher = (platform === 'win32' ? path.win32 : path).join(agentDir, 'scripts', 'pi-launch.mjs');
     return exists(launcher) ? { command: node, args: [launcher, ...args] } : { command: node, args };
   }
   const launcher = path.join(agentDir, 'scripts/pi-launch.sh');

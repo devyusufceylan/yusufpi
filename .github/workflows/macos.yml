@@ -1,0 +1,141 @@
+name: macOS install and desktop
+# Proves the native macOS support on both Mac architectures: the installer and launcher, the Seatbelt command
+# guard, the lock and session files, and the desktop boot with the Electron build that matches the machine.
+# It runs when what it proves can change; a weekly run covers everything else.
+on:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - 'scripts/install*.mjs'
+      - 'scripts/setup-desktop.mjs'
+      - 'scripts/desktop-boot-probe.mjs'
+      - 'scripts/lib/**'
+      - 'agent/scripts/**'
+      - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/lib/seatbelt-profile.ts'
+      - 'agent/extensions/managed-bash.ts'
+      - 'desktop/**'
+      - 'tests/macos-support.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'scripts/install*.mjs'
+      - 'scripts/setup-desktop.mjs'
+      - 'scripts/desktop-boot-probe.mjs'
+      - 'scripts/lib/**'
+      - 'agent/scripts/**'
+      - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/lib/seatbelt-profile.ts'
+      - 'agent/extensions/managed-bash.ts'
+      - 'desktop/**'
+      - 'tests/macos-support.test.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/macos.yml'
+  schedule:
+    - cron: '41 4 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    name: macOS ${{ matrix.arch }} install and checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, machine: x86_64 }
+          - { os: macos-15, arch: arm64, machine: arm64 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          # The cache key is made of the runner OS, the CPU architecture and the lockfile hash.
+          cache: npm
+      - name: Check the runner architecture
+        run: |
+          uname -m
+          node -p process.arch
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+          test "$(uname -s)" = Darwin
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:core
+      - name: Platform tests (guard, launcher, locks, sessions)
+        id: platform-tests
+        run: |
+          set -o pipefail
+          node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
+      - name: Annotate platform test failure
+        if: ${{ failure() && steps.platform-tests.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Platform tests (guard, launcher, locks, sessions)' "$RUNNER_TEMP/platform-tests.log"
+      - name: Smoke-test the macOS installer
+        id: install-smoke
+        env:
+          YUNUSPI_SMOKE_STRICT: '1'
+        run: |
+          set -o pipefail
+          node scripts/install-smoke.mjs --download-electron --keep 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
+      - name: Annotate macOS smoke failure
+        if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Smoke-test the macOS installer' "$RUNNER_TEMP/install-smoke.log"
+      - name: Check the installed Electron is the native build
+        run: |
+          scratch="$(sed -n 's/^Scratch: //p' "$RUNNER_TEMP/install-smoke.log" | head -n 1)"
+          test -d "$scratch"
+          binary="$(find "$scratch" -path '*/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron' -type f | head -n 1)"
+          test -n "$binary"
+          file "$binary"
+          test "$(lipo -archs "$binary")" = "${{ matrix.machine }}"
+          rm -rf "$scratch"
+
+  macos-desktop:
+    name: macOS ${{ matrix.arch }} desktop boot
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, arch: x64, machine: x86_64 }
+          - { os: macos-15, arch: arm64, machine: arm64 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check the runner architecture
+        run: |
+          uname -m
+          node -p process.arch
+          test "$(uname -m)" = "${{ matrix.machine }}"
+          test "$(node -p process.arch)" = "${{ matrix.arch }}"
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:core
+      - run: npm run setup:desktop
+      - name: Check Electron is the native build
+        run: |
+          binary=node_modules/electron/dist/Electron.app/Contents/MacOS/Electron
+          file "$binary"
+          test "$(lipo -archs "$binary")" = "${{ matrix.machine }}"
+      - name: Probe the macOS desktop boot
+        id: desktop-boot
+        run: |
+          set -o pipefail
+          node scripts/desktop-boot-probe.mjs 2>&1 | tee "$RUNNER_TEMP/desktop-boot.log"
+      - name: Annotate macOS desktop boot failure
+        if: ${{ failure() && steps.desktop-boot.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Probe the macOS desktop boot' "$RUNNER_TEMP/desktop-boot.log"

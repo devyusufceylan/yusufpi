@@ -31,6 +31,7 @@ const PROGRAM_SPECS = [
     { id: "git", required: true, purpose: "version control and updates" },
     { id: "bash", required: true, purpose: "the shell tool" },
     { id: "bwrap", required: true, purpose: "command isolation", platforms: ["linux"] },
+    { id: "seatbelt", required: true, purpose: "command isolation", platforms: ["darwin"] },
     { id: "rg", required: false, purpose: "fast file search" },
     { id: "python", required: false, purpose: "scripts and data work" },
     { id: "chromium", required: false, purpose: "browser tools and screenshots" },
@@ -84,6 +85,11 @@ const WINGET_IDS = {
     "yt-dlp": "yt-dlp.yt-dlp",
 };
 
+const SEATBELT = "/usr/bin/sandbox-exec";
+
+// Programs Homebrew ships as applications, not command-line formulas.
+const BREW_CASKS = new Set(["blender", "libreoffice"]);
+
 const BREW_NAMES = {
     git: "git",
     bash: "bash",
@@ -119,7 +125,8 @@ export function installLine(id, { platform, manager } = {}) {
     }
     if (platform === "darwin") {
         const name = BREW_NAMES[id];
-        return name ? `brew install ${name}` : null;
+        if (!name) return null;
+        return BREW_CASKS.has(id) ? `brew install --cask ${name}` : `brew install ${name}`;
     }
     const name = packageName(id, platform, manager);
     if (!name) return null;
@@ -182,7 +189,7 @@ function probeWithCommands(commands, run) {
     return { status: "missing", version: null };
 }
 
-function isolationLine(platform, bwrapReady) {
+function isolationLine(platform, bwrapReady, seatbeltReady) {
     if (platform === "win32") {
         return "off on Windows. Commands run without the Linux sandbox; WSL2 gives the isolated runtime.";
     }
@@ -192,7 +199,9 @@ function isolationLine(platform, bwrapReady) {
             : "bubblewrap is missing. Commands will not start until it is installed.";
     }
     if (platform === "darwin") {
-        return "not available on macOS. Commands need the Linux sandbox; use a Linux VM.";
+        return seatbeltReady
+            ? "commands run inside Seatbelt (sandbox-exec)."
+            : `Seatbelt is missing (${SEATBELT}). Commands will not start.`;
     }
     return "commands run without the Linux sandbox.";
 }
@@ -222,8 +231,12 @@ function combinedInstallLine(report) {
     const names = installable.map((program) => packageName(program.id, report.platformKind, report.manager)).filter(Boolean);
     const parts = [];
     if (names.length > 0) {
-        if (report.platformKind === "darwin") parts.push(`brew install ${names.join(" ")}`);
-        else if (report.manager === "apt") parts.push(`sudo apt install -y ${names.join(" ")}`);
+        if (report.platformKind === "darwin") {
+            const casks = installable.filter((program) => BREW_CASKS.has(program.id)).map((program) => BREW_NAMES[program.id]);
+            const formulas = names.filter((name) => !casks.includes(name));
+            if (formulas.length > 0) parts.push(`brew install ${formulas.join(" ")}`);
+            if (casks.length > 0) parts.push(`brew install --cask ${casks.join(" ")}`);
+        } else if (report.manager === "apt") parts.push(`sudo apt install -y ${names.join(" ")}`);
         else if (report.manager === "dnf") parts.push(`sudo dnf install -y ${names.join(" ")}`);
         else if (report.manager === "pacman") parts.push(`sudo pacman -S --needed ${names.join(" ")}`);
         else parts.push(names.join(" "));
@@ -353,6 +366,8 @@ export function probePrograms({
             result = probeWithCommands(commands, run);
         } else if (spec.id === "bwrap") {
             result = probeWithCommands([["bwrap", ["--version"]]], run);
+        } else if (spec.id === "seatbelt") {
+            result = exists(SEATBELT) ? { status: "ready", version: null } : { status: "missing", version: null };
         } else if (spec.id === "xdotool") {
             result = probeWithCommands([["xdotool", ["version"]]], run);
         } else {
@@ -372,6 +387,7 @@ export function probePrograms({
     const savedLogin = Boolean(exists(path.join(resolvedAgentDir, "auth.json")));
     const providerEnv = PROVIDER_KEYS.filter((name) => typeof env[name] === "string" && env[name].length > 0);
     const bwrap = programs.find((program) => program.id === "bwrap");
+    const seatbelt = programs.find((program) => program.id === "seatbelt");
 
     return {
         version,
@@ -379,7 +395,7 @@ export function probePrograms({
         platformKind: platform,
         programs,
         providerKeys: { env: providerEnv, savedLogin },
-        isolation: isolationLine(platform, Boolean(bwrap && bwrap.status === "ready")),
+        isolation: isolationLine(platform, Boolean(bwrap && bwrap.status === "ready"), Boolean(seatbelt && seatbelt.status === "ready")),
         manager: resolvedManager,
     };
 }
