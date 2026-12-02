@@ -64,12 +64,17 @@ const text = (value, max = 100_000) => {
   return value;
 };
 const idle = worker => { if (worker.busy) throw Error('Stop the current turn before changing this session.'); };
-function saveTurnState(id, state) {
-  try { store.setTurnState(id, state); }
+function saveTurnState(id, state, reason, note) {
+  try { store.setTurnState(id, state, reason, note); }
   catch (error) {
     diagnostics.write('turn-state-save', error);
     send({ type: 'failure', message: 'Turn recovery state could not be saved. Check workspace storage.' });
   }
+}
+// A turn that ended on a provider error, after the retries, names that error; the last assistant message carries it.
+function turnFailure(event) {
+  const last = Array.isArray(event.messages) ? event.messages.findLast(message => message?.role === 'assistant') : undefined;
+  return last?.stopReason === 'error' ? String(last.errorMessage || 'The model returned an error.') : '';
 }
 const accountingEntries = new Set(['auxiliary-model-usage-v1', 'subagent-cost-v1', 'subagent-lifecycle-v1', 'jev-usage-v1', 'span-usage-v1']);
 function refreshWorkerStats(id, worker) {
@@ -262,7 +267,12 @@ async function workerFor(id) {
           try { store.update(id, { thinkingLevel: event.level }); } catch { /* a stale cache is recoverable next start */ }
         }
         if (event.type === 'agent_start' || event.type === 'agent_end' && !event.willRetry) {
-          saveTurnState(id, event.type === 'agent_start' ? 'running' : event.aborted ? 'interrupted' : undefined);
+          if (event.type === 'agent_start') saveTurnState(id, 'running');
+          else if (event.aborted) saveTurnState(id, 'interrupted', 'stopped');
+          else {
+            const failure = turnFailure(event);
+            if (failure) saveTurnState(id, 'interrupted', 'failed', failure); else saveTurnState(id, undefined);
+          }
         }
         send({ type: 'agent', sessionId: id, event, sequence });
         if (event.type === 'agent_start' || event.type === 'agent_end') publish();
@@ -275,7 +285,7 @@ async function workerFor(id) {
       worker.on('stopped', result => {
         if (workers.get(id) !== worker) return;
         workers.delete(id);
-        if (store.snapshot().sessions.some(session => session.id === id && session.turnState === 'running')) saveTurnState(id, 'interrupted');
+        if (store.snapshot().sessions.some(session => session.id === id && session.turnState === 'running')) saveTurnState(id, 'interrupted', 'worker');
         if (!result.expected) {
           diagnostics.write('worker-stopped', `${id}: ${result.signal ?? result.code ?? 'unknown'}`);
           send({ type: 'failure', sessionId: id, message: result.message || 'Agent stopped unexpectedly. Reopen the session to reconnect.' });
@@ -463,11 +473,12 @@ async function dispatch(action, input = {}) {
       // The worker may have started while this call waited; the state is claimed
       // before the prompt leaves so a second press cannot send it twice.
       if (store.session(id).turnState !== 'interrupted') throw Error('There is no interrupted turn to continue.');
+      const { turnReason, turnNote } = store.session(id);
       saveTurnState(id, 'running');
       try {
         return await worker.request('prompt', { message: 'Continue the interrupted turn. Check whether unfinished tools took effect before repeating them.' });
       } catch (error) {
-        if (!worker.busy) saveTurnState(id, 'interrupted');
+        if (!worker.busy) saveTurnState(id, 'interrupted', turnReason ?? 'worker', turnNote);
         throw error;
       }
     }

@@ -25,6 +25,21 @@ export function filesChanged(messages) {
   return [...files].map(([path, edits]) => ({ path, edits }));
 }
 
+const MAX_REASON = 48;
+
+/** A provider's error text cut to the few words that say why: `429 Too Many Requests: slow down…` -> `rate limit`. */
+export function shortReason(text) {
+  const raw = String(text ?? '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  if (/\b429\b|rate.?limit|too many requests|quota/i.test(raw)) return 'rate limit';
+  if (/overload|\b529\b|capacity/i.test(raw)) return 'provider overloaded';
+  if (/timed? ?out|timeout|ETIMEDOUT/i.test(raw)) return 'timed out';
+  if (/ECONN|ENOTFOUND|network|socket|fetch failed|connection/i.test(raw)) return 'connection lost';
+  if (/\b5\d\d\b|server error|bad gateway|unavailable/i.test(raw)) return 'provider error';
+  const first = raw.split(/[.:;]\s/)[0].replace(/^(error|request failed)\W*/i, '');
+  return first.length > MAX_REASON ? `${first.slice(0, MAX_REASON - 1).trimEnd()}…` : first;
+}
+
 /** A span of time as people say it: `8 s`, `2m 14s`, `1h 05m`. Nothing under one second, or for a span that was not measured. */
 export function duration(ms) {
   if (!Number.isFinite(ms) || ms < 1000) return '';
@@ -243,8 +258,15 @@ function appendMessage(state, message) {
 }
 export function applyAgentEvent(state, event) {
   switch (event.type) {
-    case 'agent_start': state.busy = true; state.error = ''; state.turnStarted = Date.now(); break;
-    case 'agent_end': state.busy = false; state.streaming = null; break;
+    case 'agent_start': Object.assign(state, { busy: true, error: '', turnStarted: Date.now(), ended: undefined, resuming: false, phase: null, retry: null }); break;
+    case 'agent_end': {
+      // How the turn ended, read from the event itself: the user stopped it, its last answer was an error, or it finished.
+      const last = Array.isArray(event.messages) ? event.messages.findLast(message => message?.role === 'assistant') : undefined;
+      const failed = !event.aborted && last?.stopReason === 'error';
+      if (failed && last.errorMessage) state.error = last.errorMessage;
+      Object.assign(state, { busy: false, streaming: null, phase: null, retry: null, turnEnded: Date.now(), ended: event.aborted ? 'stopped' : failed ? 'failed' : 'done' });
+      break;
+    }
     case 'message_start': {
       if (event.message?.role === 'user') {
         const pending = settlePendingInput(state, event.desktopInputId, 'delivered');
@@ -270,11 +292,13 @@ export function applyAgentEvent(state, event) {
         const part = existing?.type === type ? existing : { type, [type]: '' };
         part[type] = ((part[type] ?? '') + (delta.delta ?? '')).slice(0, 500_000);
         message.content[index] = part; message.revision++;
+        state.phase = type === 'text' ? 'writing' : 'thinking';
       }
       break;
     }
     case 'message_end': {
       if (event.message?.role === 'assistant') {
+        state.phase = null;
         const message = state.streaming;
         if (message) { message.content = structuredClone(event.message.content); message.error = event.message.errorMessage || ''; message.revision++; }
         else appendMessage(state, event.message);
@@ -313,11 +337,25 @@ export function applyAgentEvent(state, event) {
       state.messages.push({ key: key(), kind: 'notice', text, tone, revision: 0 });
       break;
     }
+    // A model change the person did not make through the picker (a fallback, a restore) names both models in the transcript.
+    case 'entry_appended': {
+      const entry = event.entry, previous = state.model;
+      if (entry?.type !== 'model_change' || typeof entry.modelId !== 'string' || typeof entry.provider !== 'string') break;
+      if (previous && previous.id === entry.modelId && previous.provider === entry.provider) break;
+      state.model = { provider: entry.provider, id: entry.modelId, name: entry.modelId };
+      if (previous) applyAgentEvent(state, { type: 'notice', tone: 'info', text: `Model changed from ${previous.name || previous.id} to ${entry.modelId}.` });
+      break;
+    }
     case 'thinking_level_changed': if (typeof event.level === 'string') state.thinkingLevel = event.level; break;
     case 'auto_compaction_start': state.compacting = true; break;
     case 'auto_compaction_end': state.compacting = false; break;
-    case 'auto_retry_start': state.retrying = event.rateLimited && event.provider ? `${event.provider} rate limit, attempt ${event.attempt ?? 1}` : event.attempt ?? 1; break;
-    case 'auto_retry_end': state.retrying = null; break;
+    case 'auto_retry_start': {
+      const from = Date.now(), delay = Number.isFinite(event.delayMs) ? Math.min(Math.max(event.delayMs, 0), 3_600_000) : 0;
+      state.retry = { attempt: Number.isInteger(event.attempt) ? event.attempt : 1, maxAttempts: Number.isInteger(event.maxAttempts) ? event.maxAttempts : event.attempt ?? 1, from, until: from + delay,
+        reason: event.rateLimited ? 'rate limit' : shortReason(event.errorMessage) };
+      break;
+    }
+    case 'auto_retry_end': state.retry = null; break;
   }
   return state;
 }

@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto';
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const STATES = new Set(['open', 'closed', 'archived']);
 const TURN_STATES = new Set(['running', 'interrupted']);
+// Why a turn is marked interrupted: the user stopped it, the worker or app went away, or it ended on an error.
+// A state stored before the reason existed has none and reads as the worker going away.
+const TURN_REASONS = new Set(['stopped', 'worker', 'failed']);
 const validVersion = value => typeof value === 'string' && value.length <= 80 && /^[0-9]+[.][0-9]+[.][0-9]+(?:[-+][A-Za-z0-9.+-]+)?$/.test(value);
 const validTransition = value => record(value) && validVersion(value.from) && validVersion(value.to) && value.from !== value.to;
 const THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -31,6 +34,8 @@ function validWorkspace(saved) {
       || typeof session.draft !== 'string' || session.draft.length > 100_000
       || !Number.isFinite(session.createdAt) || !Number.isFinite(session.updatedAt)
       || session.turnState !== undefined && !TURN_STATES.has(session.turnState)
+      || session.turnReason !== undefined && (session.turnState !== 'interrupted' || !TURN_REASONS.has(session.turnReason))
+      || session.turnNote !== undefined && (session.turnState !== 'interrupted' || typeof session.turnNote !== 'string' || session.turnNote.length > 300)
       || session.harnessVersion !== undefined && !validVersion(session.harnessVersion)
       || session.versionTransition !== undefined && !validTransition(session.versionTransition)
       || session.model !== undefined && !validModel(session.model)
@@ -68,7 +73,7 @@ export class SessionStore {
     if (this.data.sessions.some(s => s.turnState === 'running' || harnessVersion && s.state === 'open' && (s.harnessVersion !== harnessVersion || s.versionTransition !== undefined))) {
       this.commit(() => {
         for (const session of this.data.sessions) {
-          if (session.turnState === 'running') session.turnState = 'interrupted';
+          if (session.turnState === 'running') { session.turnState = 'interrupted'; session.turnReason = 'worker'; }
           if (session.state === 'open') this.recordVersion(session);
         }
       });
@@ -198,13 +203,19 @@ export class SessionStore {
     if (session.harnessVersion) session.versionTransition = { from: session.harnessVersion, to: this.harnessVersion };
     session.harnessVersion = this.harnessVersion;
   }
-  setTurnState(id, state) {
+  // `reason` and `note` say why an interrupted turn stopped; they leave with the state.
+  setTurnState(id, state, reason, note) {
     if (state !== undefined && !TURN_STATES.has(state)) throw Error('Invalid turn state.');
+    if (reason !== undefined && (state !== 'interrupted' || !TURN_REASONS.has(reason))) throw Error('Invalid turn reason.');
+    const detail = typeof note === 'string' && note.trim() ? note.replace(/\s+/g, ' ').trim().slice(0, 300) : undefined;
     const current = this.session(id);
-    if (current.turnState === state && (state !== 'running' || current.versionTransition === undefined)) return;
+    if (current.turnState === state && current.turnReason === reason && current.turnNote === detail && (state !== 'running' || current.versionTransition === undefined)) return;
     this.commit(() => {
       const session = this.session(id);
+      delete session.turnReason; delete session.turnNote;
       if (state === undefined) delete session.turnState; else session.turnState = state;
+      if (reason !== undefined) session.turnReason = reason;
+      if (detail !== undefined && state === 'interrupted') session.turnNote = detail;
       if (state === 'running') delete session.versionTransition;
     });
   }

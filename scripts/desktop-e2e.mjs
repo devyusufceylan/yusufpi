@@ -209,6 +209,19 @@ for (let index = 0; index < 90; index++) {
 store.activate(first.id);
 const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', YUNUSPI_DESKTOP_DATA: dataDir, YUNUSPI_NODE_BINARY: process.execPath };
 delete env.ELECTRON_RUN_AS_NODE; delete env.YUNUSPI_INITIAL_PROMPT;
+// The windows run on a private X server. On the person's own display the OS delivers their real keyboard to the
+// focused window: a held key arrived as "draftwwwwww" in the prompt between a fill() and its assertion. A private
+// server has no other client, so only Playwright can type. YUNUSPI_E2E_HOST_DISPLAY=1 uses the session's display.
+let xvfb;
+if (process.env.YUNUSPI_E2E_HOST_DISPLAY !== '1') {
+  xvfb = spawn('Xvfb', ['-displayfd', '3', '-screen', '0', '1920x1200x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'ignore', 'inherit', 'pipe'] });
+  const number = await new Promise((resolve, reject) => {
+    xvfb.once('error', reject);
+    xvfb.once('exit', code => reject(Error(`Xvfb exited with ${code} before it was ready`)));
+    xvfb.stdio[3].once('data', data => resolve(String(data).trim()));
+  });
+  Object.assign(env, { DISPLAY: `:${number}`, XDG_SESSION_TYPE: 'x11', ELECTRON_OZONE_PLATFORM_HINT: 'x11' }); delete env.WAYLAND_DISPLAY;
+}
 const scheme = ['light', 'dark'].includes(process.env.YUNUSPI_E2E_SCHEME) ? process.env.YUNUSPI_E2E_SCHEME : '';
 const report = { platform: process.platform, checks: [], screenshots: [], bootMs: null, readyMs: null };
 let electron, page;
@@ -314,7 +327,7 @@ try {
   await open(first.id); await done();
   assert.match(await page.locator('#messages').innerText(), /alpha-session-one/);
   assert.doesNotMatch(await page.locator('#messages').innerText(), /alpha-session-two/);
-  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('$~0.001000 total'));
+  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('~$0.0010 total'));
   check('same-project simultaneous streams remain independent');
   const attaching = await page.evaluate(projectId => window.yunuspi.createSession(projectId), pa.id);
   fs.writeFileSync(attachGate, attaching.id);
@@ -378,7 +391,7 @@ try {
   await open(first.id);
   check('same-caption queued images survive switching sessions and follow their own delivery events');
   await page.evaluate(id => window.yunuspi.prompt(id, '/desktop-charge'), first.id);
-  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('$~0.251000 total'));
+  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('~$0.2510 total'));
   check('detached billing refreshes the live total while the session is idle');
   const firstTranscriptDir = store.transcriptDirectory(first.id);
   const firstFiles = fs.readdirSync(firstTranscriptDir).filter(name => name.endsWith('.jsonl'));
@@ -388,7 +401,7 @@ try {
     id: 'fixture-external-process', owner: 'fixture', provider: 'desktop-example', model: 'metered-helper',
     status: 'completed', usage: { cost: { total: 0.125, source: 'provider-reported' } },
   });
-  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('$~0.376000 total'), undefined, { timeout: 8_000 });
+  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('~$0.3760 total'), undefined, { timeout: 8_000 });
   check('a receipt written outside the worker refreshes the live desktop total');
   await page.locator('#prompt').fill('unsent alpha draft');
   await open(third.id); await send('beta-project-three'); await done();
@@ -487,13 +500,13 @@ try {
   await page.evaluate(id => window.yunuspi.prompt(id, '/desktop-job'), first.id);
   const jobPid = Number(fs.readFileSync(path.join(scratch, 'job.pid'), 'utf8'));
   await open(history.id);
-  assert.match(await page.locator('#usage-caption').innerText(), /\$0\.250000 total/);
+  assert.match(await page.locator('#usage-caption').innerText(), /\$0\.2500 total/);
   await page.locator('#prompt').pressSequentially('/');
   await page.getByRole('option', { name: /\/goal/ }).waitFor();
   await page.locator('#prompt').press('Escape');
   await page.locator('#prompt').pressSequentially('cost', { delay: 55 });
   await page.locator('#prompt').press('Enter');
-  await page.waitForFunction(() => document.getElementById('context-content').textContent.includes('$0.250000 total') && !document.getElementById('workbench').hidden);
+  await page.waitForFunction(() => document.getElementById('context-content').textContent.includes('$0.2500 total') && !document.getElementById('workbench').hidden);
   assert.ok(!(await page.evaluate(() => window.yunuspi.snapshot())).runtime.some(worker => worker.id === history.id), 'typing /cost must not start an agent while completing the slash command');
   await page.locator('#workbench-close').click();
   await open(first.id);
@@ -501,7 +514,7 @@ try {
     status: 'completed', usage: { cost: { total: 0.125, source: 'provider-reported' } } });
   manager.appendMessage({ role: 'user', content: 'Late saved transcript row', timestamp: Date.now() });
   await open(history.id);
-  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('$0.375000 total'));
+  await page.waitForFunction(() => document.getElementById('usage-caption').textContent.includes('$0.3750 total'));
   assert.match(await page.locator('#messages').innerText(), /Late saved transcript row/);
   assert.ok(!(await page.evaluate(() => window.yunuspi.snapshot())).runtime.some(worker => worker.id === history.id));
   await page.waitForSelector('#load-earlier:not([hidden])');
@@ -519,7 +532,7 @@ try {
   manager.appendSummaryUsageReceipt({ id: 'later-desktop-cost', owner: 'fixture', provider: 'desktop-example', model: 'metered-helper',
     status: 'completed', usage: { cost: { total: 0.0625, source: 'provider-reported' } } });
   await send('/cost');
-  await page.waitForFunction(() => document.getElementById('context-content').textContent.includes('$0.437500 total'));
+  await page.waitForFunction(() => document.getElementById('context-content').textContent.includes('$0.4375 total'));
   assert.ok(!(await page.evaluate(() => window.yunuspi.snapshot())).runtime.some(worker => worker.id === history.id));
   await page.locator('#workbench-close').click();
   check('live cost refresh and passive reopen show the recorded total, including /cost on a dormant session');
@@ -719,6 +732,19 @@ try {
   await page.locator('[data-layer="coding-agent"]').click(); await archShot('arch-layers-core.png');
   await page.locator('[data-arch-tab="pie"]').click(); await page.locator('.arch-layers').waitFor({ state: 'hidden' });
   await page.locator('[data-arch-tab="where"]').click(); await archShot('arch-where.png');
+  {
+    // The map's flowing dashes run while the window is shown and stop while it is hidden.
+    const flow = () => page.locator('.arch-flow:visible').first().evaluate(node => getComputedStyle(node).animationPlayState);
+    await page.locator('.arch-flow:visible').first().waitFor({ timeout: 5000 });
+    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
+    await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused'), undefined, { timeout: 5000 });
+    assert.equal(await flow(), 'running');
+    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+    assert.equal(await flow(), 'paused', 'the architecture flow pauses with a hidden window');
+    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused'), undefined, { timeout: 5000 });
+    assert.equal(await flow(), 'running', 'and runs again when the window returns');
+  }
   await page.locator('[data-platform="windows"]').click(); await archShot('arch-windows.png');
   await resizeViewport(560, 420);
   await page.locator('[data-arch-tab="pie"]').click(); await archShot('arch-pie-560.png');
@@ -933,7 +959,9 @@ try {
   const workerPid = Number(fs.readFileSync(crashToolPid, 'utf8'));
   strictAssert.equal(fs.readlinkSync(`/proc/${workerPid}/cwd`), alpha);
   process.kill(workerPid, 'SIGKILL');
-  await page.getByText('The last turn was interrupted.', { exact: true }).waitFor();
+  await page.locator('#turn-text', { hasText: 'Interrupted' }).waitFor();
+  await page.locator('#session-error').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#continue-turn').isVisible(), true, 'the worker failure and the interrupted turn are both visible');
   await page.getByRole('button', { name: 'Recovered messages (1)' }).waitFor();
   assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
   const recoveryScreenshot = path.join(output, 'desktop-interrupted-turn.png');
@@ -982,7 +1010,126 @@ try {
   await page.locator('.composer-zone').screenshot({ path: versionScreenshot });
   report.screenshots.push(versionScreenshot);
   check('an older workspace reopens the session and displays the version change');
+
+  // Status line: every state is driven through the renderer's real event channel, as the worker would send it.
+  // A goal's status comes from a live worker, so the session needs one before the Paused fixture.
+  await page.evaluate(id => window.yunuspi.prompt(id, '/desktop-worker-pid'), crashed.id);
+  await page.waitForFunction(async id => (await window.yunuspi.snapshot()).runtime.some(worker => worker.id === id && worker.status === 'ready' && !worker.busy), crashed.id, { timeout: 30_000 });
+  let sequence = 1_000_000;
+  const inject = event => electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].webContents.send('yunuspi:event', value), { type: 'agent', sessionId: crashed.id, event, sequence: sequence++ });
+  const line = async (name, kind, text, { shot = true } = {}) => {
+    await page.locator(`#turn-mark[data-state="${kind}"]`).waitFor({ timeout: 5000 });
+    await page.waitForFunction(expected => document.getElementById('turn-text').textContent === expected && !document.getElementById('turn-line-body').hasAttribute('data-fading'), text);
+    assert.equal(await page.locator('#turn-line-body').getAttribute('aria-live'), 'polite');
+    if (!shot) return;
+    const file = path.join(output, `desktop-state-${name}.png`);
+    await page.locator('.composer-zone').screenshot({ path: file }); report.screenshots.push(file);
+  };
+  const assistant = (content, extra = {}) => ({ role: 'assistant', content, timestamp: Date.now(), ...extra });
+  await inject({ type: 'agent_start' });
+  await line('working', 'working', 'Working');
+  await inject({ type: 'message_start', message: assistant([]) });
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Weighing the options.' } });
+  await line('thinking', 'thinking', 'Thinking');
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Here is the plan.' } });
+  await line('writing', 'writing', 'Writing');
+  await inject({ type: 'message_end', message: assistant([{ type: 'text', text: 'Here is the plan.' }]) });
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-1', toolName: 'bash', args: { command: 'sleep 3' } });
+  await line('tool', 'tool', 'Running bash');
+  await page.waitForFunction(() => /^[2-9] s$/.test(document.querySelector('.tool-time[data-since]')?.textContent ?? ''), undefined, { timeout: 6000 });
+  check('a running tool row counts its own seconds');
+  assert.match(await page.locator('#turn-counter').textContent(), /^\d+ s$/);
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-2', toolName: 'read', args: { path: 'a.txt' } });
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-3', toolName: 'grep', args: { pattern: 'x' } });
+  await line('tools', 'tool', 'Running 3 tools');
+  for (const id of ['state-1', 'state-2', 'state-3']) await inject({ type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] } });
+  await page.waitForFunction(() => document.querySelector('.tool-time[data-since]') === null);
+  await inject({ type: 'auto_compaction_start' });
+  await line('compacting', 'compacting', 'Making room in context');
+  await inject({ type: 'auto_compaction_end' });
+  await inject({ type: 'auto_retry_start', attempt: 2, maxAttempts: 5, delayMs: 10_000, errorMessage: '429 Too Many Requests' });
+  await line('retrying', 'retrying', 'Retrying', { shot: false });
+  // The wedge is shot at six seconds of ten: about 60 % of it still open.
+  await page.waitForFunction(() => document.getElementById('turn-counter').textContent === 'in 6 s', undefined, { timeout: 6000 });
+  // The wedge on the mark's inner pie must carry the countdown (it once fell back to a full disc).
+  const wedge = await page.locator('#turn-mark').evaluate(node => parseFloat(getComputedStyle(node, '::after').getPropertyValue('--sweep')));
+  assert.ok(wedge > 150 && wedge < 260, `at six seconds of ten the wedge is about 60 % open, not ${wedge} degrees`);
+  await page.locator('.composer-zone').screenshot({ path: path.join(output, 'desktop-state-retrying.png') }); report.screenshots.push('desktop-state-retrying.png');
+  assert.match(await page.locator('#turn-line-body').textContent(), /^Retrying\s*in [3-6] s\s*attempt 2 of 5, rate limit$/);
+  // One dot, drawn by the stylesheet: the same gap on both sides of it.
+  assert.deepEqual(await page.locator('#turn-detail').evaluate(node => { const before = getComputedStyle(node, '::before'); return [before.content, before.marginRight, getComputedStyle(node.parentElement).columnGap]; }), ['"·"', '8px', '8px']);
+  const sweepBefore = await page.locator('#turn-mark').evaluate(node => node.style.getPropertyValue('--sweep'));
+  await page.waitForFunction(before => document.getElementById('turn-mark').style.getPropertyValue('--sweep') !== before, sweepBefore, { timeout: 4000 });
+  check('the retry countdown closes its wedge each second without a new announcement');
+  await inject({ type: 'auto_retry_end' });
+  await inject({ type: 'extension_ui_request', id: 'state-ask', method: 'confirm', title: 'Run the migration?', message: 'It changes three tables.' });
+  await line('waiting', 'waiting', 'Waiting for you', { shot: false });
+  assert.equal(await page.locator('#connection span').textContent(), 'Waiting for you', 'the header chip follows the dock line');
+  await page.screenshot({ path: path.join(output, 'desktop-state-waiting.png') }); report.screenshots.push('desktop-state-waiting.png');
+  await inject({ type: 'extension_ui_closed', id: 'state-ask' });
+  await page.locator('#dialog').waitFor({ state: 'hidden' });
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Again.' } });
+  await line('thinking-again', 'thinking', 'Thinking', { shot: false });
+  // Reduced motion: still marks, the same words.
+  await page.emulateMedia({ reducedMotion: 'reduce', ...(scheme && { colorScheme: scheme }) });
+  const mark = () => page.locator('#turn-mark').evaluate(node => ({ name: getComputedStyle(node, '::after').animationName, play: getComputedStyle(node, '::after').animationPlayState }));
+  assert.equal((await mark()).name, 'none');
+  await page.screenshot({ path: path.join(output, 'desktop-state-reduced-motion.png'), clip: { ...(await page.locator('.composer-zone').boundingBox()) } }); report.screenshots.push('desktop-state-reduced-motion.png');
+  await page.emulateMedia({ reducedMotion: 'no-preference', ...(scheme && { colorScheme: scheme }) });
+  assert.ok((await mark()).name !== 'none', 'live marks move again');
+  // A hidden window holds its loops.
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-paused')), true);
+  assert.equal((await mark()).play, 'paused');
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  check('every live state shows its words and mark, reduced motion stills the marks and a hidden window pauses them');
+  await inject({ type: 'agent_end', messages: [assistant([{ type: 'text', text: 'Done.' }], { stopReason: 'stop' })] });
+  await line('done', 'done', 'Done');
+  // A paused goal outranks the turn that ended before it.
+  await inject({ type: 'extension_ui_request', id: 'state-goal', method: 'setStatus', statusKey: 'goal', statusText: 'goal ⏸ 1/3' });
+  await line('paused', 'paused', 'Paused');
+  await inject({ type: 'extension_ui_request', id: 'state-goal', method: 'setStatus', statusKey: 'goal' });
+  await line('done-again', 'done', 'Done', { shot: false });
+  await inject({ type: 'agent_start' });
+  await inject({ type: 'agent_end', aborted: true, messages: [] });
+  await line('stopped', 'stopped', 'Stopped');
+  await inject({ type: 'agent_start' });
+  await inject({ type: 'agent_end', messages: [assistant([], { stopReason: 'error', errorMessage: 'Provider overloaded (529)' })] });
+  await line('failed', 'failed', 'Failed');
+  assert.equal(await page.locator('#turn-detail').textContent(), 'provider overloaded');
+  check('Done, Stopped and Failed end the turn with their own words');
   await electron.close(); electron = null;
+
+  // After a restart the stored reason decides the words: stopped, failed, and a turn the app lost.
+  for (const [name, turn, kind, text] of [['stopped', ['interrupted', 'stopped'], 'stopped', 'Stopped'], ['failed', ['interrupted', 'failed', 'Provider overloaded (529)'], 'failed', 'Failed'], ['interrupted', ['running'], 'interrupted', 'Interrupted']]) {
+    new SessionStore(dataDir, { harnessVersion: version }).setTurnState(crashed.id, ...turn);
+    electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
+    page = await electron.firstWindow();
+    if (scheme) await page.emulateMedia({ colorScheme: scheme });
+    await open(crashed.id);
+    await page.locator(`#turn-mark[data-state="${kind}"]`).waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('#turn-text').textContent(), text);
+    assert.equal(await page.locator('#continue-turn').isVisible(), true);
+    const file = path.join(output, `desktop-state-restart-${name}.png`);
+    await page.locator('.composer-zone').screenshot({ path: file }); report.screenshots.push(file);
+    if (name === 'stopped') {
+      // Keyboard: Shift+Tab from the prompt reaches Continue turn, and it shows a focus ring.
+      await page.locator('#prompt').focus();
+      for (let step = 0; step < 4 && await page.evaluate(() => document.activeElement.id) !== 'continue-turn'; step++) await page.keyboard.press('Shift+Tab');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'continue-turn', 'Continue turn is reachable with the keyboard');
+      const ring = await page.locator('#continue-turn').evaluate(node => { const style = getComputedStyle(node); return { style: style.outlineStyle, width: parseFloat(style.outlineWidth), shadow: style.boxShadow }; });
+      assert.ok((ring.style !== 'none' && ring.width > 0) || ring.shadow !== 'none', `Continue turn shows keyboard focus: ${JSON.stringify(ring)}`);
+      const focusFile = path.join(output, 'desktop-state-focus.png');
+      await page.locator('.composer-zone').screenshot({ path: focusFile }); report.screenshots.push(focusFile);
+    }
+    if (name === 'interrupted') {
+      const sample = async () => (await electron.evaluate(({ app }) => app.getAppMetrics())).filter(item => item.type === 'Tab').reduce((sum, item) => sum + item.cpu.percentCPUUsage, 0);
+      await sample(); await new Promise(resolve => setTimeout(resolve, 20_000));
+      report.idleRendererCpuPercent = Number((await sample()).toFixed(2));
+    }
+    await electron.close(); electron = null;
+  }
+  check('a restart tells Stopped, Failed and Interrupted apart and keeps the reason');
   report.requests = requests.length;
   if (softFailures.length) { report.softFailures = softFailures; process.exitCode = 1; }
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
@@ -998,6 +1145,7 @@ try {
     const owner = fs.readlinkSync(`/proc/${pid}/cwd`).replace(/ \(deleted\)$/, '');
     if (Number.isInteger(pid) && owner === alpha) process.kill(pid, 'SIGTERM');
   } catch { /* The real session shutdown normally reaps the fixture first. */ }
+  xvfb?.kill();
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 }

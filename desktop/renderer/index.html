@@ -84,13 +84,13 @@
           <div id="welcome" class="welcome"><img class="hero-rat" src="assets/pie-rat.svg" alt="A rat biting a pie marked with pi" width="242" height="212"><span class="hero-caption">yunus ate pi</span><h1>What are we building?</h1><p>Your tools. Your models. A little more instinct.</p><div class="suggestions"><button data-suggest="goal"><svg><use href="#i-target"/></svg><span>Set a goal</span></button><button data-suggest="explore"><svg><use href="#i-compass"/></svg><span>Explore</span></button><button data-suggest="build"><svg><use href="#i-code"/></svg><span>Build</span></button><button data-suggest="improve"><svg><use href="#i-tune"/></svg><span>Improve</span></button></div><div id="welcome-recent" class="welcome-recent" hidden><h2>Recent sessions</h2><div id="welcome-recent-list" class="recent-list"></div></div><button id="architecture-welcome" class="welcome-project" type="button">How YunusPi works</button><button id="welcome-project" class="welcome-project"><svg><use href="#i-folder"/></svg><span>Choose a project to begin</span></button></div>
           <button id="load-earlier" class="load-earlier" hidden>Load earlier messages</button>
           <div id="messages" class="messages" aria-live="off"></div>
-          <div id="turn-status" class="turn-status" role="status" hidden><span class="working-mark"><i></i><i></i><i></i></span><span>Working</span></div>
+          <div id="turn-status" class="turn-status" aria-hidden="true" hidden><span class="working-mark"><i></i><i></i><i></i></span></div>
         </div>
         <nav id="slice-rail" class="slice-rail" aria-label="Asks in this session" hidden></nav>
         <button id="jump-bottom" class="jump-bottom" aria-label="Jump to latest message" hidden><svg><use href="#i-down"/></svg><span>Latest</span></button>
         <div id="session-error" class="session-error" role="alert" hidden><span></span><button id="retry-session" class="quiet-button">Reconnect</button></div>
         <footer class="composer-zone">
-          <div id="interrupted-turn" class="session-error session-notice" role="status" hidden><span>The last turn was interrupted.</span><button id="continue-turn" type="button" class="quiet-button">Continue turn</button></div>
+          <div id="turn-line" class="turn-line" data-empty><span id="turn-line-body" class="turn-line-body" role="status" aria-live="polite" aria-atomic="true"><i id="turn-mark" class="state-mark" aria-hidden="true"><b></b><b></b><b></b></i><span id="turn-text" class="turn-text"></span><span id="turn-counter" class="turn-counter" aria-live="off"></span><span id="turn-detail" class="turn-detail"></span></span><button id="continue-turn" type="button" class="quiet-button" hidden>Continue turn</button></div>
           <p id="session-update" class="composer-caption" role="status" hidden></p>
           <button id="review-recovered" type="button" class="quiet-button" hidden>Recovered messages</button>
           <div id="attachment-list" class="attachments"></div>
