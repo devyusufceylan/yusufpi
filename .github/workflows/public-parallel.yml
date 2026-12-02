@@ -14,7 +14,7 @@ concurrency:
 jobs:
   public-scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -24,7 +24,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22.19.0'
-      - run: node scripts/check-public.mjs
+      - name: Scan public distribution
+        id: public-scan
+        shell: bash
+        run: node scripts/check-public.mjs 2>&1 | tee "$RUNNER_TEMP/public-scan.log"
+      - name: Annotate public scan failure
+        if: ${{ failure() && steps.public-scan.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Scan public distribution' "$RUNNER_TEMP/public-scan.log"
 
   linux-install-smoke:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}

@@ -37,7 +37,13 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
-      - run: npm run build:core
+      - name: Build core
+        id: build-core
+        shell: bash
+        run: npm run build:core 2>&1 | tee "$RUNNER_TEMP/build-core.log"
+      - name: Annotate core build failure
+        if: ${{ failure() && steps.build-core.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Build core' "$RUNNER_TEMP/build-core.log"
       - id: browser-version
         run: echo "version=$(node -p "require('playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -81,7 +87,7 @@ jobs:
   # Always check the distribution on the minimum supported Node.
   minimum-node:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 5
     env:
       CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
       PI_LOCAL_LM: 'off'
@@ -99,9 +105,27 @@ jobs:
           cache-dependency-path: package-lock.json
       - run: node scripts/sync-versions.mjs "$(node -p "require('./package.json').version")"
       - run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
-      - run: npm run build:core
-      - run: node agent/scripts/generate-capabilities-doc.mjs --root "$PWD" --check
-      - run: node scripts/check-syntax.mjs --changed "$CI_BASE_SHA"
+      - name: Build core
+        id: build-core
+        shell: bash
+        run: npm run build:core 2>&1 | tee "$RUNNER_TEMP/build-core.log"
+      - name: Annotate core build failure
+        if: ${{ failure() && steps.build-core.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Build core' "$RUNNER_TEMP/build-core.log"
+      - name: Check capabilities documentation
+        id: capabilities
+        shell: bash
+        run: node agent/scripts/generate-capabilities-doc.mjs --root "$PWD" --check 2>&1 | tee "$RUNNER_TEMP/capabilities.log"
+      - name: Annotate capabilities check failure
+        if: ${{ failure() && steps.capabilities.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Check capabilities documentation' "$RUNNER_TEMP/capabilities.log"
+      - name: Check changed syntax
+        id: syntax
+        shell: bash
+        run: node scripts/check-syntax.mjs --changed "$CI_BASE_SHA" 2>&1 | tee "$RUNNER_TEMP/syntax.log"
+      - name: Annotate syntax check failure
+        if: ${{ failure() && steps.syntax.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Check changed syntax' "$RUNNER_TEMP/syntax.log"
       - id: diff
         if: ${{ github.event_name == 'push' }}
         run: bash .github/workflows/code-changed.sh "$CI_BASE_SHA" >> "$GITHUB_OUTPUT"
