@@ -165,6 +165,25 @@ test('a push runs only the quick checks; the complete suite runs as shards weekl
   assert.match(workflow.concurrency.group, /github.event_name/);
 });
 
+test('CI check pipelines retain failing exit codes and publish failure tails', () => {
+  for (const file of ['public-safety.yml', 'public-parallel.yml', 'desktop.yml']) {
+    const workflow = parse(fs.readFileSync(path.join(root, '.github/workflows', file), 'utf8'));
+    assert.match(workflow.concurrency.group, /github\.workflow.*github\.event_name.*github\.ref/);
+    assert.equal(workflow.concurrency['cancel-in-progress'], true);
+    for (const job of Object.values(workflow.jobs)) {
+      assert.ok(job['timeout-minutes'] >= 5);
+      for (const step of job.steps.filter(step => /\| tee /.test(step.run ?? ''))) {
+        assert.equal(step.shell, 'bash');
+        assert.ok(step.id);
+        assert.ok(job.steps.some(next => next.if?.includes(`steps.${step.id}.outcome == 'failure'`) && next.run?.includes('scripts/ci-failure-tail.mjs')), `${file}: ${step.id}`);
+      }
+    }
+  }
+  const desktop = parse(fs.readFileSync(path.join(root, '.github/workflows/desktop.yml'), 'utf8')).jobs.desktop.steps;
+  const electron = desktop.find(step => step.with?.path === '~/.cache/electron');
+  assert.match(electron.with.key, /runner\.os.*runner\.arch.*electron-version\.outputs\.version.*hashFiles\('package-lock\.json'\)/);
+});
+
 test('a failed test becomes one escaped GitHub annotation naming its file', () => {
   const line = annotation({ name: 'handles: odd, names\n100%', file: path.join(root, 'tests/x.test.mjs'), details: { error: { cause: { message: 'expected 1, got 2\nstack' } } } }, root);
   assert.equal(line, '::error file=tests/x.test.mjs,title=handles%3A odd%2C names%0A100%25::expected 1%2C got 2\n');
