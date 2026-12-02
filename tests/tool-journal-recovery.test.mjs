@@ -24,7 +24,7 @@ const LEGACY_TEXT = 'Interrupted before a tool result was saved. The outcome is 
 
 // A scripted session: `replies` is the list of assistant contents the fake
 // model streams one after another; `toolDefs` registers the fixture tools.
-async function sessionFixture(t, { replies, toolDefs = [], blockTools = [], desktopDurability = true }) {
+async function sessionFixture(t, { replies, toolDefs = [], blockTools = [], desktopDurability = true, firstReplyGate, onFirstReply }) {
   const previousDurability = process.env.PI_DESKTOP_SESSION;
   if (desktopDurability) process.env.PI_DESKTOP_SESSION = '1';
   else delete process.env.PI_DESKTOP_SESSION;
@@ -42,13 +42,15 @@ async function sessionFixture(t, { replies, toolDefs = [], blockTools = [], desk
     getModel: () => model, getAvailable: () => [model], hasConfiguredAuth: () => true,
     isUsingSubscription: () => false, getAuth: async () => ({ auth: { apiKey: 'synthetic' } }),
     streamSimple() {
+      const first = requests === 0;
       const content = replies[Math.min(requests, replies.length - 1)];
       requests++;
+      if (first) onFirstReply?.();
       const usedTool = content.some(part => part.type === 'toolCall');
       const message = { role: 'assistant', api: model.api, provider: model.provider, model: model.id,
         content, stopReason: usedTool ? 'toolUse' : 'stop', timestamp: Date.now(),
         usage: { input: 1, output: 1, totalTokens: 2, cacheRead: 0, cacheWrite: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } };
-      return { async *[Symbol.asyncIterator]() { yield { type: 'done', message }; }, result: async () => message };
+      return { async *[Symbol.asyncIterator]() { if (first) await firstReplyGate; yield { type: 'done', message }; }, result: async () => { if (first) await firstReplyGate; return message; } };
     },
   };
   const calls = {};
@@ -164,6 +166,27 @@ test('c. transcript without markers keeps the old generic text', t => {
   assert.deepEqual(rebuilt.map(message => resultText(message)), [LEGACY_TEXT, LEGACY_TEXT]);
 });
 
+test('a start marker counts only for its own assistant message', t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-journal-reused-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const manager = SessionManager.create(cwd, path.join(cwd, 'sessions'));
+  const calls = [toolCall('call_1', 'first'), toolCall('call_2', 'second')];
+  manager.appendMessage({ role: 'user', content: [text('first batch')], timestamp: 1 });
+  manager.appendMessage(assistantWithCalls(calls).message);
+  manager.appendCustomEntry('tool-start-v1', { toolCallId: 'call_1' });
+  manager.appendCustomEntry('tool-start-v1', { toolCallId: 'call_2' });
+  manager.appendMessage({ role: 'toolResult', toolCallId: 'call_1', toolName: 'first', isError: false, content: [text('real first')], timestamp: 2 });
+  manager.appendMessage({ role: 'toolResult', toolCallId: 'call_2', toolName: 'second', isError: false, content: [text('real second')], timestamp: 3 });
+  manager.appendMessage({ role: 'user', content: [text('second batch')], timestamp: 4 });
+  manager.appendMessage(assistantWithCalls(calls).message);
+  manager.flush();
+
+  const reopened = SessionManager.open(manager.getSessionFile());
+  const rebuilt = resultsIn(reopened.buildSessionContext().messages);
+  assert.deepEqual(rebuilt.map(message => message.toolCallId), ['call_1', 'call_2', 'call_1', 'call_2']);
+  assert.deepEqual(rebuilt.map(resultText), ['real first', 'real second', LEGACY_TEXT, LEGACY_TEXT]);
+});
+
 test('d. after a full parallel batch each result is stored exactly once and the loaded context equals the in-memory transcript', async t => {
   const { session, sessionManager } = await sessionFixture(t, {
     replies: [[toolCall('call-b', 'slow'), toolCall('call-a', 'fast')], [text('verified fixture')]],
@@ -176,29 +199,40 @@ test('d. after a full parallel batch each result is stored exactly once and the 
   assert.equal(new Set(stored).size, stored.length, 'message_end must not append an already-journaled result twice');
   assert.equal(startMarkers(sessionManager).length, 2);
   const reopened = SessionManager.open(sessionManager.getSessionFile());
-  const inMemory = sessionManager.buildSessionContext().messages;
+  const inMemory = session.agent.state.messages;
   const loaded = reopened.buildSessionContext().messages;
-  assert.deepEqual(loaded.map(message => [message.role, message.toolCallId ?? null, resultText(message)]),
-    inMemory.map(message => [message.role, message.toolCallId ?? null, resultText(message)]),
-    'the loaded context equals the in-memory history in order and content');
+  const comparable = message => [message.role, message.toolCallId ?? null, message.toolName ?? null, message.isError ?? null,
+    typeof message.content === 'string' ? [message.content] : message.content?.filter(part => part.type === 'text').map(part => part.text) ?? []];
+  assert.deepEqual(loaded.map(comparable), inMemory.map(comparable),
+    'the loaded context matches live roles, tool call ids, tool names, error flags and text in order');
   assert.deepEqual(loaded.filter(message => message.role === 'toolResult').map(message => message.toolCallId), ['call-b', 'call-a'],
     'context rebuild restores model call order');
 });
 
 test('e. the first user message reaches disk before the first assistant message ends', async t => {
-  let fileAtExecute = '';
+  let releaseReply;
+  let modelStarted = false;
+  const firstReplyGate = new Promise(resolve => { releaseReply = resolve; });
   const { session, sessionManager, calls } = await sessionFixture(t, {
     replies: [[toolCall('call-1', 'probe')], [text('verified fixture')]],
-    toolDefs: [{ name: 'probe', onStart: () => { fileAtExecute = fs.readFileSync(sessionManager.getSessionFile(), 'utf8'); } }],
+    toolDefs: [{ name: 'probe' }], firstReplyGate, onFirstReply: () => { modelStarted = true; },
   });
-  await session.prompt('Run the journaling fixture tool', { source: 'rpc' });
-  const rolesAtExecute = fileEntriesFromString(fileAtExecute).filter(e => e.type === 'message').map(e => e.message.role);
-  assert.deepEqual(rolesAtExecute, ['user', 'assistant'], 'the user message is persisted before the marker and any tool result');
+  const prompt = session.prompt('Run the journaling fixture tool', { source: 'rpc' });
+  try {
+    await until(() => modelStarted, 'the first model response must be pending');
+    assert.ok(fs.existsSync(sessionManager.getSessionFile()), 'the session file exists before the assistant response');
+    const pending = fileEntries(sessionManager.getSessionFile());
+    t.diagnostic(`pending entry types: ${pending.map(e => e.type === 'message' ? `${e.type}:${e.message.role}` : e.type).join(', ')}`);
+    assert.deepEqual(pending.filter(e => e.type === 'message').map(e => e.message.role), ['user']);
+    assert.equal(pending.find(e => e.type === 'message').message.content[0].text, 'Run the journaling fixture tool');
+  } finally {
+    releaseReply();
+    await prompt;
+  }
   assert.equal(calls.probe, 1);
   assert.equal(toolResultsOf(messageEntries(sessionManager), 'probe').length, 1);
   assert.equal(startMarkers(sessionManager).length, 1);
   assert.deepEqual(startMarkers(sessionManager)[0].data, { toolCallId: 'call-1' });
-  function fileEntriesFromString(value) { return value.trim().split('\n').filter(Boolean).map(line => JSON.parse(line)); }
 });
 
 test('f. a call rejected in preflight gets no start marker and keeps its real blocked result', async t => {
@@ -248,7 +282,7 @@ const modelRuntime = {
 };
 const extension = pi => {
   pi.registerTool({name:'slow', label:'Slow', description:'Fixture', parameters:Type.Object({}),
-    execute:async()=>{ await new Promise(()=>{}); }});
+    execute:async()=>{ setInterval(()=>{}, 1000); await new Promise(()=>{}); }});
   pi.registerTool({name:'fast', label:'Fast', description:'Fixture', parameters:Type.Object({}),
     execute:async()=>({content:[{type:'text',text:'done fast'}],details:{}})});
 };

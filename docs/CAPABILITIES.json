@@ -2930,52 +2930,52 @@
       {
         "name": "lens-allow-edit",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 114029
+        "line": 114130
       },
       {
         "name": "lens-context-toggle",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113733
+        "line": 113834
       },
       {
         "name": "lens-drift",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113790
+        "line": 113891
       },
       {
         "name": "lens-health",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113825
+        "line": 113926
       },
       {
         "name": "lens-map",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113802
+        "line": 113903
       },
       {
         "name": "lens-perf",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113944
+        "line": 114045
       },
       {
         "name": "lens-tdi",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113758
+        "line": 113859
       },
       {
         "name": "lens-toggle",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113726
+        "line": 113827
       },
       {
         "name": "lens-tools",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113963
+        "line": 114064
       },
       {
         "name": "lens-widget-toggle",
         "source": "agent/extensions/pi-lens/dist/index.js",
-        "line": 113740
+        "line": 113841
       },
       {
         "name": "logs",
@@ -7057,6 +7057,10 @@
         "path": "docs/SESSION-ORCHESTRATION.md"
       },
       {
+        "name": "SESSIONS-AND-RECOVERY.md",
+        "path": "docs/SESSIONS-AND-RECOVERY.md"
+      },
+      {
         "name": "SITE-SEO.md",
         "path": "docs/SITE-SEO.md"
       },
@@ -7095,6 +7099,10 @@
       {
         "name": "TESTING.md",
         "path": "docs/TESTING.md"
+      },
+      {
+        "name": "TROUBLESHOOTING.md",
+        "path": "docs/TROUBLESHOOTING.md"
       },
       {
         "name": "UI-ENGINEERING.md",
