@@ -304,7 +304,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 			const diskLimits = getDiskLimits();
 			const shellCommand = BACKGROUND_JOB_EXIT_TRAP + fileSizeLimitPrefix(diskLimits) + command;
 			const commandFromStdin = shellConfig.commandTransport === "stdin";
-			const guarded = guardedCommand(shellConfig.shell, commandFromStdin ? shellConfig.args : [...shellConfig.args, shellCommand], { mountedReady: true });
+			const guarded = guardedCommand(shellConfig.shell, commandFromStdin ? shellConfig.args : [...shellConfig.args, shellCommand], { mountedReady: true, cwd });
 			const child = spawn(
 				guarded.command,
 				guarded.args,

@@ -80,6 +80,7 @@ export default function sandbox(pi: any) {
     async execute(id: string, params: unknown, signal: AbortSignal | undefined, _update: unknown, ctx: any) {
       const failure = (error: string, started: false | null = false) => ({ isError: true, content: [{ type: "text", text: JSON.stringify({ started, error }) }], details: { started, error } });
       if (signal?.aborted) return failure("Sandbox cancelled before launch");
+      if (process.platform === "win32") return failure("sandbox_run needs Linux. On Windows use WSL2 for the isolated runtime.");
       if (process.platform !== "linux") return failure("sandbox_run requires Linux; use the documented Linux/WSL2/VM environment");
       const owner = { cwd: ctx.cwd, sessionId: ctx.sessionManager?.getSessionId?.(), generation };
       const record = params && typeof params === "object" && !Array.isArray(params) ? params as Record<string, unknown> : undefined;

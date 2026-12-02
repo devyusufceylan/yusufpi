@@ -338,7 +338,7 @@ function runWorktreeSetupHook(
 	hook: ResolvedWorktreeSetupHook,
 	input: WorktreeSetupHookInput,
 ): string[] {
-	const guarded = guardedCommand(hook.hookPath, []);
+	const guarded = guardedCommand(hook.hookPath, [], { cwd: input.worktreePath });
 	const result = spawnSync(guarded.command, guarded.args, {
 		windowsHide: true,
 		cwd: input.worktreePath,

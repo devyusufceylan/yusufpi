@@ -3,7 +3,7 @@ import { getDocsPath } from "../config.js";
 const UNKNOWN_PROVIDER = "unknown";
 export function getProviderLoginHelp() {
     return [
-        "Use /login to log into a provider via OAuth or API key. See:",
+        "Add a provider key in the desktop app (Settings, Provider keys) or set an environment variable such as OPENAI_API_KEY, then run again. `yunuspi doctor` shows what is set up. See:",
         `  ${join(getDocsPath(), "providers.md")}`,
         `  ${join(getDocsPath(), "models.md")}`,
     ].join("\n");

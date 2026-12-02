@@ -14,6 +14,7 @@ import { teamCatalog } from './team-catalog.mjs';
 import { createModelChoices } from './model-choices.mjs';
 import { createUpstreamCatalog } from './openrouter-upstreams.mjs';
 import { createDiagnosticsLog } from './diagnostics-log.mjs';
+import { workerCommand, installedLauncher } from './launch.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
@@ -107,11 +108,10 @@ async function tempWorkerModels() {
   if (!fs.existsSync(entry)) throw Error('Build the owned core with npm run build:core first.');
   await loginPath;
   const node = process.env.YUNUSPI_NODE_BINARY || 'node';
-  const launcher = path.join(agentDir, 'scripts/pi-launch.sh');
   const args = [entry, '--no-session', '--no-approve'];
-  const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_DESKTOP_SESSION: '1', PI_SUBAGENT_PI_BINARY: path.join(agentDir, 'bin/yunuspi') };
+  const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_DESKTOP_SESSION: '1', PI_SUBAGENT_PI_BINARY: installedLauncher(agentDir) };
   delete env.ELECTRON_RUN_AS_NODE;
-  const worker = new AgentWorker({ command: fs.existsSync(launcher) ? '/bin/bash' : node, args: fs.existsSync(launcher) ? [launcher, node, ...args] : args, cwd: agentDir, env });
+  const worker = new AgentWorker({ ...workerCommand({ agentDir, node, args }), cwd: agentDir, env });
   try {
     const { models } = await worker.request('get_available_models', {}, 90_000);
     return models;
@@ -237,7 +237,6 @@ async function workerFor(id) {
       const node = process.env.YUNUSPI_NODE_BINARY || 'node';
       const entry = path.join(root, 'core/coding-agent/dist/rpc-entry.js');
       if (!fs.existsSync(entry)) throw Error('Build the owned core with npm run build:core first.');
-      const launcher = path.join(agentDir, 'scripts/pi-launch.sh');
       const trusted = (await projectTrustStore()).get(project.path) === true;
       // A close can complete while the import is pending, even if the same tab
       // is opened again. The startup must still hold its original reservation.
@@ -246,9 +245,9 @@ async function workerFor(id) {
       const args = [entry, '--session-id', id, '--session-dir', store.transcriptDirectory(id), trusted ? '--approve' : '--no-approve'];
       if (session.model) args.push('--provider', session.model.provider, '--model', session.model.id);
       if (session.thinkingLevel) args.push('--thinking', session.thinkingLevel);
-      const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_DESKTOP_SESSION: '1', YUNUSPI_CORE_ROOT: path.dirname(path.dirname(entry)), PI_SUBAGENT_PI_BINARY: path.join(agentDir, 'bin/yunuspi') };
+      const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_DESKTOP_SESSION: '1', YUNUSPI_CORE_ROOT: path.dirname(path.dirname(entry)), PI_SUBAGENT_PI_BINARY: installedLauncher(agentDir) };
       delete env.ELECTRON_RUN_AS_NODE;
-      const worker = new AgentWorker({ command: fs.existsSync(launcher) ? '/bin/bash' : node, args: fs.existsSync(launcher) ? [launcher, node, ...args] : args, cwd: project.path, env });
+      const worker = new AgentWorker({ ...workerCommand({ agentDir, node, args }), cwd: project.path, env });
       worker.uiRequests = new Set();
       workers.set(id, worker);
       worker.on('event', (event, sequence) => {

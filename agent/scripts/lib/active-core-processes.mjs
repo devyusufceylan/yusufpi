@@ -1,12 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { liveSharedHolders } from './session-lease.mjs';
 
 const PROBE_FLAGS = new Set(['--version', '-v', '--help', '-h']);
 
 /** Direct CLI or desktop entrypoints do not necessarily hold the launcher's
  * flock. Keep this check shared by updates and installed-source verification. */
-export function activePiProcesses(core, { details = false } = {}) {
-  if (process.platform !== 'linux') throw Error('Cannot attest idle YunusPi processes on this platform');
+export function activePiProcesses(core, { details = false, platform = process.platform } = {}) {
+  if (platform === 'win32') {
+    const pids = liveSharedHolders(path.resolve(core, '../../..'));
+    return details ? pids.map(pid => ({ pid, kind: 'session' })) : pids;
+  }
+  if (platform !== 'linux') throw Error('Cannot attest idle YunusPi processes on this platform');
   const canonicalCore = fs.realpathSync(core);
   const belongs = file => file === canonicalCore || file.startsWith(canonicalCore + path.sep);
   const desktop = path.resolve(canonicalCore, '../../desktop');

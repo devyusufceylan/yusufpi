@@ -13,7 +13,7 @@ const sourceIndex = args.indexOf('--source-root');
 const source = sourceIndex >= 0 ? path.resolve(args[sourceIndex + 1]) : null;
 const packageRoot = path.join(root, 'node_modules/electron');
 const version = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version;
-const registerOnly = args.includes('--register-only');
+const registerOnly = process.platform !== 'win32' && args.includes('--register-only');
 if (registerOnly) {
   if (!fs.existsSync(path.join(packageRoot, 'dist/version')) || fs.readFileSync(path.join(packageRoot, 'dist/version'), 'utf8').trim().replace(/^v/, '') !== version) throw Error('Install the matching Electron runtime before registering its desktop entry.');
 } else if (offline) {

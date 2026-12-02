@@ -444,7 +444,7 @@ async function collectWithTypeScriptLanguageServer(input: {
 	signal?: AbortSignal;
 }): Promise<WatchdogLspResult> {
 	const started = Date.now();
-	const guarded = guardedCommand(input.command.command, input.command.args);
+	const guarded = guardedCommand(input.command.command, input.command.args, { cwd: input.root });
 	const child = spawn(guarded.command, guarded.args, {
 		windowsHide: true,
 		cwd: input.root,

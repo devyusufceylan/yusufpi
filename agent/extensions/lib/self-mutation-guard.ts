@@ -5,6 +5,11 @@ import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
+/** A path component separator: both `\\` and `/` on Windows, where either names the same folder. */
+const PATH_SPLIT = path.sep === "\\" ? /[\\/]/ : path.sep;
+/** A leading `~` names the home directory when a separator (or nothing) follows it. */
+const HOME_PREFIX = path.sep === "\\" ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/;
+
 export function canonicalMutationPath(
   input: string,
   cwd = process.cwd(),
@@ -15,7 +20,7 @@ export function canonicalMutationPath(
   const absolute = path.isAbsolute(input) ? input : cwd + path.sep + input;
   let current = path.parse(absolute).root,
     links = 0;
-  const pending = absolute.slice(current.length).split(path.sep);
+  const pending = absolute.slice(current.length).split(PATH_SPLIT);
   while (pending.length) {
     const part = pending.shift()!;
     if (!part || part === ".") continue;
@@ -43,7 +48,7 @@ export function canonicalMutationPath(
       pending.unshift(
         ...link
           .slice(path.isAbsolute(link) ? current.length : 0)
-          .split(path.sep),
+          .split(PATH_SPLIT),
       );
     } else {
       if (pending.some(Boolean) && !stat.isDirectory())
@@ -99,7 +104,7 @@ export function discoverMutationRoots(harness: string, home: string, agentDirect
     throw new Error("Agent directory must be inside the protected installation scope");
   const skillTrees: string[] = [];
   const addPath = (input: string, base = agent): string => {
-    const raw = input.replace(/^~(?=\/|$)/, home);
+    const raw = input.replace(HOME_PREFIX, home);
     const physical = canonicalMutationPath(raw, base);
     if (
       [path.parse(physical).root, "/tmp", "/var/tmp", tmpdir(), home].some((root) => physical === canonicalMutationPath(root)) ||
@@ -279,7 +284,7 @@ export function selfMutationDenial(
   if (rootDiscoveryFailed) return "Blocked: " + discoveryFailure;
   try {
     const resolved = canonicalMutationPath(
-      target.replace(/^@/, "").replace(/^~(?=\/|$)/, homedir()),
+      target.replace(/^@/, "").replace(HOME_PREFIX, homedir()),
       cwd,
       followLeaf,
     );
@@ -350,15 +355,70 @@ function hasHarnessInode(target: fs.Stats): boolean {
   }
   return false;
 }
+const WINDOWS_HARNESS_REFUSAL =
+  "This command names the YunusPi harness folder. On Windows commands run without the Linux sandbox, so the harness folder is off limits. No command was started.";
+/** Separators folded, case folded, drive letter and `\\?\` prefix dropped: two spellings of one Windows folder compare equal. */
+function windowsFolderKey(value: string): string {
+  return value
+    .replace(/\\/g, "/")
+    .replace(/^\/\/[?.]\//, "")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^[a-z]:(?=\/|$)/i, "")
+    .toLowerCase()
+    .replace(/\/+$/, "");
+}
+/** The ways a Windows command line writes the home folder or the agent folder. */
+function expandWindowsVariables(text: string, home: string, agent: string): string {
+  const withoutDrive = home.replace(/^[a-z]:/i, "");
+  return text
+    .replace(/%homedrive%%homepath%|%(?:userprofile|home)%|\$\{?env:(?:userprofile|home)\}?|\$\{?(?:home|userprofile)\}?/gi, () => home)
+    .replace(/%homepath%|\$\{?env:homepath\}?/gi, () => withoutDrive)
+    .replace(/%pi_coding_agent_dir%|\$\{?env:pi_coding_agent_dir\}?/gi, () => agent)
+    .replace(/(^|[\s"'=(;|&,])~(?=[\\/]|$|[\s"'])/g, (_match, before: string) => before + home);
+}
+/** True when a command line names a folder of the harness. The words may spell the folder with either
+ * separator, any case, a home variable or `~`, or reach it through `..` from the working directory.
+ * A scan of the text cannot stop a command that builds the path at run time; it stops the commands
+ * that write it down. */
+export function windowsHarnessReference(
+  input: { command: string; args: readonly string[]; cwd: string; roots: readonly string[]; home: string; agent: string },
+): boolean {
+  const needles = [...new Set(input.roots.map(windowsFolderKey).filter((key) => key.length > 2))];
+  const boundary = /[a-z0-9._~$%-]/;
+  const inside = (key: string) => needles.some((needle) => key === needle || key.startsWith(needle + "/"));
+  const names = (text: string): boolean => {
+    const key = windowsFolderKey(expandWindowsVariables(text, input.home, input.agent));
+    if (needles.some((needle) => {
+      for (let at = key.indexOf(needle); at >= 0; at = key.indexOf(needle, at + 1)) {
+        const next = key[at + needle.length];
+        if (next === undefined || !boundary.test(next)) return true;
+      }
+      return false;
+    })) return true;
+    // A token with a separator may climb out of the working directory into the harness.
+    return key.split(/[\s"'`;|&<>=,()]+/).some((token) => /[\\/]/.test(token) && inside(windowsFolderKey(path.win32.resolve(input.cwd, token))));
+  };
+  return [input.command, ...input.args, input.cwd].some(names);
+}
 /** Every untrusted executable must use this wrapper, not merely commands mentioning .pi. */
 export function guardedCommand(
   command: string,
   args: readonly string[],
-  options: { gpu?: boolean; readyPipe?: boolean; mountedReady?: boolean } = {},
+  options: { gpu?: boolean; readyPipe?: boolean; mountedReady?: boolean; cwd?: string; platform?: NodeJS.Platform } = {},
 ): { command: string; args: string[]; readyFd?: 3; readyStdoutPrefix?: Buffer } {
   if (SELF_MUTATION_ALLOWED) return { command, args: [...args] };
   if (rootDiscoveryFailed) throw new Error(discoveryFailure);
-  if (process.platform !== "linux")
+  const platform = options.platform ?? process.platform;
+  if (platform === "win32") {
+    // No bubblewrap here: the harness folder is protected by refusing to name it.
+    if (windowsHarnessReference({
+      command, args, cwd: options.cwd ?? process.cwd(),
+      roots: [...new Set([AGENT_ROOT, HARNESS_ROOT, ...PROTECTED_MUTATION_ROOTS])],
+      home: process.env.USERPROFILE?.trim() || homedir(), agent: AGENT_ROOT,
+    })) throw new Error(WINDOWS_HARNESS_REFUSAL);
+    return { command, args: [...args] };
+  }
+  if (platform !== "linux")
     throw new Error(
       "Harness write isolation requires Linux bubblewrap. Use the documented WSL2/Linux VM runtime. No unisolated command was started.",
     );

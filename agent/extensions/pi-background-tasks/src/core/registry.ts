@@ -1080,7 +1080,7 @@ export class BackgroundTaskRegistry {
           ? baseInvocation
           : shellInvocation(commandToSpawn, this.platform, this.env);
       if (outputFailure !== undefined) throw new Error(outputFailure);
-      const guarded = guardedCommand(invocation.shell, invocation.args, { mountedReady: timeoutSeconds !== undefined });
+      const guarded = guardedCommand(invocation.shell, invocation.args, { mountedReady: timeoutSeconds !== undefined, cwd: ctx.cwd });
       this.assertAdmissionActive(options.signal);
       const child = this.spawn(guarded.command, guarded.args, {
         cwd: ctx.cwd,

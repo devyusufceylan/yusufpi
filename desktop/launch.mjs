@@ -37,6 +37,26 @@ export function electronSandboxArgs(electronPath) {
   return ['--no-sandbox'];
 }
 
+/**
+ * How a session worker starts. Linux and macOS run the entry through the install's bash launcher;
+ * Windows has no bash, so node runs the install's pi-launch.mjs, which sets the environment,
+ * takes the session lease and imports the entry in the same process. Without the launcher script
+ * (a source checkout) node runs the entry directly. `args` begins with the entry file.
+ */
+export function workerCommand({ agentDir, node, args, platform = process.platform, exists = fs.existsSync }) {
+  if (platform === 'win32') {
+    const launcher = path.win32.join(agentDir, 'scripts', 'pi-launch.mjs');
+    return exists(launcher) ? { command: node, args: [launcher, ...args] } : { command: node, args };
+  }
+  const launcher = path.join(agentDir, 'scripts/pi-launch.sh');
+  return exists(launcher) ? { command: '/bin/bash', args: [launcher, node, ...args] } : { command: node, args };
+}
+
+/** The install's launcher, which child sessions (subagents) start through PI_SUBAGENT_PI_BINARY. */
+export function installedLauncher(agentDir, platform = process.platform) {
+  return platform === 'win32' ? path.win32.join(agentDir, 'bin', 'yunuspi.cmd') : path.join(agentDir, 'bin/yunuspi');
+}
+
 export function launchDesktop(args = []) {
   const require = createRequire(import.meta.url);
   let electron;

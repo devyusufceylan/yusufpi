@@ -1,0 +1,47 @@
+name: Parallel public checks
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 2 * * 0'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  public-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.19.0'
+      - run: node scripts/check-public.mjs
+
+  linux-install-smoke:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Smoke-test the Linux installer
+        id: install-smoke
+        shell: bash
+        run: node scripts/install-smoke.mjs 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
+      - name: Annotate Linux smoke failure
+        if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Smoke-test the Linux installer' "$RUNNER_TEMP/install-smoke.log"

@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -13,14 +13,47 @@ import type { BrowserCookiePreset } from "../pi-web-access/gemini-web-config.ts"
 import { choices } from "./tool-schema.ts";
 import { workspacePageUrl } from "./workspace-page.ts";
 export const BROWSER_REQUEST_MAX_BYTES = 192 * 1024;
+/** Windows environment variables are case-insensitive; a copied environment object is not. */
+function windowsVariable(source: NodeJS.ProcessEnv, name: string): string | undefined {
+  const key = Object.keys(source).find((candidate) => candidate.toLowerCase() === name.toLowerCase());
+  return key === undefined ? undefined : source[key];
+}
 /** Preserve installed binaries while keeping browser state in a private home.
- * Linux is the supported browser-session host. Playwright resolves its binary
- * cache before launch, independently of Chromium's disposable user profile. */
+ * Linux and Windows host browser sessions. Playwright resolves its binary
+ * cache before launch, independently of Chromium's disposable user profile;
+ * on Windows that cache is under LOCALAPPDATA, and the Chrome install the
+ * "chrome" channel launches is found through LOCALAPPDATA and ProgramFiles,
+ * so those stay as they are while the home and temporary folders go private. */
 export function isolatedBrowserEnvironment(
   directory: string,
   visible = false,
   source: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
+  if (platform === "win32") {
+    const installed = windowsVariable(source, "PLAYWRIGHT_BROWSERS_PATH");
+    const localAppData = windowsVariable(source, "LOCALAPPDATA") || path.win32.join(os.homedir(), "AppData", "Local");
+    const binaryCache = installed === "0" ? "0" : path.win32.resolve(
+      windowsVariable(source, "INIT_CWD") || process.cwd(),
+      installed || path.win32.join(localAppData, "ms-playwright"),
+    );
+    const inherited = Object.fromEntries(
+      ["Path", "SystemRoot", "windir", "SystemDrive", "ComSpec", "PATHEXT", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData",
+        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "LANG", "LC_ALL", "PI_RENDER_BROWSER_CHANNEL"]
+        .map((name) => [name, windowsVariable(source, name)] as const)
+        .filter(([, value]) => value !== undefined),
+    );
+    return {
+      ...inherited,
+      PLAYWRIGHT_BROWSERS_PATH: binaryCache,
+      USERPROFILE: directory,
+      HOME: directory,
+      APPDATA: path.win32.join(directory, "AppData", "Roaming"),
+      TEMP: directory,
+      TMP: directory,
+      TMPDIR: directory,
+    };
+  }
   const installed = source.PLAYWRIGHT_BROWSERS_PATH;
   const binaryCache = installed === "0" ? "0" : path.resolve(
     source.INIT_CWD || process.cwd(),
@@ -39,6 +72,24 @@ export function isolatedBrowserEnvironment(
     XDG_CACHE_HOME: path.join(directory, "cache"),
     XDG_CONFIG_HOME: path.join(directory, "config"),
   };
+}
+
+/** Stop a detached browser runner and everything it started. A POSIX process group takes a
+ * signal to its negative id; Windows has no groups, so `taskkill /T` walks the process tree. */
+export function stopBrowserTree(
+  pid: number | undefined,
+  signal: "SIGTERM" | "SIGKILL",
+  platform: NodeJS.Platform = process.platform,
+  run: typeof spawnSync = spawnSync,
+): void {
+  if (!pid) return;
+  if (platform === "win32") {
+    run("taskkill", ["/pid", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true, timeout: 5000 });
+    return;
+  }
+  try {
+    process.kill(-pid, signal);
+  } catch {}
 }
 
 const ACTIONS_WITH_FOLLOWUP_OBSERVATION = new Set([
@@ -198,16 +249,12 @@ export function registerBrowserSession(pi: any) {
     session.closed = true;
     session.pending?.reject(Error("Browser session closed"));
     session.pending = undefined;
-    try {
-      process.kill(-session.child.pid!, "SIGTERM");
-    } catch {}
+    stopBrowserTree(session.child.pid, "SIGTERM");
     await Promise.race([
       new Promise((resolve) => session.child.once("close", resolve)),
       new Promise((resolve) => setTimeout(resolve, 1000)),
     ]);
-    try {
-      process.kill(-session.child.pid!, "SIGKILL");
-    } catch {}
+    stopBrowserTree(session.child.pid, "SIGKILL");
     await fs.rm(session.dir, { recursive: true, force: true, maxRetries: 5 });
   }
   const closeAll = async () => {
@@ -452,9 +499,9 @@ export function registerBrowserSession(pi: any) {
           return rejected("duplicate-alias", "That session alias or handle is already open in this agent. Reuse it, close it, or choose a different alias.");
         if (sessions.size + opening >= 2)
           throw Error("Two browser sessions already open; close one first");
-        if (process.platform !== "linux")
+        if (process.platform !== "linux" && process.platform !== "win32")
           throw Error(
-            "Isolated browser process cleanup currently requires Linux",
+            "Isolated browser process cleanup currently requires Linux or Windows",
           );
         const mode = p.connectionMode ?? (p.cdpUrl ? "cdp" : "isolated");
         if ((mode === "user" || mode === "cdp") && !p.cdpUrl) {
@@ -514,6 +561,7 @@ export function registerBrowserSession(pi: any) {
           {
             cwd: dir,
             detached: true,
+            windowsHide: true,
             env: isolatedBrowserEnvironment(dir, p.visible === true),
             stdio: ["pipe", "pipe", "pipe"],
           },

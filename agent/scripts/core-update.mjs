@@ -42,6 +42,9 @@ function printVerification(target) {
     env: { ...process.env, PI_CODING_AGENT_DIR: target },
   });
   if (verify.error) console.error(`Verification could not run: ${verify.error.message}`);
+  else if (process.platform === 'win32' && verify.status !== 0) {
+    console.error(`Verification did not pass (${verify.signal ?? verify.status}); installation completed.`);
+  }
 }
 function main() {
   const args = process.argv.slice(2);
@@ -50,6 +53,8 @@ function main() {
     return;
   }
   const invocation = updateInvocation(args);
+  // The reviewed installer owns the session lock (flock on Linux, the
+  // session lease on Windows). Holding it here would block the installer.
   const result = spawnSync(process.execPath, invocation, {stdio: 'inherit'});
   if (result.error) throw result.error;
   const target = invocation[invocation.indexOf('--target') + 1];

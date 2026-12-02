@@ -22,7 +22,7 @@ export async function runGuarded(command: string, args: string[], options: { cwd
   }
   // Heavy local work yields to whatever the person is doing at the keyboard.
   const niced = options.nice ? { command: "nice", args: ["-n", String(options.nice), command, ...args] } : { command, args };
-  const target = options.guard === false ? niced : guardedCommand(niced.command, niced.args, { gpu: options.gpu });
+  const target = options.guard === false ? niced : guardedCommand(niced.command, niced.args, { gpu: options.gpu, cwd: options.cwd });
   options.signal?.throwIfAborted();
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
     const child = spawn(target.command, target.args, { cwd: options.cwd, detached: true, stdio: ["ignore", "pipe", "pipe"], env: options.replaceEnv ? { ...options.env } : { ...process.env, ...options.env } });

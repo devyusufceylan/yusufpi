@@ -11,6 +11,14 @@ export interface ClaimOwner { sid: string; epoch: string; pid: number; startedAt
 export interface FileClaim extends ClaimOwner { file: string; expiresAt: number; }
 export interface Receipt { id: string; root: string; sid: string; to: string; toEpoch: string; at: number; bodyHash: string; acceptedAt: number | null; closedAt: number | null; }
 
+/** A coordination file must be a regular file only its owner can touch. Windows has no 0600/0700 modes
+ * (stat reports a fixed value) and no uid (stat reports 0); the folder's ACL is the owner boundary there. */
+export function unsafeCoordinationFile(info: fs.Stats, platform: NodeJS.Platform = process.platform, uid: number | undefined = process.getuid?.()): boolean {
+	if (!info.isFile()) return true;
+	if (platform === 'win32') return false;
+	return (info.mode & 0o077) !== 0 || (uid !== undefined && info.uid !== uid);
+}
+
 // All writers share this transaction boundary. SQLite releases its lock on
 // process exit and rolls back interrupted writes without a stale lockfile.
 export function withSiblingState<T>(directory: string, run: (db: DatabaseSync) => T): T {
@@ -18,7 +26,7 @@ export function withSiblingState<T>(directory: string, run: (db: DatabaseSync) =
 	const fd = fs.openSync(file, fs.constants.O_CREAT | fs.constants.O_RDWR | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK, 0o600);
 	try {
 		const info = fs.fstatSync(fd);
-		if (!info.isFile() || (info.mode & 0o077) !== 0 || process.getuid && info.uid !== process.getuid()) throw Error('Unsafe coordination state');
+		if (unsafeCoordinationFile(info)) throw Error('Unsafe coordination state');
 	} finally { fs.closeSync(fd); }
 	const db = new DatabaseSync(file);
 	try {

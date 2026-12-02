@@ -20,6 +20,14 @@ if [[ "${1:-}" == update ]]; then
     exec "$NODE" "$SCRIPTS/core-update.mjs" "$@"
   fi
 fi
+if [[ "${1:-}" == doctor ]]; then
+  shift
+  if [[ ! -f "$SCRIPTS/doctor.mjs" ]]; then
+    echo 'doctor is not installed' >&2
+    exit 1
+  fi
+  exec "$NODE" "$SCRIPTS/doctor.mjs" "$@"
+fi
 # Explicit launch flags override the inherited mode; no policy is broadened.
 case "${1:-}" in
   --unattended) export YUNUSPI_APPROVAL_MODE=unattended; shift ;;

@@ -328,7 +328,7 @@ export function runExternalCli(input: {
 			}
 			appendPendingLine(chunk.subarray(start));
 		};
-		const guarded = guardedCommand(preflight?.binaryPath ?? input.command, input.args ?? []);
+		const guarded = guardedCommand(preflight?.binaryPath ?? input.command, input.args ?? [], { cwd: input.cwd });
 		const child = spawn(guarded.command, guarded.args, {
 			cwd: input.cwd,
 			env,

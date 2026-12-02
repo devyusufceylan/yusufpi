@@ -6,30 +6,81 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { activePiProcesses } from '../agent/scripts/lib/active-core-processes.mjs';
 
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const args = process.argv.slice(2);
-let apply = false, backupExisting = false, preserveState = false, deps = false, needle = false, offline = false, target = path.join(os.homedir(), '.pi', 'agent');
-for (let i = 0; i < args.length; i++) {
-  const arg = args[i];
-  if (arg === '--apply') apply = true;
-  else if (arg === '--backup-existing') backupExisting = true;
-  else if (arg === '--preserve-state') preserveState = true;
-  else if (arg === '--install-deps') deps = true;
-  else if (arg === '--offline') { offline = true; deps = true; }
-  else if (arg === '--with-needle') needle = true;
-  else if (arg === '--skip-needle') needle = false;
-  // Retired with the local language model; accepted so older updaters still run.
-  else if (arg === '--skip-local-lm') continue;
-  else if (arg === '--target' && args[i + 1] && !args[i + 1].startsWith('--')) target = path.resolve(args[++i]);
-  else if (arg === '--help') {
-    console.log('node scripts/install.mjs [--apply] [--install-deps|--offline] [--backup-existing] [--preserve-state] [--with-needle|--skip-needle] [--target PATH]\nDefault is a read-only dry run. --install-deps builds the repository-owned YunusPi core. --offline uses cached npm dependencies and skips optional asset downloads. --target is for staging; full harness runtime expects ~/.pi/agent.\nNeedle3 local-semantic assets are OFF by default in the lean harness; pass --with-needle to download (~36MB, pinned official build); a failed download warns and never fails the install (repair later with: node <agent>/extensions/lib/needle-assets.mjs repair).');
-    process.exit(0);
-  } else throw Error(`Unknown or incomplete argument: ${arg}`);
-}
 const source = path.join(repo, 'agent');
-const inside = (child, parent) => child === parent || child.startsWith(parent + path.sep);
+const win32 = process.platform === 'win32';
+
+function inside(child, parent, paths = path) {
+  const relative = paths.relative(parent, child);
+  return relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
+}
+
+export function receiptKey(relative, platform = process.platform) {
+  return platform === 'win32' ? relative.replaceAll('\\', '/') : relative;
+}
+
+export function readManagedFiles(value, invalid, { platform = process.platform, excluded = () => false } = {}) {
+  const files = Object.create(null);
+  const names = new Set();
+  for (const [key, hash] of Object.entries(value)) {
+    const relative = receiptKey(key, platform);
+    const name = platform === 'win32' ? relative.toLowerCase() : relative;
+    if (names.has(name) || relative.includes('\\') || relative.includes('\0')
+      || relative.split('/').some(part => !part || part === '..' || part === '.'
+        || (platform === 'win32' && (part.includes(':') || /[. ]$/.test(part))))
+      || excluded(relative) || typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) throw Error(invalid);
+    names.add(name);
+    files[relative] = hash;
+  }
+  return files;
+}
+
+export function installModuleLinks(directory, { platform = process.platform, io = fs } = {}) {
+  const windows = platform === 'win32';
+  const paths = windows ? path.win32 : path;
+  const runtimeModules = paths.join(directory, 'runtime', 'node_modules');
+  if (windows) io.mkdirSync(runtimeModules, { recursive: true });
+  for (const parent of ['extensions', 'npm']) {
+    const link = paths.join(directory, parent, 'node_modules');
+    io.symlinkSync(windows ? paths.resolve(runtimeModules) : '../runtime/node_modules', link, windows ? 'junction' : 'dir');
+    if (windows) {
+      const resolved = io.realpathSync(link), root = io.realpathSync(directory);
+      if (!inside(resolved, root, paths) || paths.relative(resolved, root) === '') throw Error(`Dependency junction resolves outside the installation: ${link}`);
+    }
+  }
+}
+
+export function writeWindowsShims(bin, execPath = process.execPath) {
+  const contents = `@echo off\r\n"${execPath.replaceAll('%', '%%')}" "%~dp0..\\scripts\\pi-launch.mjs" "%~dp0..\\runtime\\core\\coding-agent\\dist\\cli.js" %*\r\n`;
+  for (const name of ['yunuspi.cmd', 'pi.cmd']) fs.writeFileSync(path.join(bin, name), contents);
+}
+
+export async function renameForInstall(from, to, { platform = process.platform, rename = fs.renameSync, wait = delay } = {}) {
+  for (let retries = 0; ; retries++) {
+    try { rename(from, to); return; }
+    catch (error) {
+      if (platform !== 'win32' || retries === 5 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      await wait(200);
+    }
+  }
+}
+
+export function browserCache(source = process.env, platform = process.platform) {
+  // Match isolatedBrowserEnvironment in agent/extensions/lib/browser-session.ts.
+  const windows = platform === 'win32', paths = windows ? path.win32 : path;
+  const get = name => windows
+    ? source[Object.keys(source).find(key => key.toLowerCase() === name.toLowerCase())]
+    : source[name];
+  const installed = get('PLAYWRIGHT_BROWSERS_PATH');
+  if (installed === '0') return '0';
+  const cacheRoot = windows
+    ? get('LOCALAPPDATA') || paths.join(os.homedir(), 'AppData', 'Local')
+    : get('XDG_CACHE_HOME') || paths.join(get('HOME') || os.homedir(), '.cache');
+  return paths.resolve(get('INIT_CWD') || process.cwd(), installed || paths.join(cacheRoot, 'ms-playwright'));
+}
 function assertTree(directory, skipped = new Set(['node_modules', '__pycache__'])) {
   const rootInfo = fs.lstatSync(directory);
   if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw Error(`Source root must be a regular directory: ${path.relative(repo, directory)}`);
@@ -79,7 +130,7 @@ function sourceInventory(directory, core = false) {
       const file = path.join(current, entry.name);
       if (entry.isSymbolicLink() || (!entry.isDirectory() && !entry.isFile())) throw Error(`Source inventory contains a link or special file: ${path.relative(directory, file)}`);
       if (entry.isDirectory()) visit(file);
-      else files[path.relative(directory, file)] = digest(file);
+      else files[receiptKey(path.relative(directory, file))] = digest(file);
     }
   };
   visit(directory);
@@ -95,19 +146,13 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
   const validMap = value => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length;
   if (receipt.product !== 'YunusPi' || !validMap(receipt.managedFiles) || !validMap(receipt.managedCoreFiles))
     throw Error('State-preserving update requires managed-file hashes; review a manual migration or use the explicit fresh backup installation.');
-  const tracked = Object.assign(Object.create(null), receipt.managedFiles);
-  const trackedCore = Object.assign(Object.create(null), receipt.managedCoreFiles);
-  const trackedDesktop = Object.assign(Object.create(null), receipt.managedDesktopFiles ?? {});
-  const excluded = relative => ['runtime', 'bin', 'installation.json'].includes(relative.split(path.sep)[0])
-    || ['extensions/node_modules', 'npm/node_modules'].includes(relative);
-  for (const [relative, hash] of Object.entries(tracked)) {
-    if (path.isAbsolute(relative) || relative.includes('\\') || relative.split('/').some(part => !part || part === '..' || part === '.') || relative.includes('\0') || excluded(relative) || !/^[a-f0-9]{64}$/.test(hash))
-      throw Error('Invalid managed-file inventory; preserve the installation for review.');
-  }
-  for (const [relative, hash] of Object.entries(trackedCore)) {
-    if (path.isAbsolute(relative) || relative.includes('\\') || relative.split('/').some(part => !part || part === '..' || part === '.') || relative.includes('\0') || !/^[a-f0-9]{64}$/.test(hash))
-      throw Error('Invalid managed-core inventory; preserve the installation for review.');
-  }
+  const excluded = relative => {
+    const key = win32 ? relative.toLowerCase() : relative;
+    return ['runtime', 'bin', 'installation.json'].includes(key.split('/')[0])
+      || ['extensions/node_modules', 'npm/node_modules'].includes(key);
+  };
+  const tracked = readManagedFiles(receipt.managedFiles, 'Invalid managed-file inventory; preserve the installation for review.', { excluded });
+  const trackedCore = readManagedFiles(receipt.managedCoreFiles, 'Invalid managed-core inventory; preserve the installation for review.');
   const previousCore = path.join(previous, 'runtime/core');
   assertAncestors(previousCore);
   const actualCore = sourceInventory(previousCore, true);
@@ -119,9 +164,7 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
   assertAncestors(previousDesktop);
   if (fs.existsSync(previousDesktop)) {
     if (!validMap(receipt.managedDesktopFiles)) throw Error('Installed desktop source has no managed inventory. Review local GUI changes before updating.');
-    for (const [relative, hash] of Object.entries(trackedDesktop)) {
-      if (path.isAbsolute(relative) || relative.includes('\\') || relative.split('/').some(part => !part || part === '..' || part === '.') || relative.includes('\0') || !/^[a-f0-9]{64}$/.test(hash)) throw Error('Invalid managed desktop inventory.');
-    }
+    const trackedDesktop = readManagedFiles(receipt.managedDesktopFiles, 'Invalid managed desktop inventory.');
     const actualDesktop = sourceInventory(previousDesktop);
     for (const relative of new Set([...Object.keys(trackedDesktop), ...Object.keys(actualDesktop)])) {
       if (actualDesktop[relative] === trackedDesktop[relative] || actualDesktop[relative] === incomingDesktop[relative]) continue;
@@ -132,10 +175,10 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
   const deferred = [];
   const visit = directory => {
     for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-      const file = path.join(directory, entry.name), relative = path.relative(previous, file);
+      const file = path.join(directory, entry.name), relative = receiptKey(path.relative(previous, file));
       if (excluded(relative) || entry.name === '__pycache__') continue;
       const stat = fs.lstatSync(file), destination = path.join(stage, relative);
-      if (relative.split(path.sep).length === 1 && PRIVATE_STATE_DIRECTORIES.has(relative)) {
+      if (!relative.includes('/') && PRIVATE_STATE_DIRECTORIES.has(relative)) {
         if (!stat.isDirectory()) throw Error(`Private state root must be a directory: ${relative}`);
         if (hasLstat(destination)) conflict(relative);
         deferred.push(relative);
@@ -145,7 +188,7 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
         // User-owned skill links are state, not managed source. Preserve the
         // link itself without following it; an incoming file of the same name
         // still conflicts rather than being replaced by a link.
-        if (relative.split(path.sep)[0] === 'skills' && relative !== 'skills') {
+        if (relative.startsWith('skills/')) {
           if (incoming[relative] || hasLstat(destination)) conflict(relative);
           fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
           fs.symlinkSync(fs.readlinkSync(file), destination);
@@ -166,7 +209,7 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
       if (fs.existsSync(destination) && fs.lstatSync(destination).isDirectory()) conflict(relative);
       fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
       fs.copyFileSync(file, destination);
-      fs.chmodSync(destination, stat.mode & 0o700);
+      if (!win32) fs.chmodSync(destination, stat.mode & 0o700);
     }
   };
   visit(previous);
@@ -177,9 +220,32 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
   }
   return deferred;
 }
+if (import.meta.main) await install();
+
+async function install() {
+const args = process.argv.slice(2);
+let apply = false, backupExisting = false, preserveState = false, deps = false, needle = false, offline = false, browser = false, target = path.join(os.homedir(), '.pi', 'agent');
+for (let i = 0; i < args.length; i++) {
+  const arg = args[i];
+  if (arg === '--apply') apply = true;
+  else if (arg === '--backup-existing') backupExisting = true;
+  else if (arg === '--preserve-state') preserveState = true;
+  else if (arg === '--install-deps') deps = true;
+  else if (arg === '--offline') { offline = true; deps = true; }
+  else if (arg === '--with-browser') { browser = true; deps = true; }
+  else if (arg === '--with-needle') needle = true;
+  else if (arg === '--skip-needle') needle = false;
+  // Retired with the local language model; accepted so older updaters still run.
+  else if (arg === '--skip-local-lm') continue;
+  else if (arg === '--target' && args[i + 1] && !args[i + 1].startsWith('--')) target = path.resolve(args[++i]);
+  else if (arg === '--help') {
+    console.log('node scripts/install.mjs [--apply] [--install-deps|--offline] [--backup-existing] [--preserve-state] [--with-needle|--skip-needle] [--with-browser] [--target PATH]\nDefault is a read-only dry run. --install-deps builds the repository-owned YunusPi core. --offline uses cached npm dependencies and skips optional asset downloads. --target is for staging; full harness runtime expects ~/.pi/agent.\n--with-browser installs dependencies and downloads Playwright Chromium. It cannot be combined with --offline.\nNeedle3 local-semantic assets are OFF by default in the lean harness; pass --with-needle to download (~36MB, pinned official build); a failed download warns and never fails the install (repair later with: node <agent>/extensions/lib/needle-assets.mjs repair).');
+    return;
+  } else throw Error(`Unknown or incomplete argument: ${arg}`);
+}
+if (browser && offline) throw Error('--with-browser requires a download and cannot be combined with --offline.');
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 19)) throw Error('Use Node.js 22.19 or newer; Node.js 24+ is recommended.');
-if (process.platform === 'win32') throw Error('Run this installer inside WSL2 Ubuntu. Native Windows parity is not supported; see docs/PLATFORMS.md.');
 if (!fs.existsSync(path.join(source, 'extensions', 'manifest.json'))) throw Error('Public agent tree missing; use a complete source checkout.');
 assertTree(source);
 assertTree(path.join(repo, 'core'), new Set(['node_modules', '__pycache__', 'dist']));
@@ -204,7 +270,8 @@ console.log(`${apply ? 'Install' : 'Dry run'}: public agent tree and YunusPi-own
 console.log(`Dependencies: ${deps ? `npm ci --ignore-scripts + build:core (${offline ? 'offline cache only' : 'third-party dependency download'})` : 'not installed'}; existing installation: ${existing ? (preserveState ? 'private backup plus staged state preservation' : 'will be renamed to a private backup, fresh defaults') : 'none'}`);
 console.log(`Needle3 local-semantic assets: ${needle && !offline ? 'pinned official build (~36MB download)' : 'skipped (offline or --skip-needle)'}`);
 if (preserveState) console.log('Private state and compatible local customizations will carry forward; source conflicts or unsafe links reject the update.');
-if (!apply) process.exit(0);
+if (browser) console.log('Playwright Chromium: download after installing dependencies.');
+if (!apply) return;
 // Every update keeps the previous installation for rollback. Without a bound
 // these accumulated (28 copies, about 10 GB). After a successful activation,
 // keep only the newest YUNUSPI_BACKUP_RETAIN (default 2, 1..20) automatic
@@ -237,7 +304,12 @@ function assertIdleCore() {
 assertIdleCore();
 // Stop replacements while a maintained launcher holds the installation's lease.
 // The inherited descriptor stays attached to the old directory after its rename.
-if (existing) {
+let release;
+if (existing && win32) {
+  assertAncestors(path.join(target, 'logs', 'harness-session.lease'));
+  const { acquireExclusive } = await import('../agent/scripts/lib/session-lease.mjs');
+  release = await acquireExclusive(target, { timeoutMs: 1000 });
+} else if (existing) {
   const lock = path.join(target, 'logs/harness-session.lock');
   assertAncestors(lock);
   fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 });
@@ -253,10 +325,11 @@ if (existing) {
     process.exit(locked.status ?? 1);
   }
 }
-fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-const stage = fs.mkdtempSync(path.join(path.dirname(target), '.yunuspi-install-'));
+let stage;
 let backup, deferredState = [], movedState = [], retainStage = false;
 try {
+  fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
+  stage = fs.mkdtempSync(path.join(path.dirname(target), '.yunuspi-install-'));
   const managedFiles = sourceInventory(source);
   const managedCoreFiles = sourceInventory(path.join(repo, 'core'), true);
   const managedDesktopFiles = fs.existsSync(path.join(repo, 'desktop')) ? sourceInventory(path.join(repo, 'desktop')) : {};
@@ -264,7 +337,7 @@ try {
   // destination directory itself, so copy the children: the same tree, with per-entry exist checks, on every release.
   const keepSource = file => !path.relative(source, file).split(path.sep).some(part => ['node_modules', '__pycache__'].includes(part));
   for (const name of fs.readdirSync(source)) if (keepSource(path.join(source, name))) fs.cpSync(path.join(source, name), path.join(stage, name), { recursive: true, force: false, errorOnExist: true, filter: keepSource });
-  fs.chmodSync(stage, 0o700);
+  if (!win32) fs.chmodSync(stage, 0o700);
   for (const name of ['settings', 'models']) {
     const sample = path.join(repo, 'config', `${name}.example.json`);
     if (!fs.lstatSync(sample).isFile() || fs.lstatSync(sample).isSymbolicLink()) throw Error(`Missing regular public ${name} example`);
@@ -315,18 +388,23 @@ try {
   }
   fs.cpSync(path.join(repo, 'core'), path.join(runtime, 'core'), { recursive: true, filter: file => !path.relative(path.join(repo, 'core'), file).split(path.sep).some(part => ['node_modules', '__pycache__', 'dist', '.git'].includes(part)) });
   if (deps) {
-    const result = spawnSync('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 });
+    const { runNpm } = await import('./lib/npm.mjs');
+    const result = runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 });
     if (result.error || result.status !== 0) throw Error(`Dependency install failed: ${result.error?.message ?? result.status}`);
-    const build = spawnSync('npm', ['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } });
+    const build = runNpm(['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } });
     if (build.error || build.status !== 0) throw Error(`Owned core build failed: ${build.error?.message ?? build.status}`);
     if (fs.existsSync(path.join(runtime, 'desktop'))) {
       const desktop = spawnSync(process.execPath, [path.join(runtime, 'scripts/setup-desktop.mjs'), ...(offline ? ['--offline', '--source-root', repo] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300_000 });
       if (desktop.error || desktop.status !== 0) throw Error(`Desktop runtime setup failed: ${desktop.error?.message ?? desktop.status}`);
     }
   }
-  fs.symlinkSync('../runtime/node_modules', path.join(stage, 'extensions', 'node_modules'), 'dir');
-  fs.symlinkSync('../runtime/node_modules', path.join(stage, 'npm', 'node_modules'), 'dir');
-  fs.mkdirSync(path.join(stage, 'bin'));
+  if (!win32) installModuleLinks(stage);
+  const bin = path.join(stage, 'bin');
+  fs.mkdirSync(bin);
+  if (win32) {
+    if (!fs.existsSync(path.join(stage, 'scripts/pi-launch.mjs'))) throw Error('Native Windows launcher is missing from the public agent tree.');
+    writeWindowsShims(bin);
+  } else {
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   fs.writeFileSync(path.join(stage, 'bin/yunuspi'), `#!/usr/bin/env bash
 set -euo pipefail
@@ -337,7 +415,8 @@ export PI_SUBAGENT_PI_BINARY="$AGENT/bin/yunuspi"
 export YUNUSPI_CORE_ROOT="$AGENT/runtime/core/coding-agent"
 exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSPI_CORE_ROOT/dist/cli.js" "$@"
 `, { mode: 0o755 });
-  fs.symlinkSync('yunuspi', path.join(stage, 'bin/pi'));
+    fs.symlinkSync('yunuspi', path.join(stage, 'bin/pi'));
+  }
   fs.writeFileSync(path.join(stage, 'installation.json'), JSON.stringify({ product: 'YunusPi', core: coreManifest.name, coreVersion: coreManifest.version, source: 'repository-owned', sourceCommit, built: deps, managedFiles, managedCoreFiles, managedDesktopFiles }, null, 2) + '\n', { mode: 0o600 });
   // Recheck at the mutation boundary; never follow destination symlinks.
   assertIdleCore();
@@ -349,10 +428,11 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
     backup = `${target}.backup-${Date.now()}-${process.pid}`;
     if (fs.existsSync(backup)) throw Error('Backup destination already exists.');
     if (!fs.lstatSync(target).isDirectory()) throw Error('Existing destination is not a directory.');
-    fs.renameSync(target, backup);
+    await renameForInstall(target, backup);
   }
+  let activated = false;
   try {
-    if (backup) fs.chmodSync(backup, 0o700);
+    if (backup && !win32) fs.chmodSync(backup, 0o700);
     // Avoid copying private sessions, logs, worktrees, and model environments.
     // Move each directory only after the backup rename and retain a reverse
     // journal so a failed activation can restore the prior layout.
@@ -361,24 +441,34 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
       const sourceState = path.join(backup, relative);
       if (!hasLstat(sourceState) || hasLstat(destination)) throw Error(`Private state changed during installation: ${relative}`);
       fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
-      fs.renameSync(sourceState, destination);
+      await renameForInstall(sourceState, destination);
       movedState.push({ sourceState, destination });
     }
     if (process.env.NODE_ENV === 'test' && process.env.YUNUSPI_TEST_FAIL_AFTER_STATE_MOVE === '1')
       throw Error('Injected activation failure after private-state moves');
-    fs.renameSync(stage, target);
+    await renameForInstall(stage, target);
+    activated = true;
+    if (win32) installModuleLinks(target);
   }
   catch (error) {
     let recoveryError;
+    if (activated) {
+      try { await renameForInstall(target, stage); }
+      catch (restoreError) {
+        retainStage = true;
+        error.message += `; activation rollback failed: ${restoreError.message}; installation data retained at ${target}${backup ? ` and ${backup}` : ''}`;
+        throw error;
+      }
+    }
     for (const { sourceState, destination } of movedState.reverse()) {
       try {
         if (process.env.NODE_ENV === 'test' && process.env.YUNUSPI_TEST_FAIL_STATE_ROLLBACK === '1')
           throw Error('Injected private-state rollback failure');
-        if (hasLstat(destination) && !hasLstat(sourceState)) fs.renameSync(destination, sourceState);
+        if (hasLstat(destination) && !hasLstat(sourceState)) await renameForInstall(destination, sourceState);
       } catch (restoreError) { recoveryError ??= restoreError; }
     }
     if (backup && !fs.existsSync(target)) {
-      try { fs.renameSync(backup, target); } catch (restoreError) { recoveryError ??= restoreError; }
+      try { await renameForInstall(backup, target); } catch (restoreError) { recoveryError ??= restoreError; }
     }
     if (recoveryError) {
       retainStage = true;
@@ -387,7 +477,8 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
     throw error;
   }
   if (backup) pruneAutomaticBackups(target, backup);
-  console.log(`Public files installed. ${backup ? `Previous managed installation preserved at ${backup}. ` : ''}${deps ? `Launch ${target}/bin/yunuspi; add ${target}/bin to PATH.` : 'Source copied only. Install dependencies and build before launching; see docs/INSTALL.md.'}`);
+  const launch = win32 ? `Launch ${path.join(target, 'bin', 'yunuspi.cmd')}.` : `Launch ${target}/bin/yunuspi; add ${target}/bin to PATH.`;
+  console.log(`Public files installed. ${backup ? `Previous managed installation preserved at ${backup}. ` : ''}${deps ? launch : 'Source copied only. Install dependencies and build before launching; see docs/INSTALL.md.'}`);
   if (deps && process.env.PI_EXTENSION_BUNDLES !== '0') {
     // Build every installed extension's bundle once, so the first start imports one file per extension instead of
     // recompiling each import closure through jiti. This only fills <target>/cache/extension-bundles and never
@@ -408,8 +499,12 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
     if (registration.status !== 0) console.warn('Desktop entry registration did not complete; the installed launcher remains available.');
   }
 } finally {
-  if (!retainStage) fs.rmSync(stage, { recursive: true, force: true });
-  else console.error(`Installer retained staged data for manual recovery: ${stage}`);
+  try {
+    if (stage && !retainStage) fs.rmSync(stage, { recursive: true, force: true });
+    else if (retainStage) console.error(`Installer retained staged data for manual recovery: ${stage}`);
+  } finally {
+    await release?.();
+  }
 }
 // Needle3 assets: pinned, checksummed, atomic. A missing manager (minimal
 // fixture trees), offline network, or corrupt download warns and never fails
@@ -430,9 +525,9 @@ if (needle && !offline) {
 // The automatic local language model (Qwen3.5-0.8B line selection and
 // relevance judgements, and SmolLM2 before it) is retired: stop and remove its
 // user services and the weights preserved with local-models state.
-if (apply) {
+{
   const notes = [];
-  if (path.resolve(target) === path.join(os.homedir(), '.pi', 'agent')) {
+  if (!win32 && path.resolve(target) === path.join(os.homedir(), '.pi', 'agent')) {
     const units = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'systemd', 'user');
     for (const unit of ['pi-local-lm.service', 'pi-smol-preprocessor.service']) {
       if (!fs.existsSync(path.join(units, unit))) continue;
@@ -450,4 +545,28 @@ if (apply) {
     notes.push(`removed local-models/${dir}`);
   }
   if (notes.length) console.log(`Retired local language model: ${notes.join('; ')}.`);
+}
+
+if (browser) {
+  const runtime = path.join(target, 'runtime');
+  const env = { ...process.env };
+  if (win32) for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === 'playwright_browsers_path') delete env[key];
+  }
+  env.PLAYWRIGHT_BROWSERS_PATH = browserCache();
+  // npm ci already installed the exact Playwright version from package-lock.json.
+  const result = spawnSync(process.execPath, [path.join(runtime, 'node_modules/playwright/cli.js'), 'install', 'chromium'],
+    { cwd: runtime, env, stdio: 'inherit', timeout: 300_000 });
+  if (result.error || result.status !== 0) throw Error(`YunusPi was installed, but the Playwright Chromium download failed: ${result.error?.message ?? result.signal ?? result.status}`);
+}
+const doctor = path.join(target, 'scripts', 'doctor.mjs');
+if (fs.existsSync(doctor)) {
+  const result = spawnSync(process.execPath, [doctor, '--brief'], { stdio: 'inherit', timeout: 60_000 });
+  if (result.error || result.signal) console.warn(`Doctor did not complete: ${result.error?.message ?? result.signal}`);
+}
+if (win32) {
+  const psBin = path.join(target, 'bin').replaceAll("'", "''");
+  console.log(`[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';${psBin}', 'User')`);
+  console.log('yunuspi doctor');
+}
 }

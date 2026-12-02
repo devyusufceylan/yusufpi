@@ -34,7 +34,7 @@ export function jsonLines(onValue, onError, limit = 32 * 1024 * 1024) {
 }
 
 export class AgentWorker extends EventEmitter {
-  constructor({ command, args, cwd, env, timeout = 60_000, spawnProcess = spawn }) {
+  constructor({ command, args, cwd, env, timeout = 60_000, spawnProcess = spawn, platform = process.platform }) {
     super();
     this.pending = new Map();
     this.timeout = timeout;
@@ -44,6 +44,8 @@ export class AgentWorker extends EventEmitter {
     this.sequence = 0;
     this.historyRevision = `worker:${randomUUID()}`;
     this.stderr = '';
+    this.spawnProcess = spawnProcess;
+    this.platform = platform;
     this.child = spawnProcess(command, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     this.child.stdin.on('error', error => this.fatal(error));
     this.child.stdout.on('error', error => this.fatal(error));
@@ -131,6 +133,15 @@ export class AgentWorker extends EventEmitter {
       catch (error) { clearTimeout(timer); this.pending.delete(id); reject(error); }
     });
   }
+  // Windows has no signals: child.kill() ends only the launcher and orphans its tools, so the
+  // whole tree goes with taskkill. Elsewhere the worker gets the signal.
+  terminate(signal) {
+    if (this.platform === 'win32' && this.child.pid) {
+      this.spawnProcess('taskkill', ['/PID', String(this.child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => this.child.kill());
+      return;
+    }
+    this.child.kill(signal);
+  }
   async stop() {
     if (this.dead) return;
     if (this.stopPromise) return this.stopPromise;
@@ -138,8 +149,8 @@ export class AgentWorker extends EventEmitter {
     this.stopPromise = (async () => {
       // EOF uses the core's native shutdown: abort, release tools and flush memory.
       this.child.stdin.end();
-      const term = setTimeout(() => this.child.kill('SIGTERM'), 7000);
-      const kill = setTimeout(() => this.child.kill('SIGKILL'), 12_000);
+      const term = setTimeout(() => this.terminate('SIGTERM'), 7000);
+      const kill = setTimeout(() => this.terminate('SIGKILL'), 12_000);
       try { await this.exited; } finally { clearTimeout(term); clearTimeout(kill); }
     })();
     return this.stopPromise;

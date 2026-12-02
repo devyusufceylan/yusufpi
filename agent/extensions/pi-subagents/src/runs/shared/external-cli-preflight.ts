@@ -54,7 +54,7 @@ function resolveBinary(command: string, env: NodeJS.ProcessEnv): string {
 }
 
 function probeWithTimeout(binaryPath: string, args: readonly string[], env: NodeJS.ProcessEnv, label: string, timeoutMs: number, cwd?: string): string {
-	const guarded = guardedCommand(binaryPath, args);
+	const guarded = guardedCommand(binaryPath, args, { cwd });
 	const result = spawnSync(guarded.command, guarded.args, {
 		cwd,
 		env,

@@ -1,7 +1,7 @@
 name: Public safety and distribution checks
 on:
   push:
-    branches: [main]
+    branches: [main, 'ci/**']
   pull_request:
   workflow_dispatch:
   schedule:
@@ -71,11 +71,14 @@ jobs:
           PI_REQUIRE_SOUNDFONT_TEST: '1'
           PI_BROWSER_REQUIRE: '1'
           PI_RENDER_BROWSER_CHANNEL: chromium
-        run: node scripts/test.mjs --shard ${{ matrix.index }}/6
+        id: suite
+        shell: bash
+        run: node scripts/test.mjs --shard ${{ matrix.index }}/6 --test-reporter=spec --test-reporter-destination=stdout 2>&1 | tee "$RUNNER_TEMP/suite.log"
+      - name: Annotate full-suite failure
+        if: ${{ failure() && steps.suite.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Run this shard of the complete test suite' "$RUNNER_TEMP/suite.log"
 
-  # Cheap structural checks on the minimum supported Node. A push or PR also runs
-  # the short catalogue plus new/changed tests; the shards cover everything on the
-  # weekly and manual runs.
+  # Always check the distribution on the minimum supported Node.
   minimum-node:
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -94,12 +97,19 @@ jobs:
           node-version: '22.19.0'
           cache: npm
           cache-dependency-path: package-lock.json
-      - run: node scripts/check-public.mjs
       - run: node scripts/sync-versions.mjs "$(node -p "require('./package.json').version")"
       - run: npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
       - run: npm run build:core
       - run: node agent/scripts/generate-capabilities-doc.mjs --root "$PWD" --check
       - run: node scripts/check-syntax.mjs --changed "$CI_BASE_SHA"
-      - name: Run short checks and changed tests on the minimum supported Node
-        if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
-        run: node scripts/test.mjs --quick --base "$CI_BASE_SHA"
+      - id: diff
+        if: ${{ github.event_name == 'push' }}
+        run: bash .github/workflows/code-changed.sh "$CI_BASE_SHA" >> "$GITHUB_OUTPUT"
+      - name: Run short checks and changed tests
+        id: quick
+        if: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && steps.diff.outputs.code_changed != 'false') }}
+        shell: bash
+        run: node scripts/test.mjs --quick --base "$CI_BASE_SHA" --test-reporter=spec --test-reporter-destination=stdout 2>&1 | tee "$RUNNER_TEMP/quick.log"
+      - name: Annotate quick-test failure
+        if: ${{ failure() && steps.quick.outcome == 'failure' }}
+        run: node scripts/ci-failure-tail.mjs 'Run short checks and changed tests' "$RUNNER_TEMP/quick.log"

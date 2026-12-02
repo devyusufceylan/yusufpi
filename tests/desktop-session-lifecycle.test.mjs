@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
 import { AgentWorker, jsonLines } from '../desktop/agent-worker.mjs';
 import { AgentSession } from '../core/coding-agent/src/core/agent-session.js';
 import { validateDesktopImages } from '../desktop/recovered-input.mjs';
+import { workerCommand, installedLauncher } from '../desktop/launch.mjs';
 import { createConversation, stagePendingInput, settlePendingInput } from '../desktop/renderer/conversation.mjs';
 
 const source = readFileSync(new URL('../desktop/main.mjs', import.meta.url), 'utf8');
@@ -182,7 +183,8 @@ function fixture({ holdPrompt = false } = {}) {
       setProjectArchived: (_id, archived) => { project.archived = archived; if (archived) session.state = 'closed'; },
     },
     path, fs: { realpathSync: value => value, existsSync: () => true }, root: '/fixture', agentDir: '/fixture', process: { env: {}, on() {}, versions: {} },
-    randomUUID, validateDesktopImages,
+    randomUUID, validateDesktopImages, installedLauncher,
+    workerCommand: options => workerCommand({ ...options, exists: () => true }),
     projectTrustStore: () => { trustStarted.resolve(); return trust.promise; },
     AgentWorker: function () { return spawnWorker(); },
     send() {}, publish() {}, text: value => value, window: {}, dialog: { showMessageBox: async () => ({ response: 1 }) },

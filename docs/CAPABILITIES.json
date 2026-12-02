@@ -3266,7 +3266,7 @@
       {
         "name": "browser_session",
         "source": "agent/extensions/lib/browser-session.ts",
-        "line": 222,
+        "line": 269,
         "kind": "literal"
       },
       {
@@ -3698,7 +3698,7 @@
       {
         "name": "browser_session",
         "source": "agent/extensions/lib/browser-session.ts",
-        "line": 222,
+        "line": 269,
         "kind": "literal"
       },
       {
@@ -6797,6 +6797,10 @@
       {
         "name": "harness-self-maintenance",
         "path": "agent/skills/harness-self-maintenance/SKILL.md"
+      },
+      {
+        "name": "iso-glow",
+        "path": "agent/skills/iso-glow/SKILL.md"
       },
       {
         "name": "linux-ops",

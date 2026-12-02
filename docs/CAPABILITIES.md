@@ -1120,7 +1120,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `blender_render` — [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts) (line 58; factory)
 - `blender_run` — [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts) (line 50; factory)
 - `blender_setup` — [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts) (line 46; factory)
-- `browser_session` — [`agent/extensions/lib/browser-session.ts`](../agent/extensions/lib/browser-session.ts) (line 222; literal)
+- `browser_session` — [`agent/extensions/lib/browser-session.ts`](../agent/extensions/lib/browser-session.ts) (line 269; literal)
 - `checkpoint_read` — [`agent/extensions/checkpoints.ts`](../agent/extensions/checkpoints.ts) (line 233; literal)
 - `computer_use` — [`agent/extensions/computer-use.ts`](../agent/extensions/computer-use.ts) (line 12; literal)
 - `contact_supervisor` — [`agent/extensions/pi-subagents/src/intercom/native-supervisor-channel.ts`](../agent/extensions/pi-subagents/src/intercom/native-supervisor-channel.ts) (line 305; definition)
@@ -1733,7 +1733,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 
 ## Skills
 
-The exporter includes 32 public skill directories. This list is a path inventory; skill contents remain in their linked `SKILL.md` files.
+The exporter includes 33 public skill directories. This list is a path inventory; skill contents remain in their linked `SKILL.md` files.
 
 - `3d-cad` — [`agent/skills/3d-cad/SKILL.md`](../agent/skills/3d-cad/SKILL.md)
 - `anatomy` — [`agent/skills/anatomy/SKILL.md`](../agent/skills/anatomy/SKILL.md)
@@ -1751,6 +1751,7 @@ The exporter includes 32 public skill directories. This list is a path inventory
 - `git-github` — [`agent/skills/git-github/SKILL.md`](../agent/skills/git-github/SKILL.md)
 - `growth-finance` — [`agent/skills/growth-finance/SKILL.md`](../agent/skills/growth-finance/SKILL.md)
 - `harness-self-maintenance` — [`agent/skills/harness-self-maintenance/SKILL.md`](../agent/skills/harness-self-maintenance/SKILL.md)
+- `iso-glow` — [`agent/skills/iso-glow/SKILL.md`](../agent/skills/iso-glow/SKILL.md)
 - `linux-ops` — [`agent/skills/linux-ops/SKILL.md`](../agent/skills/linux-ops/SKILL.md)
 - `media` — [`agent/skills/media/SKILL.md`](../agent/skills/media/SKILL.md)
 - `ml` — [`agent/skills/ml/SKILL.md`](../agent/skills/ml/SKILL.md)

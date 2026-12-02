@@ -39,7 +39,7 @@ export function runManagedGit(cwd: string, args: string[], indexFile?: string) {
   // Git clean/smudge filters are executable project code. Keep conversion
   // semantics, but inherit the same harness write boundary as shell tools.
   const command = ["add", "worktree", "checkout", "read-tree", "apply"].includes(args[0])
-    ? guardedCommand("git", commandArgs)
+    ? guardedCommand("git", commandArgs, { cwd })
     : { command: "git", args: commandArgs };
   const result = spawnSync(command.command, command.args, {
     env: managedGitEnv(indexFile),

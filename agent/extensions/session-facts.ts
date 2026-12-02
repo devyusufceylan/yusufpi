@@ -42,6 +42,7 @@ import type { JudgeFn } from "./lib/micro-intelligence/review.ts";
 import { goalRequestText } from "./lib/media-work.ts";
 import { uiPromptCue } from "./lib/ui-doctrine.ts";
 import { Pace, type PaceSubagent } from "./lib/pace.ts";
+import { AGENT_ROOT } from "./lib/self-mutation-guard.ts";
 
 const RUN_STATE = Symbol.for("yunus-pi.run.v1");
 /** The pace note goes to the model only, like the facts line. */
@@ -255,6 +256,8 @@ export interface SessionFactsInput {
 	guides?: readonly CatalogSkill[];
 	/** The picked example libraries for visual work, as one complete sentence. */
 	examples?: string;
+	/** What the model must know about the host: set on Windows only. */
+	platformNote?: string;
 	/** `GPT quota: 18% of the week used`, for a session on the ChatGPT subscription. */
 	quota?: string;
 }
@@ -264,6 +267,11 @@ function guideText(skill: CatalogSkill): string {
 	const flat = skill.description.replace(/\s+/g, " ").trim();
 	const description = flat.length > 110 ? `${flat.slice(0, 109).replace(/\s+\S*$/, "")}…` : flat;
 	return `${skill.name}: ${description} (${skill.file})`;
+}
+
+/** Windows has no bubblewrap, so the harness folder is protected by what a command may name. */
+export function windowsFact(platform: NodeJS.Platform = process.platform, agentDir: string = AGENT_ROOT): string | undefined {
+	return platform === "win32" ? `Windows: commands run without the Linux sandbox. Never change files under ${agentDir}.` : undefined;
 }
 
 /** The stored facts line: unknown figures drop out, the time is always there. */
@@ -281,6 +289,7 @@ export function sessionFactsText(input: SessionFactsInput): string {
 	}
 	if (input.quota) line += ` ${input.quota}.`;
 	if (input.where) line += `\n${input.where}`;
+	if (input.platformNote) line += `\n${input.platformNote}`;
 	const guides = input.guides?.length
 		? `\nGuides that match this request (read the ones that bear on it before choosing the approach): ${input.guides.map(guideText).join("; ")}`
 		: "";

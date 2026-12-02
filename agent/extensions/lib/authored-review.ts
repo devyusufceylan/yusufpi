@@ -16,6 +16,8 @@ export function authoredReviewSnippets(tool: string, input: any): string[] {
     // Strip comments before windowing; a window must not expose the middle of
     // a large comment as authored presentation.
     text = text.replace(/<!--[\s\S]*?-->|\/\*[\s\S]*?\*\//g, '');
+    // Long runs of blank space carry no authored signal and made the matchers below take seconds per window.
+    text = text.replace(/[ \t]{64,}/g, ' ').replace(/\n{8,}/g, '\n\n');
     const chunks: string[] = [];
     for (let i = 0; i < text.length; i += 22000) chunks.push(text.slice(i, i + 24000));
     return chunks;

@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, sep, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface PiLaunchSpec {
@@ -139,8 +139,21 @@ export function resolvePiLaunch(deps: PiLaunchDependencies = {}): PiLaunchSpec {
   const platform = deps.platform ?? process.platform;
   // Installed launchers explicitly select the owned, session-leased executable.
   // SDK/checkouts resolve the owned package; never fall back to an unrelated PATH pi.
-  const configuredLauncher = (deps.env ?? process.env).PI_SUBAGENT_PI_BINARY?.trim();
+  const env = deps.env ?? process.env;
+  const configuredLauncher = env.PI_SUBAGENT_PI_BINARY?.trim();
   if (configuredLauncher) {
+    // Node refuses to start a .cmd or .bat without a shell (EINVAL). The installed
+    // `<agent>\bin\yunuspi.cmd` only runs `node <agent>\scripts\pi-launch.mjs <core>\dist\cli.js`, so start
+    // that command line directly. Twin of windowsLauncherCommand in pi-subagents/src/runs/shared/pi-spawn.ts.
+    if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(configuredLauncher)) {
+      const agentDir = win32.dirname(win32.dirname(configuredLauncher));
+      const coreRoot = env.YUNUSPI_CORE_ROOT?.trim() || win32.join(agentDir, 'runtime', 'core', 'coding-agent');
+      return {
+        executable: deps.execPath ?? process.execPath,
+        argvPrefix: [win32.join(agentDir, 'scripts', 'pi-launch.mjs'), win32.join(coreRoot, 'dist', 'cli.js')],
+        kind: 'package-node-cli',
+      };
+    }
     if (platform === 'win32' && /\.(?:mjs|cjs|js)$/i.test(configuredLauncher))
       return { executable: deps.execPath ?? process.execPath, argvPrefix: [configuredLauncher], kind: 'package-node-cli' };
     return { executable: configuredLauncher, argvPrefix: [], kind: 'path' };

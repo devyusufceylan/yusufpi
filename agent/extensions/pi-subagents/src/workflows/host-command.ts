@@ -174,7 +174,7 @@ export async function executeWorkflowHostCommand(input: {
 
 	return new Promise((resolve, reject) => {
 		const commandText = quoteExecutableForShell(input.params.command);
-		const guarded = SELF_MUTATION_ALLOWED ? { command: commandText, args: [] } : guardedCommand("/bin/sh", ["-c", commandText]);
+		const guarded = SELF_MUTATION_ALLOWED ? { command: commandText, args: [] } : guardedCommand("/bin/sh", ["-c", commandText], { cwd: input.cwd });
 		const child = spawn(guarded.command, guarded.args, {
 			cwd: input.cwd,
 			env: process.env,

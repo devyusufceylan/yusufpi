@@ -160,6 +160,22 @@ export function resolvePiCliScript(
 	return undefined;
 }
 
+function isBatchLauncher(filePath: string): boolean {
+	return /\.(?:cmd|bat)$/i.test(filePath);
+}
+
+/** Node refuses to start a .cmd or .bat without a shell (EINVAL). The installed launcher
+ * `<agent>\bin\yunuspi.cmd` only runs `node <agent>\scripts\pi-launch.mjs <core>\dist\cli.js`, so a
+ * child starts that same command line directly. */
+function windowsLauncherCommand(piBinary: string, args: string[], execPath: string, env: NodeJS.ProcessEnv): PiSpawnCommand {
+	const agentDir = path.win32.dirname(path.win32.dirname(piBinary));
+	const coreRoot = env.YUNUSPI_CORE_ROOT?.trim() || path.win32.join(agentDir, "runtime", "core", "coding-agent");
+	return {
+		command: execPath,
+		args: [path.win32.join(agentDir, "scripts", "pi-launch.mjs"), path.win32.join(coreRoot, "dist", "cli.js"), ...args],
+	};
+}
+
 export function getPiSpawnCommand(
 	args: string[],
 	deps: PiSpawnDeps = {},
@@ -168,6 +184,9 @@ export function getPiSpawnCommand(
 	const env = deps.env ?? process.env;
 	const piBinary = env[PI_SUBAGENT_PI_BINARY_ENV]?.trim();
 	if (piBinary) {
+		if (platform === "win32" && isBatchLauncher(piBinary)) {
+			return windowsLauncherCommand(piBinary, args, deps.execPath ?? process.execPath, env);
+		}
 		if (platform === "win32" && isNodeScriptPath(piBinary)) {
 			return {
 				command: deps.execPath ?? process.execPath,
