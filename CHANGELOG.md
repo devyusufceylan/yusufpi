@@ -1,3 +1,13 @@
+## 0.61.2 — Finding controls on a page, parallel work that joins cleanly, and requests read more closely
+
+- `browser_session` can `find` a control by the words on it and get its ref without a full snapshot. After click, fill, press, select, check and upload the reply says what changed on the page, or "nothing observable". Asking to find a control on a live page now surfaces the browser session tools.
+- Parallel worktree results list the files changed by more than one child. `worktree.integrate` previews which child patches apply and which collide, then applies the clean ones to the parent checkout without staging them and names every file it wrote. After compaction the parent is told which background agents are still out and which worktree hand-offs are not integrated; a hand-off of which only some children were applied stays on that list.
+- A demand added while the agent is running gets the guides that match it. When the judge gives no design scale, the user's own wording sets it ("redesign", "much better", "polish"), and header, footer, spacing and the like count as design subjects.
+- The two judges race when the first is slow, and a short timeout no longer disables every judge for five minutes.
+- A terminal launch with flags and no prompt says what to run instead of exiting silently.
+- Notices, quotes and conflicting facts in the routing editor, the research curator and the project map no longer use a coloured left stripe.
+- The desktop's session error bar lines up with the message box, and its Reconnect button reads clearly in both themes.
+
 ## 0.61.1 — Sessions that survive a crash or an update, and peers that can claim work
 
 - A desktop session whose worker or app is killed in the middle of a turn reopens with its history, queued messages and draft. The dock says "The last turn was interrupted." and offers **Continue turn**, which carries on with the saved context. A tool call whose result was never recorded is closed as outcome unknown at its place in the history, on every later load, and is not run again by itself. A queued message the user cleared is not offered back after a restart.

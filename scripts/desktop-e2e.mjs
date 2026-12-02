@@ -30,6 +30,7 @@ for (const directory of [agentDir, alpha, beta, path.join(agentDir, 'extensions'
 fs.writeFileSync(path.join(alpha, 'sample.txt'), 'The desktop tool fixture is readable.\n');
 const requests = [];
 const crashToolPid = path.join(scratch, 'crash-tool.pid');
+const idleWorkerPid = path.join(scratch, 'idle-worker.pid');
 let continuedHistory;
 const continuationPrompt = 'Continue the interrupted turn.';
 const providerText = message => typeof message?.content === 'string'
@@ -125,6 +126,9 @@ export default function(pi) {
   pi.registerCommand('desktop-job', {description:'Synthetic background ownership coverage',handler:async()=>{
     job=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
     fs.writeFileSync(${JSON.stringify(path.join(scratch, 'job.pid'))},String(job.pid));
+  }});
+  pi.registerCommand('desktop-worker-pid', {description:'Synthetic idle worker identity',handler:async()=>{
+    fs.writeFileSync(${JSON.stringify(idleWorkerPid)},String(process.pid));
   }});
   pi.registerCommand('desktop-charge', {description:'Synthetic detached billing coverage',handler:async()=>{
     setTimeout(()=>pi.appendEntry('auxiliary-model-usage-v1',{
@@ -237,6 +241,10 @@ try {
   const open = async id => { await page.locator(`[data-session-id="${id}"] .session-select`).click(); await page.waitForFunction(() => !document.getElementById('prompt').disabled); };
   const send = async message => { await page.locator('#prompt').fill(message); await page.locator('#send').click(); };
   const done = async () => page.waitForFunction(() => document.getElementById('stop').hidden, { timeout: 30_000 });
+  await page.locator('#project-button').click();
+  await page.locator('#dialog').waitFor({ state: 'visible' });
+  await page.screenshot({ path: path.join(output, 'desktop-project-menu.png'), animations: 'disabled' }); report.screenshots.push('desktop-project-menu.png');
+  await page.keyboard.press('Escape');
   await send('SLOW alpha-session-one');
   await page.waitForFunction(() => !document.getElementById('stop').hidden);
   await open(second.id); await send('alpha-session-two'); await done();
@@ -793,6 +801,10 @@ try {
   if (scheme) await page.emulateMedia({ colorScheme: scheme });
   await page.locator('.composer-zone').screenshot({ path: recoveryScreenshot });
   report.screenshots.push(recoveryScreenshot);
+  await page.locator('#review-recovered').click();
+  await page.getByRole('button', { name: 'Keep this queued message' }).waitFor();
+  await page.screenshot({ path: path.join(output, 'desktop-recovered-input.png') }); report.screenshots.push('desktop-recovered-input.png');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Continue turn' }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('#messages .message.assistant')].some(node => node.textContent.includes('Continue the interrupted turn.')));
   assert.ok(continuedHistory, 'the fixture provider received the continuation request');
@@ -801,6 +813,20 @@ try {
   assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
   check('SIGKILL during a tool keeps history, queue and draft, then continues with a valid tool pair');
   await page.waitForFunction(() => document.getElementById('stop').hidden);
+  await page.evaluate(id => window.yunuspi.prompt(id, '/desktop-worker-pid'), crashed.id);
+  const idleDeadline = Date.now() + 10_000;
+  while (!fs.existsSync(idleWorkerPid) && Date.now() < idleDeadline) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(fs.existsSync(idleWorkerPid), 'the fixture worker reported its process id');
+  const idlePid = Number(fs.readFileSync(idleWorkerPid, 'utf8'));
+  assert.equal(fs.readlinkSync(`/proc/${idlePid}/cwd`), alpha);
+  process.kill(idlePid, 'SIGKILL');
+  await page.locator('#session-error').waitFor({ state: 'visible' });
+  const errorBox = await page.locator('#session-error').boundingBox();
+  const composerBox = await page.locator('.composer-zone').boundingBox();
+  const left = Math.min(errorBox.x, composerBox.x), top = Math.min(errorBox.y, composerBox.y);
+  await page.screenshot({ path: path.join(output, 'desktop-session-error.png'), animations: 'disabled', clip: { x: left, y: top, width: Math.max(errorBox.x + errorBox.width, composerBox.x + composerBox.width) - left, height: Math.max(errorBox.y + errorBox.height, composerBox.y + composerBox.height) - top } }); report.screenshots.push('desktop-session-error.png');
+  await page.locator('#retry-session').click();
+  await page.waitForFunction(() => document.getElementById('session-error').hidden && !document.getElementById('prompt').disabled, undefined, { timeout: 30_000 });
   await electron.close(); electron = null;
 
   // Simulate a previous build's workspace using only the isolated fixture.

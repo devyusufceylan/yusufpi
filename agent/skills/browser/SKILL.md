@@ -10,7 +10,7 @@ description: "Operate a live website with browser_session: open, read, click, fi
 ## The loop
 
 1. **Open** with `action:"open"` and a `url`. The default is a private headless browser with no cookies. `visible:true` opens a window the user can watch.
-2. **Read before acting.** `snapshot` returns the page's controls with short `ref` ids; `read` returns the rendered text (`query` finds a passage, `offset` pages through it); `observe` adds pixels and console errors.
+2. **Read before acting.** When you know the words on a control, `find` returns its `ref` without a full snapshot. `snapshot` returns the page's controls with short `ref` ids; `read` returns the rendered text (`query` finds a passage, `offset` pages through it); `observe` adds pixels and console errors.
 3. **Act on a ref from the latest snapshot:** `click`, `fill`, `press`, `select`, `check`, `hover`, `scroll`. An exact `role` + `name` also addresses a control. Refs go stale when the page changes, so take a new snapshot after a navigation or a large update.
 4. **Wait for the result, do not assume it:** `wait` with `kind` `text`, `element`, `url` or `load`. Then confirm on the page: the new state, the confirmation message, the changed value. `verify` checks a control's state.
 5. **Batch** up to ten steps that do not need a look in between (`action:"batch"`, `steps:[…]`); it returns one observation at the end. Filling a form is one batch, not ten turns.

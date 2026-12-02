@@ -542,9 +542,11 @@
 
 .session-error {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--s-3);
-  margin: 0 var(--dock-gutter) var(--s-1);
+  /* Same column as the dock below it. */
+  width: min(calc(100% - 2 * var(--dock-gutter)), calc(860px - 2 * var(--dock-gutter)));
+  margin: 0 auto var(--s-1);
   padding: var(--s-2) var(--s-3);
   border: 1px solid var(--line);
   border-radius: var(--r-m);
@@ -572,10 +574,14 @@
 .session-error.session-notice {
   align-items: center;
   /* Inside the dock, which already carries the gutter. */
+  width: auto;
   margin: 0 0 var(--s-2);
   background: var(--surface);
   color: var(--ink);
 }
+
+/* The way out of the state is the strongest thing in the bar. */
+.session-error .quiet-button { color: var(--ink); font-weight: 600; }
 
 .session-notice .quiet-button {
   color: var(--accent);

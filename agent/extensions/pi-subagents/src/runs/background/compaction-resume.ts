@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { readStatus } from "../../shared/utils.ts";
-import { parallelHandoffPath, readParallelHandoffManifest } from "../shared/parallel-handoff.ts";
+import { integratedHandoffChildren, parallelHandoffPath, readParallelHandoffManifest } from "../shared/parallel-handoff.ts";
 import { listAsyncRuns } from "./async-status.ts";
 import { readRecentTerminalRunIndex } from "./terminal-run-index.ts";
 
@@ -65,6 +65,8 @@ export function collectCompactionResume(input: {
 		const handoffs: ResumeHandoff[] = [];
 		// Dismissing a run from the fleet does not resolve its worktree hand-off.
 		for (const runId of readRecentTerminalRunIndex(asyncDirRoot, { sessionId })) {
+			// One unreadable hand-off must not hide the others.
+			try {
 			const asyncDir = join(asyncDirRoot, runId);
 			const status = readStatus(asyncDir);
 			const reference = status?.parallelHandoff;
@@ -78,13 +80,17 @@ export function collectCompactionResume(input: {
 			// remove worktrees, so compare against the original persisted reference.
 			const discarded = reference.cleanupState === "partial" && manifest.groups.every((group) => group.cleanup.state === "complete");
 			const children = manifest.groups.flatMap((group) => group.children);
+			const changed = children.filter((child) => child.patch.changed);
+			// Applying some children leaves the rest open, so the hand-off stays listed.
+			const applied = integratedHandoffChildren(manifest);
 			handoffs.push({
 				path: reference.path,
 				children: children.length,
-				changed: children.filter((child) => child.patch.changed).length,
+				changed: changed.length,
 				sessionId,
-				resolved: Boolean(manifest.integration || manifest.merge || discarded),
+				resolved: Boolean(manifest.merge || discarded || changed.every((child) => applied.has(child.index))),
 			});
+			} catch { continue; }
 		}
 		return buildCompactionResume({ runs, handoffs, now, sessionId });
 	} catch {

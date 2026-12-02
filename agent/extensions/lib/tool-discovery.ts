@@ -160,6 +160,9 @@ const DIRECT_BUNDLES: ReadonlyArray<{ pattern: RegExp; tools: readonly string[];
   // the same number of them named localhost or playwright while reading the page with render_see.
   // A bare URL with no verb is not an action, so the verb must come first.
   { pattern: /\b(?:open|visit|load|check|test|verify|inspect|click|navigate|browse|look at|screenshot|walk through|run through)\b[^.\n]{0,60}\b(?:localhost|127\.0\.0\.1|dev server|https?:\/\/)|\b(?:playwright|puppeteer|cypress|selenium|e2e test|end-to-end test|browser test|in the browser|in a browser|headless browser)\b/i, tools: ['browser_session'], acting: true },
+  // Looking for a control on a live page is a browser_session find, not a file search: the
+  // page must be named, and a page that is a source file (component, template) does not count.
+  { pattern: /\b(?:find|locate|look for|search for|where(?:'s| is))\b[^.\n]{0,60}\b(?:button|link|field|input|control|form|menu|checkbox|radio|dropdown|tab|element)\b[^.\n]{0,40}\b(?:on|in|within) (?:the|this|that|a) (?:web ?page|page|site|website)\b(?![ -](?:component|file|code|source|template|module|class|layout|tsx?|jsx?|html|css)\b)/i, tools: ['browser_session'], acting: true },
   { pattern: /\b(?:screen ?shot (?:of (?:my|the) )?(?:the )?desktop|(?:control|operate|inspect) (?:my |the )?(?:linux )?desktop|(?:click|type) (?:in|on) (?:my |the )?desktop (?:app|window))\b/i, tools: ['computer_use'], acting: true },
   // A command that starts a server and a step that needs it up: one readiness wait instead of a sleep loop in bash.
   { pattern: /\b(?:wait (?:for|until)|until)\b[^.\n]{0,70}\b(?:server|service|port|localhost|endpoint|ready|listening|healthy|accepting connections)\b|\bwait_for\b|\b(?:start|run|launch|boot|serve)\w*\b[^.\n]{0,40}\b(?:dev server|local server|test server|port \d{2,5})\b/i, tools: ['wait_for'] },

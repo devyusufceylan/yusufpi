@@ -909,7 +909,7 @@ Search and read web sources, operate browser tabs with DOM refs, screenshots, co
 - `action`: Browser or media operation selected by the tool schema.
 - `session|tab|ref|frame`: Reuse owned browser handles and fresh DOM targets, including popup tabs and iframe ids.
 - `kind|state|timeoutMs`: Browser waits or verification: exact text, element state or a boolean page predicate. verify executes predicates once and charges the script action budget.
-- `query|offset|maxChars`: Search and paginate rendered page text with browser_session read.
+- `query|offset|maxChars|limit`: Find controls by words with find (optional role and limit); search and paginate rendered text with read (offset and maxChars).
 - `reason`: request_help asks the user about a blocking verification challenge with a screenshot.
 - `path|times|count|width|height`: Local media and frame bounds.
 
@@ -1171,7 +1171,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `task_pipeline` — [`agent/extensions/lib/adaptive-workflows-impl.ts`](../agent/extensions/lib/adaptive-workflows-impl.ts) (line 550; literal)
 - `task_state` — [`agent/extensions/task-state.ts`](../agent/extensions/task-state.ts) (line 156; literal)
 - `todo` — [`agent/extensions/rpiv-todo/tool/types.ts`](../agent/extensions/rpiv-todo/tool/types.ts) (line 12; constant)
-- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 567; literal)
+- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 570; literal)
 - `ui_explore` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 528; factory)
 - `video_browser` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 109; factory)
 - `video_frames` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 160; factory)

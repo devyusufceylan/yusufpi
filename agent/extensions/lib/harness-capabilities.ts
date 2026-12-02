@@ -823,7 +823,7 @@ export const HARNESS_CAPABILITIES: readonly HarnessCapability[] = Object.freeze(
 			option("action", "Browser or media operation selected by the tool schema."),
 			option("session|tab|ref|frame", "Reuse owned browser handles and fresh DOM targets, including popup tabs and iframe ids."),
 			option("kind|state|timeoutMs", "Browser waits or verification: exact text, element state or a boolean page predicate. verify executes predicates once and charges the script action budget."),
-			option("query|offset|maxChars", "Search and paginate rendered page text with browser_session read."),
+			option("query|offset|maxChars|limit", "Find controls by words with find (optional role and limit); search and paginate rendered text with read (offset and maxChars)."),
 			option("reason", "request_help asks the user about a blocking verification challenge with a screenshot."),
 			option("path|times|count|width|height", "Local media and frame bounds."),
 		],

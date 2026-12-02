@@ -2084,8 +2084,8 @@
           "summary": "Browser waits or verification: exact text, element state or a boolean page predicate. verify executes predicates once and charges the script action budget."
         },
         {
-          "name": "query|offset|maxChars",
-          "summary": "Search and paginate rendered page text with browser_session read."
+          "name": "query|offset|maxChars|limit",
+          "summary": "Find controls by words with find (optional role and limit); search and paginate rendered text with read (offset and maxChars)."
         },
         {
           "name": "reason",
@@ -3575,7 +3575,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 567,
+        "line": 570,
         "kind": "literal"
       },
       {
@@ -3896,7 +3896,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 567,
+        "line": 570,
         "kind": "literal"
       },
       {

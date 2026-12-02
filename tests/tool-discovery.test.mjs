@@ -970,3 +970,18 @@ test('restored authored routing survives the first synthetic continuation and yi
  assert.ok(f.active().includes('video_project'));assert.ok(f.active().includes('image_generate'));
  assert.equal(f.executed(),0,'schema staging never executes a restored or newly selected tool');
 });
+
+test("a control looked for on a live page surfaces browser_session, a page source file does not", async () => {
+  const { intentBundleTools } = await import(pathToFileURL(path.resolve("agent/extensions/lib/tool-discovery.ts")).href);
+  for (const prompt of [
+    "find the checkout button on the page and tell me if it is disabled",
+    "where is the login link on this site?",
+    "locate the search field within the website",
+  ]) assert.ok(intentBundleTools(prompt).includes("browser_session"), prompt);
+  for (const prompt of [
+    "find the submit button in the page component and rename its handler",
+    "look for the menu element in the page template",
+    "find the tab in the page file that renders settings",
+    "find every link to the docs in the repository",
+  ]) assert.ok(!intentBundleTools(prompt).includes("browser_session"), prompt);
+});

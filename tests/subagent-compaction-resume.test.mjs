@@ -15,6 +15,7 @@ export function resolve(name, context, next) {
 }`), import.meta.url);
 
 const { buildCompactionResume, collectCompactionResume } = await import('../agent/extensions/pi-subagents/src/runs/background/compaction-resume.ts');
+const { readParallelHandoffManifest, recordParallelHandoffIntegration } = await import('../agent/extensions/pi-subagents/src/runs/shared/parallel-handoff.ts');
 const { updateActiveRunIndex } = await import('../agent/extensions/pi-subagents/src/runs/background/active-run-index.ts');
 const { updateTerminalRunIndex } = await import('../agent/extensions/pi-subagents/src/runs/background/terminal-run-index.ts');
 
@@ -70,7 +71,7 @@ test('ages round at half a minute and do not go negative', () => {
     'Still out: Reviewer (run-1, 0 min); Reviewer (run-2, 1 min); Reviewer (run-3, 2 min); Reviewer (run-4, 0 min)');
 });
 
-test('collector reads indexed status and manifests and falls back on a malformed manifest', (t) => {
+test('collector reads indexed status and manifests, keeps partly applied hand-offs and skips a malformed one', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'compaction-resume-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const asyncDirRoot = path.join(root, 'async');
@@ -102,18 +103,28 @@ test('collector reads indexed status and manifests and falls back on a malformed
   }
   addStatus('run-active', { state: 'queued', mode: 'single', steps: [{ index: 0, agent: 'Reviewer', status: 'pending' }] });
   const pending = addHandoff('run-pending', {}, { dismissed: true });
-  addHandoff('run-integrated', { integration: { manifestDigest: 'recorded', appliedChildIndexes: [0] } });
+  // Child 0 is the only one with changes: applying it resolves the hand-off,
+  // applying only the unchanged child 1 leaves it open.
+  const integrated = addHandoff('run-integrated');
+  recordParallelHandoffIntegration(integrated, readParallelHandoffManifest(integrated), [0]);
+  const partial = addHandoff('run-partial');
+  recordParallelHandoffIntegration(partial, readParallelHandoffManifest(partial), [1]);
   addHandoff('run-merged', { merge: { prNumber: 1 } });
   addHandoff('run-discarded', {}, { originalCleanup: 'partial' });
   addHandoff('run-missing', {}, { manifest: false });
   addHandoff('run-other', {}, { owner: 'other' });
   addHandoff('run-single', {}, { mode: 'single' });
   const collect = () => collectCompactionResume({ asyncDirRoot, sessionId, now: time });
+  const lines = collect().split('\n');
+  assert.equal(lines.length, 3);
+  assert.equal(lines[0], 'Still out: Reviewer (run-active, 0 min)');
+  assert.deepEqual(lines[1].replace('Worktree hand-offs not integrated: ', '').split('; ').sort(),
+    [`${pending} (2 children, 1 changed)`, `${partial} (2 children, 1 changed)`].sort());
+  assert.equal(lines[2], 'Use bg_wait for the first, worktree.integrate (check, then apply) for the second.');
+  fs.writeFileSync(pending, '{');
   assert.equal(collect(), [
     'Still out: Reviewer (run-active, 0 min)',
-    `Worktree hand-offs not integrated: ${pending} (2 children, 1 changed)`,
+    `Worktree hand-offs not integrated: ${partial} (2 children, 1 changed)`,
     'Use bg_wait for the first, worktree.integrate (check, then apply) for the second.',
   ].join('\n'));
-  fs.writeFileSync(pending, '{');
-  assert.equal(collect(), '');
 });
