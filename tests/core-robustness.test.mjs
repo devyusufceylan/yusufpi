@@ -224,7 +224,8 @@ test("new, forked, and rewritten session transcripts are private under a permiss
 		const dir = path.join(work, "private-sessions");
 		const session = SessionManager.create(work, dir);
 		session.appendMessage({ role: "user", content: "Synthetic test prompt", timestamp: 1 });
-		assert.equal(fs.existsSync(session.getSessionFile()), false);
+		// The first prompt reaches disk at once, so a crash before the first reply keeps it.
+		assert.equal(fs.statSync(session.getSessionFile()).mode & 0o777, 0o600);
 		session.appendMessage({ role: "assistant", content: [], timestamp: 2 });
 		session.appendCustomEntry("fixture", { ok: true });
 		assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
