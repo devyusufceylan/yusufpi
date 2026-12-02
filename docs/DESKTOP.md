@@ -60,7 +60,7 @@ The content lives in `desktop/renderer/architecture/map-data.mjs`. `tests/archit
 
 The desktop keeps a short log of its own trouble in `diagnostics.log` in the user-data folder: each start with the Electron and Node versions, uncaught errors, a window that stops responding, a renderer that exits and renderer errors. Keys, tokens and the home folder are removed before a line is written, and the file is rotated once at 512 KiB.
 
-The desktop workspace lives in Electron’s user-data folder (normally `~/.config/YunusPi` on Linux). **Settings → Open workspace data** opens the actual location. `workspace.json` stores project/session metadata; `transcripts/<session-id>/` holds core JSONL. Atomic metadata commits, coalesced draft writes and recoverable deletion protect against interrupted saves. Failed saves keep the draft in memory and report the error. Quit stops workers and flushes pending drafts.
+The desktop workspace lives in Electron’s user-data folder (normally `~/.config/YunusPi` on Linux). **Settings → Workspace data → Open folder** opens the actual location. `workspace.json` stores project/session metadata; `transcripts/<session-id>/` holds core JSONL. Atomic metadata commits, coalesced draft writes and recoverable deletion protect against interrupted saves. Failed saves keep the draft in memory and report the error. Quit stops workers and flushes pending drafts.
 
 Global harness credentials, tools, skills and existing state remain in `~/.pi/agent`. Project notes and source-linked vector indexes keep their existing owners and SQLite transaction/WAL behavior. The desktop does not create a competing memory database. Rebuildable vector indexes are retrieval aids, not authoritative session history.
 

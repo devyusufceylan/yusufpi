@@ -277,8 +277,21 @@ export function buildSessionContext(entries, leafId, byId) {
 function sessionContextFromPath(path) {
     const { thinkingLevel, model } = getSessionContextSettings(path);
     const contextEntries = contextEntriesFromPath(path);
-    const started = new Set(contextEntries.filter(entry => entry.type === "custom" && entry.customType === "tool-start-v1" && typeof entry.data?.toolCallId === "string").map(entry => entry.data.toolCallId));
-    const saved = contextEntries.flatMap(sessionEntryToContextMessages);
+    // A start marker belongs to the assistant message it follows: providers may reuse call ids across turns.
+    const saved = [];
+    const startedFor = new Map();
+    let owner = null;
+    for (const entry of contextEntries) {
+        if (entry.type === "custom" && entry.customType === "tool-start-v1") {
+            if (owner && typeof entry.data?.toolCallId === "string") startedFor.get(owner).add(entry.data.toolCallId);
+            continue;
+        }
+        for (const message of sessionEntryToContextMessages(entry)) {
+            saved.push(message);
+            if (message.role === "assistant") startedFor.set(owner = message, new Set());
+            else if (message.role === "user") owner = null;
+        }
+    }
     const messages = [];
     for (let i = 0; i < saved.length; i++) {
         const message = saved[i];
@@ -301,6 +314,7 @@ function sessionContextFromPath(path) {
             if (result.role !== "toolResult" || !calls.has(result.toolCallId)) unrelated.push(result);
             else if (!results.has(result.toolCallId)) results.set(result.toolCallId, result);
         }
+        const started = startedFor.get(message) ?? new Set();
         const batchStarted = [...calls.keys()].some(id => started.has(id));
         // Repair each batch at its original position without rewriting the transcript.
         for (const call of calls.values()) {

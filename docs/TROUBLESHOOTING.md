@@ -4,11 +4,11 @@ Start with `yunuspi doctor`. It prints the YunusPi version and platform, then li
 
 ## A provider keeps answering 429 or 503
 
-These are cooldown-class errors. The harness retries them inside a bounded two-minute window with a short delay between attempts, up to three retries by default. If the provider keeps returning the error for the whole window, the error message ends with `paused: <provider> kept answering with this error for 2 minutes; send a message to retry`. The session waits; send a message to try again. A cooldown longer than the remaining retry budget pauses with the same instruction. The retry boundary does not apply to other errors, which use the ordinary retry limit. Check the provider's status and quota before sending more work.
+These are cooldown-class errors. The harness retries them inside a two-minute window. Between attempts it waits the time the provider asks for, or up to 25 seconds when the provider names none. If the provider keeps returning the error for the whole window, the error message ends with `paused: <provider> kept answering with this error for 2 minutes; send a message to retry`. The session waits; send a message to try again. A cooldown longer than the remaining retry budget pauses with the same instruction. The retry boundary does not apply to other errors, which use the ordinary retry limit. Check the provider's status and quota before sending more work.
 
 ## A session stopped in the middle of a tool call
 
-The unfinished call is closed at its place in the history with the outcome the harness recorded: started and possibly effective, never started, or unknown for an older session. The agent checks the real state before retrying, and no tool is rerun on its own. The desktop offers **Continue turn** after an interrupted turn. See [sessions and recovery](SESSIONS-AND-RECOVERY.md).
+The unfinished call is closed at its place in the history with the outcome the harness recorded: started and possibly effective, never started, or unknown for an older session. The agent is told to check the real state before retrying, and no tool is rerun on its own. The desktop offers **Continue turn** after an interrupted turn. See [sessions and recovery](SESSIONS-AND-RECOVERY.md).
 
 ## Edits on Python or Markdown files appear slow
 
@@ -16,7 +16,7 @@ With context injection on, `pyright` for `.py` files and `markdownlint` for `.md
 
 ## The desktop misbehaves
 
-The desktop writes `diagnostics.log` in its user-data folder, normally `~/.config/YunusPi` on Linux. **Settings → Open workspace data** opens the folder. The log records each start with the Electron and Node versions, uncaught errors, a window that stops responding, a renderer that exits and renderer errors. Keys, tokens and the home folder are removed before a line is written, and the file is rotated once at 512 KiB. If a window's renderer stops, the window reloads once and reattaches to its sessions; a second failure shows "YunusPi window did not recover."
+The desktop writes `diagnostics.log` in its user-data folder, normally `~/.config/YunusPi` on Linux. **Settings → Workspace data → Open folder** opens it. The log records each start with the Electron and Node versions, uncaught errors, a window that stops responding, a renderer that exits and renderer errors. Strings that look like keys, tokens or passwords are masked and the home folder is shortened to `~` before a line is written, and the file is rotated once at 512 KiB. If a window's renderer stops, the window reloads once and reattaches to its sessions; a second failure shows "YunusPi window did not recover."
 
 ## A Linux-only tool is refused
 
