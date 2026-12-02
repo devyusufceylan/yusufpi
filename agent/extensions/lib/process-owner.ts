@@ -17,7 +17,7 @@
  * existed for a grace period. It therefore never outlives the last session,
  * and one session exiting never stops it under another.
  */
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
@@ -69,16 +69,31 @@ export function ensureOwnerRecord(): string | undefined {
 
 export function resetOwnerRecordForTests(): void { owner.record = undefined; requestedAt.clear(); }
 
+type ProcessRow = { ppid: number; pgid: number; identity: string };
+
+/** Parent, group and start identity of a pid. /proc gives all three on Linux;
+ * elsewhere (macOS) `ps` gives parent and group, and the identity stays empty
+ * because the reaper then checks liveness only (scripts/process-owner.sh). */
+export function processRow(pid: number, viaProc = existsSync("/proc/self")): ProcessRow | undefined {
+	if (viaProc) {
+		const fields = statFields(pid);
+		return fields ? { ppid: Number(fields[1]), pgid: Number(fields[2]), identity: fields[19] } : undefined;
+	}
+	const ps = spawnSync("ps", ["-o", "ppid=,pgid=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 });
+	const match = ps.status === 0 ? /^\s*(\d+)\s+(\d+)\s*$/.exec(ps.stdout) : null;
+	return match ? { ppid: Number(match[1]), pgid: Number(match[2]), identity: "" } : undefined;
+}
+
 /** Record a detached child's process group so it dies with this process.
- * Only a direct child that leads its own group is recorded (Linux), so an
+ * Only a direct child that leads its own group is recorded, so an
  * unrelated or recycled pid can never be listed for killing. */
-export function ownProcessGroup(pgid: number | undefined): void {
+export function ownProcessGroup(pgid: number | undefined, viaProc?: boolean): void {
 	if (!pgid) return;
-	const fields = statFields(pgid);
-	if (!fields || Number(fields[1]) !== process.pid || Number(fields[2]) !== pgid) return;
+	const row = processRow(pgid, viaProc);
+	if (!row || row.ppid !== process.pid || row.pgid !== pgid) return;
 	const path = ensureOwnerRecord();
 	if (!path) return;
-	try { appendFileSync(path, `${pgid} ${fields[19]}\n`); } catch { /* backstop only */ }
+	try { appendFileSync(path, `${pgid} ${row.identity}\n`); } catch { /* backstop only */ }
 }
 
 const requestedAt = owner.requestedAt;

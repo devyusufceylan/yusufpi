@@ -11,7 +11,8 @@ const scriptsSource = fileURLToPath(new URL('../agent/scripts/', import.meta.url
 const expectedMissing = 'YunusPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.';
 
 function setup(t) {
-  const agent = fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi launcher '));
+  // The launcher reports the resolved folder; on macOS the temp folder sits behind a /var -> /private/var link.
+  const agent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi launcher ')));
   t.after(() => fs.rmSync(agent, { recursive: true, force: true, maxRetries: 3 }));
   const scripts = path.join(agent, 'scripts');
   fs.mkdirSync(path.join(scripts, 'lib'), { recursive: true });

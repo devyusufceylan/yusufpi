@@ -87,6 +87,40 @@ test('only a direct child leading its own group is recorded for killing', { skip
   }
 });
 
+test('without /proc the group leader is recorded through ps and the reaper checks liveness only', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-ps-'));
+  const prior = process.env.PI_OWNER_DIR;
+  process.env.PI_OWNER_DIR = dir;
+  owner.resetOwnerRecordForTests();
+  const child = group(), sameGroup = spawn('sleep', ['60'], { stdio: 'ignore' });
+  try {
+    assert.deepEqual(owner.processRow(child, false), { ppid: process.pid, pgid: child, identity: '' });
+    assert.equal(owner.processRow(999999999, false), undefined);
+    owner.ownProcessGroup(1, false);
+    owner.ownProcessGroup(sameGroup.pid, false);
+    owner.ownProcessGroup(999999999, false);
+    owner.ownProcessGroup(child, false);
+    const lines = fs.readFileSync(path.join(dir, String(process.pid)), 'utf8').split('\n');
+    assert.deepEqual(lines.slice(1, -1), [`${child} `]);
+    if (linux) {
+      // The record the ps path writes must still be reaped: no identity means liveness only.
+      const record = path.join(dir, 'owner-record');
+      fs.writeFileSync(record, `\n${lines[1]}\n`);
+      const dead = spawn('sleep', ['0'], { stdio: 'ignore' });
+      await exited(dead);
+      const reaper = spawn('/bin/bash', [owner.OWNER_SCRIPT, 'reap', record, String(dead.pid), ''], { stdio: 'ignore' });
+      assert.equal(await exited(reaper), 0);
+      assert.equal(alive(child), false, 'a recorded group with an empty identity is stopped');
+    }
+  } finally {
+    try { process.kill(-child, 'SIGKILL'); } catch {}
+    sameGroup.kill('SIGKILL');
+    fs.rmSync(dir, { recursive: true, force: true });
+    owner.resetOwnerRecordForTests();
+    if (prior === undefined) delete process.env.PI_OWNER_DIR; else process.env.PI_OWNER_DIR = prior;
+  }
+});
+
 test('the Kompress client asks for its service after a failed request, never after a timeout', async () => {
   const filler = 'General background prose describes an ordinary workspace with assorted familiar concepts\nand broad introductory discussion for readers exploring the surrounding subject in a leisurely manner.';
   const raw = ['Deployment remains blocked until verification.', ...Array(9).fill(filler)].join('\n\n');

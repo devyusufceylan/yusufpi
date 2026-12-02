@@ -12,6 +12,12 @@ import { activePiProcesses } from '../agent/scripts/lib/active-core-processes.mj
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const source = path.join(repo, 'agent');
 const win32 = process.platform === 'win32';
+// Prints "Phase <name>: <seconds> s"; scripts/install-smoke.mjs lists these lines in the CI step summary.
+function phase(name, action) {
+  const started = performance.now();
+  try { return action(); }
+  finally { console.log(`Phase ${name}: ${((performance.now() - started) / 1000).toFixed(1)} s`); }
+}
 
 function inside(child, parent, paths = path) {
   const relative = paths.relative(parent, child);
@@ -91,6 +97,28 @@ export function writeWindowsShims(bin, execPath = process.execPath) {
   for (const name of ['yunuspi.cmd', 'pi.cmd']) fs.writeFileSync(path.join(bin, name), contents);
 }
 
+/** Linux keeps the bash launcher and GNU flock; Windows has .cmd shims; every other platform runs the Node launcher through a POSIX shim. */
+export const launcherKind = (platform = process.platform) => platform === 'linux' ? 'bash' : platform === 'win32' ? 'cmd' : 'node-shim';
+/** Only Linux takes the kernel flock; the pid-file session lease is the lock everywhere else. */
+export const usesSessionLease = (platform = process.platform) => platform !== 'linux';
+
+/** The Node is found again if the recorded one moved (Homebrew replaces its Cellar directory on upgrade). */
+export function writePosixNodeShims(bin, execPath = process.execPath) {
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  fs.writeFileSync(path.join(bin, 'yunuspi'), `#!/bin/sh
+self=$0
+while [ -h "$self" ]; do
+  link=$(readlink "$self")
+  case $link in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+AGENT=$(cd "$(dirname "$self")/.." && pwd -P) || exit 1
+NODE=${quote(execPath)}
+[ -x "$NODE" ] || NODE=$(command -v node) || { echo 'YunusPi cannot find Node.js; reinstall with node scripts/install.mjs.' >&2; exit 1; }
+exec "$NODE" "$AGENT/scripts/pi-launch.mjs" "$AGENT/runtime/core/coding-agent/dist/cli.js" "$@"
+`, { mode: 0o755 });
+  fs.symlinkSync('yunuspi', path.join(bin, 'pi'));
+}
+
 export async function renameForInstall(from, to, { platform = process.platform, rename = fs.renameSync, wait = delay } = {}) {
   for (let retries = 0; ; retries++) {
     try { rename(from, to); return; }
@@ -111,7 +139,9 @@ export function browserCache(source = process.env, platform = process.platform) 
   if (installed === '0') return '0';
   const cacheRoot = windows
     ? get('LOCALAPPDATA') || paths.join(os.homedir(), 'AppData', 'Local')
-    : get('XDG_CACHE_HOME') || paths.join(get('HOME') || os.homedir(), '.cache');
+    : platform === 'darwin'
+      ? paths.join(get('HOME') || os.homedir(), 'Library', 'Caches')
+      : get('XDG_CACHE_HOME') || paths.join(get('HOME') || os.homedir(), '.cache');
   return paths.resolve(get('INIT_CWD') || process.cwd(), installed || paths.join(cacheRoot, 'ms-playwright'));
 }
 function assertTree(directory, skipped = new Set(['node_modules', '__pycache__'])) {
@@ -338,7 +368,7 @@ assertIdleCore();
 // Stop replacements while a maintained launcher holds the installation's lease.
 // The inherited descriptor stays attached to the old directory after its rename.
 let release;
-if (existing && win32) {
+if (existing && usesSessionLease()) {
   assertAncestors(path.join(target, 'logs', 'harness-session.lease'));
   const { acquireExclusive } = await import('../agent/scripts/lib/session-lease.mjs');
   release = await acquireExclusive(target, { timeoutMs: 1000 });
@@ -422,22 +452,23 @@ try {
   fs.cpSync(path.join(repo, 'core'), path.join(runtime, 'core'), { recursive: true, filter: file => !path.relative(path.join(repo, 'core'), file).split(path.sep).some(part => ['node_modules', '__pycache__', 'dist', '.git'].includes(part)) });
   if (deps) {
     const { runNpm } = await import('./lib/npm.mjs');
-    const result = runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 });
+    const result = phase('npm ci', () => runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 }));
     if (result.error || result.status !== 0) throw Error(`Dependency install failed: ${result.error?.message ?? result.status}`);
-    const build = runNpm(['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } });
+    const build = phase('build:core', () => runNpm(['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } }));
     if (build.error || build.status !== 0) throw Error(`Owned core build failed: ${build.error?.message ?? build.status}`);
     if (fs.existsSync(path.join(runtime, 'desktop'))) {
-      const desktop = spawnSync(process.execPath, [path.join(runtime, 'scripts/setup-desktop.mjs'), ...(offline ? ['--offline', '--source-root', repo] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300_000 });
+      const desktop = phase('desktop runtime (Electron download)', () => spawnSync(process.execPath, [path.join(runtime, 'scripts/setup-desktop.mjs'), ...(offline ? ['--offline', '--source-root', repo] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300_000 }));
       if (desktop.error || desktop.status !== 0) throw Error(`Desktop runtime setup failed: ${desktop.error?.message ?? desktop.status}`);
     }
   }
   if (!win32) installModuleLinks(stage);
   const bin = path.join(stage, 'bin');
   fs.mkdirSync(bin);
-  if (win32) {
-    if (!fs.existsSync(path.join(stage, 'scripts/pi-launch.mjs'))) throw Error('Native Windows launcher is missing from the public agent tree.');
-    writeWindowsShims(bin);
-  } else {
+  const launcher = launcherKind();
+  if (launcher !== 'bash' && !fs.existsSync(path.join(stage, 'scripts/pi-launch.mjs'))) throw Error('The Node launcher is missing from the public agent tree.');
+  if (launcher === 'cmd') writeWindowsShims(bin);
+  else if (launcher === 'node-shim') writePosixNodeShims(bin);
+  else {
   const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
   fs.writeFileSync(path.join(stage, 'bin/yunuspi'), `#!/usr/bin/env bash
 set -euo pipefail

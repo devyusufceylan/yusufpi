@@ -152,7 +152,20 @@ test('isolation line is accurate for each platform', () => {
     readdir: () => [],
     nodeVersion: 'v24.21.0',
   });
-  assert.match(render(mac), /^Isolation: not available on macOS\. Commands need the Linux sandbox; use a Linux VM\.$/m);
+  assert.match(render(mac), /^Isolation: Seatbelt is missing \(\/usr\/bin\/sandbox-exec\)\. Commands will not start\.$/m);
+  assert.equal(mac.programs.find((program) => program.id === 'seatbelt').status, 'missing');
+  const sealed = probePrograms({
+    platform: 'darwin',
+    env: { HOME: FAKE_HOME },
+    run: fakeRun(baseRun),
+    exists: fakeExists(['/usr/bin/sandbox-exec']),
+    readdir: () => [],
+    nodeVersion: 'v24.21.0',
+  });
+  assert.match(render(sealed), /^Isolation: commands run inside Seatbelt \(sandbox-exec\)\.$/m);
+  assert.equal(installLine('blender', { platform: 'darwin' }), 'brew install --cask blender');
+  assert.equal(installLine('rg', { platform: 'darwin' }), 'brew install ripgrep');
+  assert.equal(installLine('seatbelt', { platform: 'darwin' }), null);
 });
 
 test('a missing required program gives exit code 1', () => {

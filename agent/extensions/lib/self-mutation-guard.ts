@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { seatbeltCommand } from "./seatbelt-profile.ts";
 
 /** A path component separator: both `\\` and `/` on Windows, where either names the same folder. */
 const PATH_SPLIT = path.sep === "\\" ? /[\\/]/ : path.sep;
@@ -418,11 +419,19 @@ export function guardedCommand(
     })) throw new Error(WINDOWS_HARNESS_REFUSAL);
     return { command, args: [...args] };
   }
+  const readyToken = options.mountedReady ? randomBytes(16).toString("hex") : undefined;
+  if (platform === "darwin") {
+    if (options.readyPipe)
+      throw new Error("The readiness pipe needs the Linux wrapper; macOS commands announce admission on stdout. No command was started.");
+    return {
+      ...seatbeltCommand([HARNESS_ROOT, ...PROTECTED_MUTATION_ROOTS], command, args, { readyToken }),
+      ...(readyToken ? { readyStdoutPrefix: Buffer.from(`\x1e${readyToken}\n`) } : {}),
+    };
+  }
   if (platform !== "linux")
     throw new Error(
-      "Harness write isolation requires Linux bubblewrap. Use the documented WSL2/Linux VM runtime. No unisolated command was started.",
+      "Harness write isolation requires Linux bubblewrap or macOS Seatbelt. Use the documented WSL2/Linux VM runtime. No unisolated command was started.",
     );
-  const readyToken = options.mountedReady ? randomBytes(16).toString("hex") : undefined;
   return {
     command: "/usr/bin/python3",
     args: [

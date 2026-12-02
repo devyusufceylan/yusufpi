@@ -554,12 +554,14 @@ async function main() {
   }
   const installedRuntime = path.join(AGENT_DIR, "runtime/core/coding-agent");
   if (fs.existsSync(installedRuntime)) {
-    // Windows has a .cmd shim that hands the installed core to the Node launcher; Linux has the Bash launcher.
+    // Windows has a .cmd shim and macOS a POSIX shim that hand the installed core to the Node launcher; Linux has the Bash launcher.
     const windows = process.platform === "win32";
     const launcher = path.join(AGENT_DIR, "bin", windows ? "yunuspi.cmd" : "yunuspi");
     const selectsOwnedCore = windows
       ? '"%~dp0..\\scripts\\pi-launch.mjs" "%~dp0..\\runtime\\core\\coding-agent\\dist\\cli.js"'
-      : 'YUNUSPI_CORE_ROOT="$AGENT/runtime/core/coding-agent"';
+      : process.platform === "linux"
+        ? 'YUNUSPI_CORE_ROOT="$AGENT/runtime/core/coding-agent"'
+        : '"$AGENT/scripts/pi-launch.mjs" "$AGENT/runtime/core/coding-agent/dist/cli.js"';
     if (fs.existsSync(launcher) && fs.readFileSync(launcher, "utf8").includes(selectsOwnedCore))
       ok("YunusPi launcher selects the installation-owned core");
     else bad("YunusPi launcher missing or drifted; reinstall the reviewed source");
@@ -1002,8 +1004,8 @@ try {
 } catch {
   /* direct invocation must acquire the lock */
 }
-if (process.platform === "win32") {
-  // No flock on Windows. The session lease (pid files) is the lock there: a
+if (process.platform !== "linux") {
+  // No flock outside Linux. The session lease (pid files) is the lock there: a
   // repair holds it exclusively and is deferred while a session is live.
   (async () => {
     let release;

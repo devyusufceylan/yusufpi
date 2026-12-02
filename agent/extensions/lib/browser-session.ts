@@ -57,7 +57,12 @@ export function isolatedBrowserEnvironment(
   const installed = source.PLAYWRIGHT_BROWSERS_PATH;
   const binaryCache = installed === "0" ? "0" : path.resolve(
     source.INIT_CWD || process.cwd(),
-    installed || path.join(source.XDG_CACHE_HOME || path.join(source.HOME || os.homedir(), ".cache"), "ms-playwright"),
+    installed || path.join(
+      platform === "darwin"
+        ? path.join(source.HOME || os.homedir(), "Library", "Caches")
+        : source.XDG_CACHE_HOME || path.join(source.HOME || os.homedir(), ".cache"),
+      "ms-playwright",
+    ),
   );
   const inherited = Object.fromEntries(
     ["PATH", "LANG", "LC_ALL", "PI_RENDER_BROWSER_CHANNEL", ...(visible ? ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR"] : [])]
@@ -499,9 +504,9 @@ export function registerBrowserSession(pi: any) {
           return rejected("duplicate-alias", "That session alias or handle is already open in this agent. Reuse it, close it, or choose a different alias.");
         if (sessions.size + opening >= 2)
           throw Error("Two browser sessions already open; close one first");
-        if (process.platform !== "linux" && process.platform !== "win32")
+        if (process.platform !== "linux" && process.platform !== "win32" && process.platform !== "darwin")
           throw Error(
-            "Isolated browser process cleanup currently requires Linux or Windows",
+            "Isolated browser process cleanup currently requires Linux, macOS or Windows",
           );
         const mode = p.connectionMode ?? (p.cdpUrl ? "cdp" : "isolated");
         if ((mode === "user" || mode === "cdp") && !p.cdpUrl) {

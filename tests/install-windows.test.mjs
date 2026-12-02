@@ -46,7 +46,8 @@ test('uses the harness Playwright cache and handles Windows environment casing',
   assert.equal(browserCache({ localAppData: base }, 'win32'), path.win32.join(base, 'ms-playwright'));
   assert.equal(browserCache({ Playwright_Browsers_Path: 'cache', Init_Cwd: base }, 'win32'), path.win32.join(base, 'cache'));
   assert.equal(browserCache({ Playwright_Browsers_Path: '0' }, 'win32'), '0');
-  assert.equal(browserCache({ XDG_CACHE_HOME: os.tmpdir() }, process.platform === 'win32' ? 'darwin' : 'linux'), path.join(os.tmpdir(), 'ms-playwright'));
+  assert.equal(browserCache({ XDG_CACHE_HOME: os.tmpdir() }, 'linux'), path.join(os.tmpdir(), 'ms-playwright'));
+  assert.equal(browserCache({ HOME: os.tmpdir() }, 'darwin'), path.join(os.tmpdir(), 'Library', 'Caches', 'ms-playwright'));
 });
 
 test('uses absolute junctions on Windows and relative symlinks on Linux', () => {

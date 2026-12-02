@@ -3266,7 +3266,7 @@
       {
         "name": "browser_session",
         "source": "agent/extensions/lib/browser-session.ts",
-        "line": 269,
+        "line": 274,
         "kind": "literal"
       },
       {
@@ -3698,7 +3698,7 @@
       {
         "name": "browser_session",
         "source": "agent/extensions/lib/browser-session.ts",
-        "line": 269,
+        "line": 274,
         "kind": "literal"
       },
       {
@@ -4147,7 +4147,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 689,
+      "sourceFiles": 690,
       "registrationSites": 64,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 81,
@@ -4938,6 +4938,10 @@
       },
       {
         "path": "agent/extensions/lib/rpc-report.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/seatbelt-profile.ts",
         "exists": true
       },
       {

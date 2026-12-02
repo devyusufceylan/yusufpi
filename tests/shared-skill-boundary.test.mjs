@@ -69,10 +69,11 @@ function fixture() {
     path.join(harness, "agent/settings.json"),
     JSON.stringify({ skills: [shared, future] }),
   );
-  fs.copyFileSync(
-    path.join(agent, "extensions/lib/self-mutation-guard.ts"),
-    path.join(harness, "agent/extensions/lib/self-mutation-guard.ts"),
-  );
+  for (const name of ["self-mutation-guard.ts", "seatbelt-profile.ts"])
+    fs.copyFileSync(
+      path.join(agent, "extensions/lib", name),
+      path.join(harness, "agent/extensions/lib", name),
+    );
   fs.copyFileSync(
     path.join(agent, "scripts/harness-readonly-exec.py"),
     path.join(harness, "agent/scripts/harness-readonly-exec.py"),
