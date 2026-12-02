@@ -418,11 +418,14 @@ function realReaddir(dir) {
 function findPackageVersion(startDir) {
     let dir = path.resolve(startDir);
     for (;;) {
-        try {
-            const parsed = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-            if (parsed && parsed.name === "yunuspi") return parsed.version || null;
-        } catch {
-            // No readable manifest here; keep walking up.
+        // A checkout has the manifest beside agent/; an installation keeps it under runtime/.
+        for (const manifest of [path.join(dir, "package.json"), path.join(dir, "runtime", "package.json")]) {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(manifest, "utf8"));
+                if (parsed && parsed.name === "yunuspi") return parsed.version || null;
+            } catch {
+                // No readable manifest here; keep looking.
+            }
         }
         const parent = path.dirname(dir);
         if (parent === dir) return null;
