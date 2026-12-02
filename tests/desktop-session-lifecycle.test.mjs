@@ -62,7 +62,7 @@ test('a renderer crash reloads once and a second crash reports failed recovery',
 
 function startupRenderer() {
   const app = readFileSync(new URL('../desktop/renderer/app.js', import.meta.url), 'utf8');
-  const renderer = [['function clearHistoryReplay(', '// Under the transcript'], ['async function deliver(', '// The goal this session']]
+  const renderer = [['function clearHistoryReplay(', "// The dock's status line."], ['async function deliver(', '// The goal this session']]
     .map(([start, end]) => app.slice(app.indexOf(start), app.indexOf(end))).join('\n');
   const startup = Promise.withResolvers();
   const historyResponses = [];

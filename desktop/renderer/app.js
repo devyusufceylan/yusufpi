@@ -4,6 +4,8 @@ import { readCommand, goalFromStatus } from './command-lens.mjs';
 import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, formatContext, formatPrices, modelRow, rankModels, readTeam, routeIsSaved, teamOptions } from './team-settings.mjs';
 import { initSlices } from './slices.mjs';
 import { motion } from './motion.mjs';
+import { describeTurn, counterText, countdownLeft, isLive, lineName } from './status-line.mjs';
+import { createTicker, watchWindowPause } from './ticker.mjs';
 import { createArchitecture } from './architecture/index.mjs';
 
 const architecture = createArchitecture();
@@ -90,7 +92,16 @@ function sessionMark(session) {
 }
 const sessionMeta = node => [node.dataset.lead, since(Number(node.dataset.at))].filter(Boolean).join(' · ');
 const refreshMeta = () => { for (const node of document.querySelectorAll('.session-meta[data-at]')) node.textContent = sessionMeta(node); };
-setInterval(refreshMeta, 30_000);
+// Relative times need a refresh only while someone can see them; a hidden window does no work and catches up on return.
+let metaTimer;
+function scheduleMeta() {
+  clearTimeout(metaTimer);
+  if (document.hidden) return;
+  metaTimer = setTimeout(() => { refreshMeta(); scheduleMeta(); }, 30_000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMeta(); scheduleMeta(); });
+scheduleMeta();
+watchWindowPause();
 function renderSidebar() {
   if (activeId) unseen.delete(activeId);
   const query = $('session-search').value.trim().toLocaleLowerCase();
@@ -194,12 +205,12 @@ function renderChrome() {
   const turnStatus = $('turn-status');
   turnStatus.hidden = !busy;
   motion.setWorking(turnStatus, busy ? `${activeId}:${state?.turnStarted ?? ''}` : null);
+  renderTurnLine();
   motion.watchWelcome($('welcome'));
   renderGoal();
-  renderTurnStatus();
   const error = state?.error || '';
-  $('session-error').hidden = !error || session?.turnState === 'interrupted'; $('session-error').querySelector('span').textContent = strip(error);
-  $('interrupted-turn').hidden = session?.turnState !== 'interrupted' || busy || opening;
+  // A failure stays visible while the turn is marked interrupted: the status line says what happened to the turn, the banner why.
+  $('session-error').hidden = !error; $('session-error').querySelector('span').textContent = strip(error);
   const update = session?.versionTransition;
   $('session-update').hidden = !update;
   $('session-update').textContent = update ? `YunusPi updated from ${update.from} to ${update.to}.` : '';
@@ -208,12 +219,16 @@ function renderChrome() {
   $('peer-indicator').title = 'Same-project sessions share coordination notices and project memory.';
   $('session-caption').textContent = state?.sending ? 'Sending…' : busy ? 'Enter steers the running turn · Alt Enter queues for after it · Esc to stop' : session ? 'Enter to send · Shift Enter for a new line' : 'Local files · persistent project memory';
   const stats = state?.stats;
-  $('usage-caption').textContent = stats ? `${Number(stats.tokens?.total || 0).toLocaleString()} tokens · ${costText(stats)}` : '';
+  // A `~` in the cost label marks an estimate: say so in the tooltip and to a screen reader. Token totals are measured.
+  const usage = $('usage-caption'), estimated = Boolean(stats) && String(stats.costLabel ?? '').includes('~');
+  usage.textContent = stats ? `${Number(stats.tokens?.total || 0).toLocaleString()} tokens · ${costText(stats)}` : '';
+  usage.title = estimated ? 'The cost is estimated' : '';
+  if (estimated) usage.append(element('span', 'sr-only', ' (estimated)'));
   const eaten = stats?.contextUsage?.percent, pie = $('context-pie');
   pie.hidden = !(typeof eaten === 'number' && Number.isFinite(eaten));
   if (!pie.hidden) {
     const used = Math.round(Math.min(100, Math.max(0, eaten)));
-    pie.style.setProperty('--eaten', String(used)); pie.title = `Context ${used}% used`; pie.setAttribute('aria-label', pie.title);
+    pie.style.setProperty('--eaten', String(used)); pie.title = `Context about ${used}% used (estimated)`; pie.setAttribute('aria-label', pie.title);
   }
   const recovered = state?.recoveredInput?.length ?? 0;
   $('review-recovered').hidden = !recovered;
@@ -312,15 +327,44 @@ async function openSession(id, reload = false) {
     if (pendingView.replay === replay) clearHistoryReplay(pendingView);
   }
 }
-// Under the transcript while a turn runs: that it is working and for how long. The step itself is the
-// last row of the block above, said in the present.
-function renderTurnStatus() {
-  const state = activeId ? conversations.get(activeId) : null;
-  if (!state || $('turn-status').hidden) return;
-  const doing = state.compacting ? 'Making room in context' : state.retrying ? `Retrying · ${state.retrying}` : 'Working';
-  $('turn-status').lastElementChild.textContent = [doing, state.busy ? duration(Date.now() - state.turnStarted) : ''].filter(Boolean).join(' · ');
+// The dock's status line. The words change only with the state, so the live region announces states; the counter
+// beside them is repainted by the shared ticker, and only while the line has something that counts.
+let turnLine = null, turnLineKey = '', turnFade;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const ticker = createTicker(() => paintTurnLine());
+function paintTurnLine() {
+  const now = Date.now();
+  $('turn-counter').textContent = counterText(turnLine, now);
+  for (const node of document.querySelectorAll('.tool-time[data-since]')) node.textContent = duration(now - Number(node.dataset.since));
+  if (turnLine?.kind === 'retrying') $('turn-mark').style.setProperty('--sweep', `${Math.round(countdownLeft(turnLine, now) * 360)}deg`);
 }
-setInterval(renderTurnStatus, 1000);
+function drawTurnLine() {
+  const line = turnLine;
+  $('turn-line').toggleAttribute('data-empty', !line);
+  $('turn-line').dataset.kind = line?.kind ?? '';
+  $('turn-mark').dataset.state = line?.kind ?? '';
+  $('turn-text').textContent = line?.text ?? '';
+  $('turn-detail').textContent = line?.detail ? `· ${line.detail}` : '';
+  $('continue-turn').hidden = !line?.action;
+  $('turn-line-body').removeAttribute('data-fading');
+  paintTurnLine();
+}
+function renderTurnLine() {
+  const state = activeId ? conversations.get(activeId) : null, session = current();
+  const busy = Boolean(state?.busy || workspace.runtime.find(r => r.id === activeId)?.busy);
+  const waiting = Boolean(activeId) && (modalOwner?.sessionId === activeId || extensionQueue.some(request => request.sessionId === activeId));
+  turnLine = activeId ? describeTurn({ state, session, busy, opening, waiting, goalPaused: goalPaused() }) : null;
+  const key = turnLine ? `${turnLine.kind}|${turnLine.text}|${turnLine.detail ?? ''}|${turnLine.action ?? ''}` : '';
+  if (key !== turnLineKey) {
+    const first = !turnLineKey || !key;
+    turnLineKey = key;
+    clearTimeout(turnFade);
+    // A 200 ms cross-fade: the old words leave in the first half and the new ones arrive in the second.
+    if (first || reducedMotion.matches) drawTurnLine();
+    else { $('turn-line-body').dataset.fading = ''; turnFade = setTimeout(drawTurnLine, 100); }
+  } else paintTurnLine();
+  ticker.set(busy || isLive(turnLine));
+}
 function refreshStats(id) {
   const state = conversationOf(id);
   return api.stats(id).then(stats => { if (stats && conversations.get(id) === state) { state.stats = stats; if (activeId === id) { renderChrome(); renderContext(); } } }).catch(() => {});
@@ -454,7 +498,11 @@ function renderMessage(message, existing) {
       const target = ['read', 'edit'].includes(line.kind) ? line.detail.split(', ').map(path => shortPath(path)).join(', ') : line.detail;
       title.append(element('b', 'tool-verb', line.verb)); if (target) { const detail = element('span', line.code ? 'tool-detail code' : 'tool-detail', target); if (target !== line.detail) detail.title = line.detail; title.append(detail); }
       summary.append(icon(toolIcon(message.name)), title);
-      summary.append(element('small', 'tool-time', took));
+      // A tool that is running counts its own time; the shared ticker repaints it every second until it ends.
+      const counting = message.status === 'running' && Number.isFinite(message.startedAt) && conversationOf(activeId).busy;
+      const time = element('small', 'tool-time', counting ? duration(Date.now() - message.startedAt) : took);
+      if (counting) time.dataset.since = String(message.startedAt);
+      summary.append(time);
       if (trouble) summary.append(element('span', 'tool-trouble', trouble));
       summary.setAttribute('aria-label', `${line.verb} ${line.detail}, ${message.status === 'error' ? `failed${trouble ? `: ${trouble}` : ''}` : message.status}`);
     }
@@ -718,6 +766,7 @@ async function deliver(id, message, images, reading, restoreDraft, later = false
 // The goal this session holds: the goal extension's live status line (see goalStatusText) once its runtime
 // runs, and before that the last goal snapshot in the saved transcript, so a reopened session shows it at once.
 const goalOf = id => !id ? null : workspace.runtime.some(r => r.id === id && r.status === 'ready') ? goalFromStatus(viewOf(id).widgets.get('goal')) : viewOf(id).savedGoal ?? null;
+const goalPaused = () => goalOf(activeId)?.status === 'paused';
 function renderGoal() {
   const id = activeId, goal = goalOf(id), runtime = workspace.runtime.find(r => r.id === id);
   $('goal-strip').hidden = !goal;
@@ -786,6 +835,7 @@ async function updateLens() {
 function closeModal(cancelled = true) {
   clearTimeout(modalTimer); modalTimer = null;
   const cancel = modalCancel; modalCancel = null; modalOwner = null; modelsRefresh = null;
+  renderTurnLine();
   $('dialog').classList.remove('wide', 'settings');
   if ($('dialog').open) $('dialog').close();
   $('dialog-content').replaceChildren();
@@ -1407,6 +1457,7 @@ function showNextExtension() {
     }
   }, () => respond({ cancelled: true }));
   modalOwner = { sessionId, requestId: event.id };
+  renderTurnLine();
   if (event.timeout) modalTimer = setTimeout(() => { if (modalOwner?.requestId === event.id && $('dialog').open) closeModal(); }, Math.min(event.timeout, 2_147_483_647));
 }
 function extensionRequest(sessionId, event, sequence) {
@@ -1555,6 +1606,7 @@ $('continue-turn').onclick = () => {
   if (!activeId) return;
   const id = activeId, button = $('continue-turn');
   button.disabled = true;
+  conversationOf(id).resuming = true; renderTurnLine();
   void tryAction(async () => {
     await api.continueTurn(id);
     if (activeId === id) await openSession(id, true);

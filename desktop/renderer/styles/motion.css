@@ -221,8 +221,8 @@
 @keyframes motion-ask-turn { from { opacity: 0; transform: rotate(-12deg); } }
 
 .hero-rat:where([data-idle="float"]) { animation-name: ratFloat; }
-.hero-rat:where([data-idle="nibble"]) { animation: motion-rat-nibble 4s var(--ease) infinite; }
-.hero-rat:where([data-idle="hop"]) { animation: motion-rat-hop 5s var(--ease) infinite; }
+.hero-rat:where([data-idle="nibble"]) { animation: motion-rat-nibble 4s var(--ease) 1; }
+.hero-rat:where([data-idle="hop"]) { animation: motion-rat-hop 5s var(--ease) 1; }
 
 @keyframes motion-rat-nibble {
   0%, 81%, 100% { transform: none; }
@@ -241,4 +241,187 @@
   .working-mark[data-motion-fading] { opacity: 1; }
   .working-mark[data-variant="steam"] > i { opacity: 1; }
   .working-mark[data-variant="pi"] > i:first-child::before { content: 'π'; }
+}
+
+/* State marks of the status line. One family from the pie and the crumb: a sliced ring for the models' work,
+   crumbs for the rat's, the accent for the person's turn. One motion idea per state; a state that has ended is still. */
+@property --sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 360deg;
+}
+
+.state-mark {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.state-mark::before,
+.state-mark::after,
+.state-mark > b {
+  position: absolute;
+  display: none;
+  content: "";
+}
+
+/* Thinking, working, resuming: a ring with three slices that breathe. */
+.state-mark:is([data-state="thinking"], [data-state="working"], [data-state="resuming"])::before {
+  display: block;
+  inset: 0;
+  border: 1.5px solid var(--mark-ink, var(--rat));
+  border-radius: 50%;
+}
+
+.state-mark:is([data-state="thinking"], [data-state="working"], [data-state="resuming"])::after {
+  display: block;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--mark-ink, var(--rat)) 0 50deg, transparent 0 120deg);
+  animation: mark-breathe 2.4s ease-in-out infinite;
+}
+
+.state-mark[data-state="working"] { --mark-ink: var(--crust); }
+.state-mark[data-state="resuming"]::after { animation-duration: 3.6s; }
+
+@keyframes mark-breathe {
+  0%, 100% { opacity: .5; transform: scale(.72); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+/* Writing: crumbs that arrive one after another, the cadence of text. */
+.state-mark[data-state="writing"] > b {
+  display: block;
+  top: 6px;
+  width: 4px;
+  height: 4px;
+  background: var(--crust);
+  transform: rotate(45deg);
+  animation: mark-crumb 1.2s var(--ease) infinite;
+}
+
+.state-mark[data-state="writing"] > b:nth-child(1) { left: 1px; }
+.state-mark[data-state="writing"] > b:nth-child(2) { left: 6px; animation-delay: .15s; }
+.state-mark[data-state="writing"] > b:nth-child(3) { left: 11px; animation-delay: .3s; }
+
+@keyframes mark-crumb {
+  0%, 70%, 100% { opacity: .3; }
+  25% { opacity: 1; }
+}
+
+/* Running a tool: one crumb travels along a track. */
+.state-mark[data-state="tool"]::before {
+  display: block;
+  left: 0;
+  right: 0;
+  top: 7.5px;
+  height: 1px;
+  background: var(--line);
+}
+
+.state-mark[data-state="tool"] > b:first-child {
+  display: block;
+  top: 5.5px;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  background: var(--crust);
+  transform: translateX(0) rotate(45deg);
+  animation: mark-travel 1.4s var(--ease) infinite alternate;
+}
+
+@keyframes mark-travel {
+  to { transform: translateX(11px) rotate(45deg); }
+}
+
+/* Waiting for you: a still ring around one slice, with a single slow pulse when it appears. */
+.state-mark[data-state="waiting"]::before {
+  display: block;
+  inset: 0;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  animation: mark-ask 1.8s ease-in-out 1;
+}
+
+.state-mark[data-state="waiting"]::after {
+  display: block;
+  inset: 3.5px;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) 0 90deg, transparent 0);
+}
+
+@keyframes mark-ask {
+  50% { opacity: .4; transform: scale(1.3); }
+}
+
+/* Retrying: the countdown itself, a pie that closes as the wait runs out. */
+.state-mark[data-state="retrying"]::before {
+  display: block;
+  inset: 1px;
+  border-radius: 50%;
+  background: conic-gradient(var(--warning) 0 var(--sweep), var(--line) 0);
+  transition: --sweep 1s linear;
+}
+
+/* Making room in context: the crust pie, taking a smaller bite of the sheet. */
+.state-mark[data-state="compacting"]::before {
+  display: block;
+  inset: 1px;
+  border-radius: 50%;
+  background: conic-gradient(var(--crust) 0 270deg, var(--line) 0);
+  animation: mark-breathe 2.4s ease-in-out infinite;
+}
+
+/* Ended turns do not move. */
+.state-mark[data-state="done"]::before {
+  display: block;
+  inset: 1px;
+  border-radius: 50%;
+  background: var(--success);
+}
+
+.state-mark[data-state="stopped"]::before {
+  display: block;
+  inset: 4px;
+  background: var(--muted);
+}
+
+.state-mark[data-state="interrupted"]::before {
+  display: block;
+  inset: 1px;
+  border-radius: 50%;
+  background: conic-gradient(var(--warning) 0 270deg, transparent 0);
+}
+
+.state-mark[data-state="failed"]::before {
+  display: block;
+  inset: 3px;
+  background: var(--danger);
+  transform: rotate(45deg);
+}
+
+.state-mark[data-state="paused"] > b:nth-child(-n+2) {
+  display: block;
+  top: 3px;
+  width: 3px;
+  height: 10px;
+  background: var(--muted);
+}
+
+.state-mark[data-state="paused"] > b:nth-child(1) { left: 3px; }
+.state-mark[data-state="paused"] > b:nth-child(2) { left: 10px; }
+
+/* A hidden or unfocused window holds every loop where it is. */
+.is-paused *,
+.is-paused *::before,
+.is-paused *::after { animation-play-state: paused !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .state-mark,
+  .state-mark::before,
+  .state-mark::after,
+  .state-mark > b,
+  .turn-line-body { animation: none !important; transition: none !important; }
 }

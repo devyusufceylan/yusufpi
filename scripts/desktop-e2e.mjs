@@ -933,7 +933,9 @@ try {
   const workerPid = Number(fs.readFileSync(crashToolPid, 'utf8'));
   strictAssert.equal(fs.readlinkSync(`/proc/${workerPid}/cwd`), alpha);
   process.kill(workerPid, 'SIGKILL');
-  await page.getByText('The last turn was interrupted.', { exact: true }).waitFor();
+  await page.locator('#turn-text', { hasText: 'Interrupted' }).waitFor();
+  await page.locator('#session-error').waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#continue-turn').isVisible(), true, 'the worker failure and the interrupted turn are both visible');
   await page.getByRole('button', { name: 'Recovered messages (1)' }).waitFor();
   assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
   const recoveryScreenshot = path.join(output, 'desktop-interrupted-turn.png');
@@ -982,7 +984,99 @@ try {
   await page.locator('.composer-zone').screenshot({ path: versionScreenshot });
   report.screenshots.push(versionScreenshot);
   check('an older workspace reopens the session and displays the version change');
+
+  // Status line: every state is driven through the renderer's real event channel, as the worker would send it.
+  let sequence = 1_000_000;
+  const inject = event => electron.evaluate(({ BrowserWindow }, value) => BrowserWindow.getAllWindows()[0].webContents.send('yunuspi:event', value), { type: 'agent', sessionId: crashed.id, event, sequence: sequence++ });
+  const line = async (name, kind, text, { shot = true } = {}) => {
+    await page.locator(`#turn-mark[data-state="${kind}"]`).waitFor({ timeout: 5000 });
+    await page.waitForFunction(expected => document.getElementById('turn-text').textContent === expected && !document.getElementById('turn-line-body').hasAttribute('data-fading'), text);
+    assert.equal(await page.locator('#turn-line-body').getAttribute('aria-live'), 'polite');
+    if (!shot) return;
+    const file = path.join(output, `desktop-state-${name}.png`);
+    await page.locator('.composer-zone').screenshot({ path: file }); report.screenshots.push(file);
+  };
+  const assistant = (content, extra = {}) => ({ role: 'assistant', content, timestamp: Date.now(), ...extra });
+  await inject({ type: 'agent_start' });
+  await line('working', 'working', 'Working');
+  await inject({ type: 'message_start', message: assistant([]) });
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Weighing the options.' } });
+  await line('thinking', 'thinking', 'Thinking');
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 1, delta: 'Here is the plan.' } });
+  await line('writing', 'writing', 'Writing');
+  await inject({ type: 'message_end', message: assistant([{ type: 'text', text: 'Here is the plan.' }]) });
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-1', toolName: 'bash', args: { command: 'sleep 3' } });
+  await line('tool', 'tool', 'Running bash');
+  await page.waitForFunction(() => /^[2-9] s$/.test(document.querySelector('.tool-time[data-since]')?.textContent ?? ''), undefined, { timeout: 6000 });
+  check('a running tool row counts its own seconds');
+  assert.match(await page.locator('#turn-counter').textContent(), /^\d+ s$/);
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-2', toolName: 'read', args: { path: 'a.txt' } });
+  await inject({ type: 'tool_execution_start', toolCallId: 'state-3', toolName: 'grep', args: { pattern: 'x' } });
+  await line('tools', 'tool', 'Running 3 tools');
+  for (const id of ['state-1', 'state-2', 'state-3']) await inject({ type: 'tool_execution_end', toolCallId: id, toolName: 'bash', result: { content: [{ type: 'text', text: 'ok' }] } });
+  await page.waitForFunction(() => document.querySelector('.tool-time[data-since]') === null);
+  await inject({ type: 'auto_compaction_start' });
+  await line('compacting', 'compacting', 'Making room in context');
+  await inject({ type: 'auto_compaction_end' });
+  await inject({ type: 'auto_retry_start', attempt: 2, maxAttempts: 5, delayMs: 6000, errorMessage: '429 Too Many Requests' });
+  await line('retrying', 'retrying', 'Retrying');
+  assert.match(await page.locator('#turn-line-body').textContent(), /Retrying\s*in [3-6] s\s*· attempt 2 of 5, rate limit/);
+  const sweepBefore = await page.locator('#turn-mark').evaluate(node => node.style.getPropertyValue('--sweep'));
+  await page.waitForFunction(before => document.getElementById('turn-mark').style.getPropertyValue('--sweep') !== before, sweepBefore, { timeout: 4000 });
+  check('the retry countdown closes its wedge each second without a new announcement');
+  await inject({ type: 'auto_retry_end' });
+  await inject({ type: 'extension_ui_request', id: 'state-ask', method: 'confirm', title: 'Run the migration?', message: 'It changes three tables.' });
+  await line('waiting', 'waiting', 'Waiting for you', { shot: false });
+  await page.screenshot({ path: path.join(output, 'desktop-state-waiting.png') }); report.screenshots.push('desktop-state-waiting.png');
+  await inject({ type: 'extension_ui_closed', id: 'state-ask' });
+  await page.locator('#dialog').waitFor({ state: 'hidden' });
+  await inject({ type: 'message_update', assistantMessageEvent: { type: 'thinking_delta', contentIndex: 0, delta: 'Again.' } });
+  await line('thinking-again', 'thinking', 'Thinking', { shot: false });
+  // Reduced motion: still marks, the same words.
+  await page.emulateMedia({ reducedMotion: 'reduce', ...(scheme && { colorScheme: scheme }) });
+  const mark = () => page.locator('#turn-mark').evaluate(node => ({ name: getComputedStyle(node, '::after').animationName, play: getComputedStyle(node, '::after').animationPlayState }));
+  assert.equal((await mark()).name, 'none');
+  await page.screenshot({ path: path.join(output, 'desktop-state-reduced-motion.png'), clip: { ...(await page.locator('.composer-zone').boundingBox()) } }); report.screenshots.push('desktop-state-reduced-motion.png');
+  await page.emulateMedia({ reducedMotion: 'no-preference', ...(scheme && { colorScheme: scheme }) });
+  assert.ok((await mark()).name !== 'none', 'live marks move again');
+  // A hidden window holds its loops.
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-paused')), true);
+  assert.equal((await mark()).play, 'paused');
+  await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
+  check('every live state shows its words and mark, reduced motion stills the marks and a hidden window pauses them');
+  await inject({ type: 'agent_end', messages: [assistant([{ type: 'text', text: 'Done.' }], { stopReason: 'stop' })] });
+  await line('done', 'done', 'Done');
+  await inject({ type: 'agent_start' });
+  await inject({ type: 'agent_end', aborted: true, messages: [] });
+  await line('stopped', 'stopped', 'Stopped');
+  await inject({ type: 'agent_start' });
+  await inject({ type: 'agent_end', messages: [assistant([], { stopReason: 'error', errorMessage: 'Provider overloaded (529)' })] });
+  await line('failed', 'failed', 'Failed');
+  assert.match(await page.locator('#turn-detail').textContent(), /provider overloaded/);
+  check('Done, Stopped and Failed end the turn with their own words');
   await electron.close(); electron = null;
+
+  // After a restart the stored reason decides the words: stopped, failed, and a turn the app lost.
+  for (const [name, turn, kind, text] of [['stopped', ['interrupted', 'stopped'], 'stopped', 'Stopped'], ['failed', ['interrupted', 'failed', 'Provider overloaded (529)'], 'failed', 'Failed'], ['interrupted', ['running'], 'interrupted', 'Interrupted']]) {
+    new SessionStore(dataDir, { harnessVersion: version }).setTurnState(crashed.id, ...turn);
+    electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
+    page = await electron.firstWindow();
+    if (scheme) await page.emulateMedia({ colorScheme: scheme });
+    await open(crashed.id);
+    await page.locator(`#turn-mark[data-state="${kind}"]`).waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('#turn-text').textContent(), text);
+    assert.equal(await page.locator('#continue-turn').isVisible(), true);
+    const file = path.join(output, `desktop-state-restart-${name}.png`);
+    await page.locator('.composer-zone').screenshot({ path: file }); report.screenshots.push(file);
+    if (name === 'interrupted') {
+      const sample = async () => (await electron.evaluate(({ app }) => app.getAppMetrics())).filter(item => item.type === 'Tab').reduce((sum, item) => sum + item.cpu.percentCPUUsage, 0);
+      await sample(); await new Promise(resolve => setTimeout(resolve, 20_000));
+      report.idleRendererCpuPercent = Number((await sample()).toFixed(2));
+    }
+    await electron.close(); electron = null;
+  }
+  check('a restart tells Stopped, Failed and Interrupted apart and keeps the reason');
   report.requests = requests.length;
   if (softFailures.length) { report.softFailures = softFailures; process.exitCode = 1; }
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');

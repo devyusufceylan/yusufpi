@@ -33,7 +33,7 @@
   width: min(100%, 168px);
   height: auto;
   margin-bottom: var(--s-4);
-  animation: ratFloat 5.5s var(--ease) infinite;
+  animation: ratFloat 5.5s var(--ease) 1;
   transition: transform var(--dur-slow) var(--ease);
 }
 
@@ -735,4 +735,60 @@
 @media (prefers-reduced-motion: reduce) {
   .hero-rat { animation: none; }
   .hero-rat:hover, .send-button:not(:disabled):is(:hover, :active) { transform: none; }
+}
+
+/* The status line: what is really happening, drawn from the turn's own events. Ink on the sheet; only the mark
+   carries colour, and only the failed mark is red. */
+.turn-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 28px;
+  margin: 0 0 var(--s-1);
+  padding: 0 var(--s-1);
+  color: var(--ink);
+  font: 400 var(--t-s)/1.5 var(--font-ui);
+}
+
+.turn-line[data-empty] {
+  min-height: 0;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+.turn-line-body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  transition: opacity calc(var(--dur) / 2) var(--ease);
+}
+
+.turn-line-body[data-fading] { opacity: 0; }
+
+.turn-text { flex: none; font-weight: 500; white-space: nowrap; }
+
+.turn-counter,
+.turn-detail {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.turn-counter:empty,
+.turn-detail:empty { display: none; }
+
+.turn-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-line .quiet-button {
+  flex: none;
+  color: var(--accent);
+  font-size: var(--t-xs);
+  font-weight: 600;
 }
