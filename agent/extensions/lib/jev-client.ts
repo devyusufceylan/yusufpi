@@ -86,6 +86,8 @@ export const JEV_DISCOVERY_TTL_MS = 10 * 60 * 1000;
 export const JEV_CACHE_TTL_MS = 30 * 60 * 1000;
 const JEV_CACHE_MAX = 500;
 const MAX_JEV_DEADLINE_MS = 60_000;
+// Observed answers took up to 0.73 s; a 0.9 s caller cutoff says nothing about route health.
+const JEV_ROUTE_TIMEOUT_FLOOR_MS = 4_000;
 export const JEV_MAX_INPUT_CHARS = 32768;
 export const JEV_REMOTE_PROVIDER = "OpenRouter";
 export const JEV_INPUT_POLICY = `When the Jev/Kev judge is enabled, bounded task/request excerpts may be sent to ${JEV_REMOTE_PROVIDER}; the input is capped at ${JEV_MAX_INPUT_CHARS} characters. Set PI_JEV=off (or PI_JEV=0) to disable both remote judge routes.`;
@@ -230,32 +232,35 @@ let lastError = "";
 let discovered: { at: number; slugs: string[] } = { at: 0, slugs: [] };
 let discoveryInflight: Promise<string[]> | null = null;
 const cache = new Map<string, { answers: Record<string, JevAnswer>; inputTokens: number; model: string; at: number }>();
-/** One physical timer governs the cascade and its current family/HTTP request. */
+/** One physical timer schedules the hedge and bounds both requests. */
 class SharedJevDeadline {
   private readonly controller = new AbortController();
   readonly signal = this.controller.signal;
   private readonly startedAt = performance.now();
   private readonly hardDeadline = this.startedAt + MAX_JEV_DEADLINE_MS;
   private cutoff = this.hardDeadline;
-  private family?: { startedAt: number; controller: AbortController };
+  private hedge?: { startedAt: number; ready: () => void };
   private timer?: ReturnType<typeof setTimeout>;
-  cancelled = false;
 
-  private familyCutoff(): number {
-    return this.family && !this.family.controller.signal.aborted
-      ? this.family.startedAt + Math.max(1, Math.floor((this.cutoff - this.startedAt) * 0.45))
+  private hedgeCutoff(): number {
+    return this.hedge
+      ? this.hedge.startedAt + Math.max(1, Math.floor((this.cutoff - this.startedAt) * 0.45))
       : Infinity;
   }
 
   check(): void {
     if (this.signal.aborted) return;
     const now = performance.now();
-    if (now >= this.cutoff) this.controller.abort(new DOMException("Jev cascade deadline exceeded", "TimeoutError"));
-    else if (now >= this.familyCutoff()) this.family?.controller.abort(new DOMException("Judge route timeout", "TimeoutError"));
+    if (now >= this.cutoff) this.cancel(new DOMException("Jev cascade deadline exceeded", "TimeoutError"));
+    else if (this.hedge && now >= this.hedgeCutoff()) {
+      const { ready } = this.hedge;
+      this.hedge = undefined;
+      ready();
+    }
   }
 
   setCutoff(liveDeadline: number): void {
-    // A waiter arriving after the old boundary cannot resurrect its signal.
+    // A waiter arriving after the cascade deadline cannot resurrect its signal.
     this.check();
     if (this.signal.aborted) return;
     const next = Math.min(this.hardDeadline, liveDeadline);
@@ -264,20 +269,13 @@ class SharedJevDeadline {
     this.arm();
   }
 
-  startFamily(): AbortSignal {
-    this.family = { startedAt: performance.now(), controller: new AbortController() };
-    this.arm();
-    return AbortSignal.any([this.signal, this.family.controller.signal]);
-  }
-
-  finishFamily(): void {
-    this.family = undefined;
+  scheduleHedge(ready?: () => void): void {
+    this.hedge = ready ? { startedAt: performance.now(), ready } : undefined;
     this.arm();
   }
 
   cancel(reason: unknown): void {
     if (this.signal.aborted) return;
-    this.cancelled = true;
     this.controller.abort(reason);
     this.dispose();
   }
@@ -291,7 +289,7 @@ class SharedJevDeadline {
     this.dispose();
     this.check();
     if (this.signal.aborted) return;
-    const next = Math.min(this.cutoff, this.familyCutoff());
+    const next = Math.min(this.cutoff, this.hedgeCutoff());
     this.timer = setTimeout(() => this.arm(), Math.max(1, Math.ceil(next - performance.now())));
   }
 }
@@ -502,7 +500,7 @@ async function postDecisions(
   deadline: { check(): void },
   accounting?: DecisionAccounting,
   estimatedInputTokens?: number,
-  provider?: Record<string, unknown>,
+  options?: { provider?: Record<string, unknown>; onDispatch?: () => void },
 ): Promise<{ answers: Record<string, JevAnswer>; model?: string; billingReceiptId?: string } & DecisionUsage> {
   // State and question text are masked before serialization: a secret that
   // reached a caller's evidence must not leave the machine with the judgment.
@@ -513,7 +511,7 @@ async function postDecisions(
     questions: masked.questions,
     // No judge call may reach a provider that trains on its input. Per-call
     // routing keys (only/allow_fallbacks) are kept; deny always wins.
-    provider: { ...(provider ?? {}), data_collection: "deny" },
+    provider: { ...options?.provider, data_collection: "deny" },
   });
   deadline.check();
   signal.throwIfAborted();
@@ -545,6 +543,7 @@ async function postDecisions(
     deadline.check();
     signal.throwIfAborted();
     dispatched = true;
+    options?.onDispatch?.();
     const response = await deps.fetchImpl(JEV_DECISIONS_URL, {
       method: "POST",
       redirect: "error",
@@ -734,7 +733,7 @@ async function askFirstLocal(
   const started = deps.now();
   try {
     const response = await postDecisions(FIRST_MODEL, state, questions, key, firstSignal,
-      { check: () => {} }, bindDecisionAccounting(pi, site), estimateJevTokens(chars), FIRST_PROVIDER);
+      { check: () => {} }, bindDecisionAccounting(pi, site), estimateJevTokens(chars), { provider: FIRST_PROVIDER });
     const inputTokens = response.inputTokens ?? estimateJevTokens(chars);
     const costUsd = response.costUsd ?? (inputTokens / 1_000_000) * FIRST_PRICE_PER_M_INPUT;
     const result: JevAskResult = { ok: true, answers: response.answers, usage: {
@@ -907,10 +906,7 @@ async function askJevShared(site: string, state: unknown, questions: Record<stri
       finally {
         shared.settled = true;
         shared.deadline.dispose();
-        if (breakerTrial === shared.deadline.signal) {
-          breakerTrial = undefined;
-          if (breakerOpen && !shared.deadline.cancelled) breakerOpenedAt = deps.now();
-        }
+        if (breakerTrial === shared.deadline.signal) breakerTrial = undefined;
         if (inflight.get(identity) === shared) inflight.delete(identity);
       }
       for (const waiter of shared.waiters) waiter.settle(result);
@@ -1021,31 +1017,59 @@ async function askJevOnce(
   if (breakerOpen) breakerTrial = deadline.signal;
   // A forced second opinion must not disturb the alternation of ordinary traffic.
   if (!requestedFamily) nextFamily = eligible[0] === "jev" ? "kev" : "jev";
-  for (const family of eligible) {
+  const active = new Set<AbortController>();
+  const cancelOther = (keep?: AbortController) => {
+    for (const controller of active) {
+      if (controller !== keep) controller.abort(new DOMException("Judge cascade settled", "AbortError"));
+    }
+  };
+  const stopped = (): JevAskResult => ({ ok: false, skipped: deadline.signal.reason?.name === "TimeoutError" ? "timeout" : "aborted" });
+
+  const runFamily = async (family: JudgeFamily): Promise<JevAskResult | undefined> => {
     deadline.check();
-    if (deadline.signal.aborted || epoch !== generation) return { ok: false, skipped: "aborted" };
+    if (deadline.signal.aborted || epoch !== generation) return;
     const route = routeHealth[family];
-    if (route.retryAt > deps.now() || route.retryAt && route.active) continue;
+    if (route.retryAt > deps.now() || route.retryAt && route.active) return;
     route.active++;
-    const familySignal = deadline.startFamily();
+    const controller = new AbortController();
+    active.add(controller);
+    const familySignal = AbortSignal.any([deadline.signal, controller.signal]);
     const slugs = family === "kev" ? [KEV_SLUG] : knownSlugs().filter(slug => slug !== KEV_SLUG);
     let searched = family === "kev";
+    let requestStarted: number | undefined;
+    const failRoute = () => {
+      route.failures++;
+      route.retryAt = deps.now() + deps.openMs;
+      if (families.every(family => routeHealth[family].retryAt > deps.now())) openBreaker("both judge routes unavailable");
+      else if (breakerTrial === deadline.signal && breakerOpen) breakerOpenedAt = deps.now();
+    };
+    const onAbort = () => {
+      // Use the request's age at abort, not its age when billing finally settles.
+      if (epoch === generation && familySignal.reason?.name === "TimeoutError" && requestStarted !== undefined
+        && performance.now() - requestStarted >= JEV_ROUTE_TIMEOUT_FLOOR_MS) {
+        lastError = "judge route timeout";
+        failRoute();
+      }
+    };
+    familySignal.addEventListener("abort", onAbort, { once: true });
     try {
       for (let index = 0; ; index++) {
         deadline.check();
-        if (familySignal.aborted) break;
+        if (familySignal.aborted || epoch !== generation) return;
         if (index >= slugs.length) {
           if (searched) break;
           searched = true;
           const found = await discoverForCaller(familySignal);
-          if (deadline.signal.aborted || epoch !== generation) return { ok: false, skipped: "aborted" };
+          if (familySignal.aborted || epoch !== generation) return;
           slugs.push(...found.filter(slug => !slugs.includes(slug)).slice(0, 4));
           if (index >= slugs.length) break;
         }
         const slug = slugs[index];
         try {
-          const response = await postDecisions(slug, state, questions, key, familySignal, deadline, accounting, inputTokens);
-          if (epoch !== generation) return { ok: false, skipped: "aborted" };
+          const response = await postDecisions(slug, state, questions, key, familySignal, deadline, accounting, inputTokens,
+            { onDispatch: () => { requestStarted = performance.now(); } });
+          if (familySignal.aborted || epoch !== generation) return;
+          cancelOther(controller);
           if (breakerTrial === deadline.signal) breakerOpen = false;
           route.retryAt = 0; route.failures = 0;
           if (family === "jev") stickySlug = slug;
@@ -1062,8 +1086,8 @@ async function askJevOnce(
             ms: deps.now() - started, cached: false } };
         } catch (error) {
           deadline.check();
-          if (deadline.signal.aborted || epoch !== generation) return { ok: false, skipped: "aborted" };
-          const status = (error as { status?: number }).status;
+          if (familySignal.aborted || epoch !== generation) return;
+          const status = (error as { status?: number } | undefined)?.status;
           // No provider echo, network exception text or input in health state.
           lastError = status ? `decisions ${status}` : "judge transport or response failure";
           if (isModelRejection(status, error instanceof Error ? error.message : "")) {
@@ -1073,21 +1097,47 @@ async function askJevOnce(
           // Shared account/request failures cannot be repaired by another model.
           if (status === 400 || status === 401 || status === 402 || status === 403 || status === 413 || status === 422) {
             openBreaker(lastError);
+            cancelOther(controller);
             return { ok: false, skipped: "unavailable" };
           }
-          break; // transport, timeout, 429, 5xx or malformed answer: other family
-        }
+          break; // transport, 429, 5xx or malformed answer: other family
+        } finally { requestStarted = undefined; }
       }
-      if (deadline.signal.aborted || epoch !== generation) return { ok: false, skipped: "aborted" };
-      route.failures++;
-      route.retryAt = deps.now() + deps.openMs;
+      failRoute();
     } finally {
-      deadline.finishFamily();
+      familySignal.removeEventListener("abort", onAbort);
+      active.delete(controller);
       if (epoch === generation) route.active = Math.max(0, route.active - 1);
     }
+  };
+
+  const [primary, fallback] = eligible;
+  const hedge = Promise.withResolvers<undefined>();
+  if (fallback) deadline.scheduleHedge(() => hedge.resolve(undefined));
+  const first = runFamily(primary);
+  try {
+    if (fallback) {
+      const initial = await Promise.race([first.then(result => ({ result })), hedge.promise]);
+      if (initial?.result) return initial.result;
+      if (deadline.signal.aborted || epoch !== generation) {
+        // The waiters can leave now; keep the physical identity until settlement.
+        await first;
+        return stopped();
+      }
+      deadline.scheduleHedge();
+      const second = runFamily(fallback);
+      // A route failure is not final while the other family can still answer.
+      const settled = await Promise.race([first.then(result => ({ result, other: second })), second.then(result => ({ result, other: first }))]);
+      const result = settled.result ?? await settled.other;
+      if (result) return result;
+    } else {
+      const result = await first;
+      if (result) return result;
+    }
+    return deadline.signal.aborted || epoch !== generation ? stopped() : { ok: false, skipped: "unavailable" };
+  } finally {
+    cancelOther();
   }
-  if (families.every(family => routeHealth[family].retryAt > deps.now())) openBreaker("both judge routes unavailable");
-  return { ok: false, skipped: "unavailable" };
 }
 
 /** Guard helper: skip judgments the input cannot support. Exported for tests. */

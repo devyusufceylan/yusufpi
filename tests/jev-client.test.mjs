@@ -124,8 +124,131 @@ test("a caller-selected deadline bounds the whole advisory call", async () => {
   jev.configureJevClient({ requestTimeoutMs: 5_000 });
   const started = Date.now();
   const result = await jev.askJev("bounded-caller", "a slow judge decision", { ping: { type: "noul", instructions: "Affirmative?" } }, { timeoutMs: 40 });
-  assert.ok(result.ok === false && ["timeout", "unavailable"].includes(result.skipped), `a short caller deadline fails open (${JSON.stringify(result)})`);
+  assert.deepEqual(result, { ok: false, skipped: 'timeout' });
   assert.ok(Date.now() - started < 1_000, "the short caller deadline is honored instead of the full cascade deadline");
+});
+
+test('the first judge can win after the hedge starts and the loser is cancelled', async t => {
+  mockDeadline(t);
+  const primary = Promise.withResolvers(), requests = [];
+  const { pi, receipts, ledger } = harness(async (_url, { signal, body }) => {
+    requests.push({ model: JSON.parse(body).model, signal });
+    if (requests.length === 1) return primary.promise;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const params = ['hedge-win', 'synthetic evidence', { ping: { type: 'noul' } }];
+  const work = jev.askJev(...params, { pi, timeoutMs: 400 });
+  try {
+    await tick();
+    t.mock.timers.tick(180);
+    await tick();
+    assert.deepEqual(requests.map(request => request.model), [jev.JEV_LATEST_ALIAS, jev.KEV_SLUG]);
+    assert.equal(requests[0].signal.aborted, false);
+    t.mock.timers.tick(70);
+    primary.resolve(decisionsOk());
+    assert.equal((await work).usage.model, jev.JEV_LATEST_ALIAS);
+    assert.equal(requests[1].signal.aborted, true);
+    await tick();
+    assert.ok(jev.jevHealth().routes.every(route => route.active === 0 && route.state === 'ready'));
+    assert.deepEqual(receipts.map(row => row.data.status), ['pending', 'pending', 'completed', 'cancelled']);
+    assert.equal(receipts[1].data.id, receipts[3].data.id);
+    assert.equal(ledger.length, 1);
+    assert.equal((await jev.askJev(...params, { pi })).usage.cached, true);
+    assert.equal(requests.length, 2);
+  } finally {
+    primary.resolve(decisionsOk());
+    t.mock.timers.tick(400);
+    await work;
+  }
+});
+
+test('a late hedge receipt settles after reset without touching a new route lease', async t => {
+  mockDeadline(t);
+  const loser = Promise.withResolvers(), next = Promise.withResolvers();
+  const signals = [];
+  const { pi, receipts } = harness(async (_url, { signal }) => {
+    signals.push(signal);
+    return signals.length === 1 ? loser.promise : signals.length === 2 ? decisionsOk() : next.promise;
+  });
+  const params = ['hedge-reset', 'synthetic evidence', { ping: { type: 'noul' } }];
+  const first = jev.askJev(...params, { pi, timeoutMs: 100 });
+  let replacement;
+  try {
+    await tick();
+    t.mock.timers.tick(45);
+    assert.equal((await first).usage.model, jev.KEV_SLUG);
+    assert.equal(signals[0].aborted, true);
+    assert.deepEqual(jev.jevHealth().routes.map(route => route.active), [1, 0]);
+    jev.resetJevClient();
+    replacement = jev.askJev(...params, { pi, family: 'jev' });
+    await tick();
+    assert.deepEqual(jev.jevHealth().routes.map(route => route.active), [1, 0]);
+    loser.resolve(jsonOk({ answers: ANSWERS, usage: { cost: 0.037 } }));
+    await tick();
+    const receipt = receipts.find(row => row.data.status === 'cancelled');
+    assert.equal(receipt.data.id, receipts[0].data.id);
+    assert.equal(receipt.data.usage.cost.total, 0.037);
+    assert.deepEqual(jev.jevHealth().routes.map(route => route.active), [1, 0]);
+  } finally {
+    loser.resolve(decisionsOk());
+    next.resolve(decisionsOk());
+    await Promise.all([first, replacement]);
+  }
+  assert.equal((await replacement).usage.cached, false);
+  assert.ok(jev.jevHealth().routes.every(route => route.active === 0));
+});
+
+test('short silent routes do not cool down and the next judgment can use the network', async t => {
+  mockDeadline(t);
+  let sends = 0, answering = false;
+  harness(async (_url, { signal }) => {
+    sends++;
+    if (answering) return decisionsOk();
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const questions = { ping: { type: 'noul' } };
+  const work = jev.askJev('short-timeout', 'first judgment', questions, { timeoutMs: 400 });
+  await tick();
+  t.mock.timers.tick(180);
+  await tick();
+  assert.equal(sends, 2);
+  t.mock.timers.tick(220);
+  assert.deepEqual(await work, { ok: false, skipped: 'timeout' });
+  await tick();
+  assert.equal(jev.jevHealth().state, 'closed');
+  assert.ok(jev.jevHealth().routes.every(route => route.state === 'ready' && route.active === 0));
+  answering = true;
+  assert.equal((await jev.askJev('short-timeout', 'next judgment', questions)).ok, true);
+  assert.equal(sends, 3);
+});
+
+test('HTTP 503 from both families still opens the breaker', async () => {
+  let sends = 0;
+  harness(async () => { sends++; return httpFail(503, 'temporary failure'); });
+  const questions = { ping: { type: 'noul' } };
+  assert.deepEqual(await jev.askJev('503', 'synthetic evidence', questions), { ok: false, skipped: 'unavailable' });
+  assert.equal(sends, 2);
+  assert.equal(jev.jevHealth().state, 'open');
+  assert.ok(jev.jevHealth().routes.every(route => route.state === 'cooling' && route.active === 0));
+});
+
+test('a forced judge runs through the full deadline and cools after 4000 ms of silence', async t => {
+  mockDeadline(t);
+  let signal;
+  harness(async (_url, request) => {
+    signal = request.signal;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  });
+  const work = jev.askJev('long-timeout', 'synthetic evidence', { ping: { type: 'noul' } }, { family: 'jev', timeoutMs: 4000 });
+  await tick();
+  t.mock.timers.tick(3999);
+  await tick();
+  assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1);
+  assert.deepEqual(await work, { ok: false, skipped: 'timeout' });
+  await tick();
+  assert.equal(jev.jevHealth().state, 'closed');
+  assert.deepEqual(jev.jevHealth().routes.map(route => [route.state, route.active]), [['cooling', 0], ['ready', 0]]);
 });
 
 test('a caller deadline releases the waiter while a late physical charge keeps its original owner', async t => {
@@ -232,15 +355,18 @@ test('a longer follower extends a short submitting caller’s live HTTP request 
 });
 
 for (const elapsed of [18, 40]) {
-  test(`a late join after the ${elapsed === 18 ? 'family' : 'cascade'} cutoff cannot revive expired work`, async t => {
+  const expired = elapsed === 40;
+  test(expired ? 'a late join after the cascade cutoff cannot revive expired work'
+    : 'a late join at the hedge cutoff shares both live requests', async t => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     let now = 0;
     t.mock.method(performance, 'now', () => now);
     const reply = Promise.withResolvers();
     const signals = [];
-    const owner = harness(async (_url, request) => {
-      signals.push(request.signal);
-      return signals.length === 1 ? reply.promise : decisionsOk();
+    const owner = harness(async (_url, { signal }) => {
+      signals.push(signal);
+      if (signals.length === 1) return reply.promise;
+      return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
     });
     const params = ['deadline-expired-join', 'synthetic evidence', { ping: { type: 'noul' } }];
     const short = jev.askJev(...params, { pi: owner.pi, timeoutMs: 40 });
@@ -248,25 +374,24 @@ for (const elapsed of [18, 40]) {
     try {
       await tick();
       assert.equal(signals.length, 1);
-      now = elapsed; // Deadline has passed even though its timer callback has not run.
+      now = elapsed; // The boundary has passed even though its timer callback has not run.
       long = jev.askJev(...params, { timeoutMs: 200 });
-      assert.equal(signals[0].aborted, true);
-      assert.equal(signals.length, 1);
+      assert.equal(signals[0].aborted, expired);
+      await tick();
+      assert.equal(signals.length, expired ? 1 : 2);
     } finally { reply.resolve(decisionsOk()); }
     const [first, follower] = await Promise.all([short, long]);
-    const expectedReceipts = ['pending', 'timeout'];
-    if (elapsed === 18) {
-      assert.equal(first.ok, true);
-      assert.equal(follower.usage.model, jev.KEV_SLUG);
-      assert.equal(signals.length, 2, 'only the next family runs after the original HTTP request settles');
-      expectedReceipts.push('pending', 'completed');
-    } else {
+    await tick();
+    if (expired) {
       assert.equal(first.skipped, 'timeout');
       assert.equal(follower.skipped, 'busy');
-      assert.equal(signals.length, 1);
+      assert.deepEqual(owner.receipts.map(row => row.data.status), ['pending', 'timeout']);
+    } else {
+      assert.equal(first.usage.model, jev.JEV_LATEST_ALIAS);
+      assert.equal(follower.usage.model, jev.JEV_LATEST_ALIAS);
+      assert.equal(follower.usage.cached, true);
+      assert.deepEqual(owner.receipts.map(row => row.data.status), ['pending', 'pending', 'completed', 'cancelled']);
     }
-    await tick();
-    assert.deepEqual(owner.receipts.map(row => row.data.status), expectedReceipts);
   });
 }
 
@@ -810,16 +935,15 @@ test('one deadline bounds slow helper routes and reports an error-colored outcom
     assert.equal(requests.length, 1);
     t.mock.timers.tick(20);
     await tick();
-    assert.equal(requests.length, 2, 'the first family cutoff admits the fallback');
-    assert.equal(requests[0].aborted, true);
-    assert.equal(requests[1].aborted, false);
+    assert.equal(requests.length, 2, 'the hedge cutoff admits the fallback');
+    assert.ok(requests.every(signal => !signal.aborted));
     // Advance directly to the overall cutoff, as when the event loop is late
     // servicing the fallback timer. No further request may dispatch.
     t.mock.timers.tick(25);
     const result = await Promise.race([waiting, tick()]);
     assert.deepEqual(result, { ok: false, skipped: 'timeout' });
     assert.equal(requests.length, 2);
-    assert.equal(requests[1].aborted, true);
+    assert.ok(requests.every(signal => signal.aborted && signal.reason.name === 'TimeoutError'));
     // The caller can finish before the physical promise releases its lease.
     await tick();
     assert.equal(states.at(-1), 'error');
