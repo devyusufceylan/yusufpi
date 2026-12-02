@@ -223,7 +223,7 @@ button:disabled { opacity: .45; cursor: default; }
 .fact-entry { padding: 10px 0; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
 .fact-entry strong { display: block; font-size: 11px; color: var(--accent-strong); margin-bottom: 4px; }
 .fact-entry p { font-size: 12px; line-height: 1.5; }
-.fact-conflict { border-left: 2px solid var(--warning); padding-left: 9px; }
+.fact-conflict strong { color: var(--warning); }
 #healthSummary.warning { color: var(--warning); }
 .detail-grid { grid-template-columns: 68px minmax(0, 1fr); }
 .statusbar { gap: 8px; padding-left: 18px; }

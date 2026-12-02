@@ -698,10 +698,9 @@ main {
 .result-card-answer blockquote {
   margin: 8px 0;
   padding: 8px 14px;
-  border-left: 3px solid var(--accent);
   color: var(--fg-dim);
   background: var(--accent-subtle);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  border-radius: var(--radius-sm);
 }
 .result-card-answer table {
   width: 100%;
@@ -1220,7 +1219,7 @@ main {
   font-size: 12px;
   color: var(--fg-muted);
   font-style: italic;
-  border-left: 2px solid var(--accent);
+  border-left: 1px solid var(--border);
   padding-left: 8px;
   max-height: 48px;
   overflow: hidden;
