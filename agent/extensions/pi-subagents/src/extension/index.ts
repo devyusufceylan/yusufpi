@@ -43,6 +43,7 @@ import { createSubagentParamsSchema } from "./schemas.ts";
 import { createSubagentExecutor, type SubagentParamsLike } from "../runs/foreground/subagent-executor.ts";
 import { stopAllSessionRuns } from "../runs/foreground/async-stop-action.ts";
 import { createAsyncJobTracker } from "../runs/background/async-job-tracker.ts";
+import { collectCompactionResume } from "../runs/background/compaction-resume.ts";
 import { getActiveAsyncCapacitySnapshot, resolveAbandonedSlotReleaseAfterMs, resolveMaxActiveAsyncRunsPerSession } from "../runs/background/active-async-capacity.ts";
 import { cleanupResultIndexes, missionObserverResultCandidateFiles } from "../runs/background/result-files.ts";
 import { ASYNC_RETENTION_DELAY_MS, cleanupAsyncRetention } from "../runs/background/async-retention.ts";
@@ -1214,12 +1215,16 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_compact", () => {
-		const hasActiveAsyncWork = [...state.asyncJobs.values()].some((job) => job.status === "queued" || job.status === "running");
-		if (!hasActiveAsyncWork || !withLastUiContext(() => true)) return;
+		if (!withLastUiContext(() => true)) return;
+		const sessionId = state.currentSessionId;
+		const resume = collectCompactionResume({ asyncDirRoot: DIRS.async, sessionId, now: Date.now() });
+		const hasActiveAsyncWork = [...state.asyncJobs.values()].some((job) =>
+			job.sessionId === sessionId && (job.status === "queued" || job.status === "running"));
+		if (!resume && !hasActiveAsyncWork) return;
 		pi.sendMessage(
 			{
 				customType: "subagent-compaction-resume",
-				content: "Compaction is complete. Resume the parent task now; background subagent results will arrive separately when ready.",
+				content: resume || "Compaction is complete. Resume the parent task now; background subagent results will arrive separately when ready.",
 				display: false,
 			},
 			{ triggerTurn: true },

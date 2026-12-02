@@ -7,6 +7,7 @@ import * as path from "node:path";
 import { resolveAuthorityDecision, type AuthorityPolicyConfig } from "../../policy/authority.ts";
 import { PROJECT_SUBAGENTS_RELATIVE_DIR } from "../../shared/artifacts.ts";
 import { getAgentDir } from "../../shared/utils.ts";
+import { findWorktreeOverlaps, formatWorktreeOverlaps } from "./worktree-overlaps.ts";
 
 export interface WorktreeSetup {
 	/** Pinned project identity; session history is not a repository. */
@@ -35,6 +36,7 @@ export interface WorktreeDiff {
 	insertions: number;
 	deletions: number;
 	patchPath: string;
+	changedFiles: string[];
 	error?: string;
 }
 
@@ -502,6 +504,7 @@ function emptyDiff(index: number, agent: string, branch: string, patchPath: stri
 		insertions: 0,
 		deletions: 0,
 		patchPath,
+		changedFiles: [],
 		...(error ? { error } : {}),
 	};
 }
@@ -537,7 +540,7 @@ function captureWorktreeDiff(
 	// Capture against the pinned base without changing the child's staging area.
 	const temporary = fs.mkdtempSync(path.join(os.tmpdir(),"pi-worktree-index-"));
 	const indexFile = path.join(temporary,"index");
-	let diffStat: string, patch: string, numstat: string;
+	let diffStat: string, patch: string, numstat: string, changedFiles: string[];
 	try {
 		runGitChecked(worktree.path,["read-tree","HEAD"],indexFile);
 		runGitChecked(worktree.path,["add","-A","--",".",`:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`],indexFile);
@@ -545,6 +548,8 @@ function captureWorktreeDiff(
 		diffStat=runGitChecked(worktree.path,[...common,"--stat","--",".",`:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`],indexFile).trim();
 		patch=runGitChecked(worktree.path,[...common,"--binary","--full-index","--",".",`:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`],indexFile);
 		numstat=runGitChecked(worktree.path,[...common,"--numstat","--",".",`:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`],indexFile);
+		// Treat renames as delete/add for overlap detection, so both paths count.
+		changedFiles = runGitChecked(worktree.path, [...common, "--name-only", "--no-renames", "-z", "--", ".", `:!${PROJECT_SUBAGENTS_RELATIVE_DIR}`], indexFile).split("\0").filter(Boolean);
 		fs.writeFileSync(patchPath,patch,{encoding:"utf-8",mode:0o600});
 	} finally { fs.rmSync(temporary,{recursive:true,force:true}); }
 
@@ -562,6 +567,7 @@ function captureWorktreeDiff(
 		insertions: parsed.insertions,
 		deletions: parsed.deletions,
 		patchPath,
+		changedFiles,
 	};
 }
 
@@ -841,6 +847,8 @@ export function formatWorktreeDiffSummary(diffs: WorktreeDiff[]): string {
 		lines.push("");
 	}
 
+	const overlapLine = formatWorktreeOverlaps(findWorktreeOverlaps(diffs));
+	if (overlapLine) lines.push(overlapLine, "");
 	const patchesDir = path.dirname(changed[0]!.patchPath);
 	lines.push(`Full patches: ${patchesDir}`);
 	return lines.join("\n").trimEnd();

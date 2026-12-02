@@ -21,6 +21,7 @@ import type {
 } from "./worktree.ts";
 import { cleanupWorktrees } from "./worktree.ts";
 import { assertWorkflowLaneKey, normalizeWorkflowLaneMetadata } from "./lane-metadata.ts";
+import { findWorktreeOverlaps } from "./worktree-overlaps.ts";
 
 export interface ParallelHandoffResult {
 	agent: string;
@@ -237,6 +238,19 @@ function manifestFactsDigest(manifest: ParallelHandoffManifest): string {
 		cwd: manifest.cwd,
 		groups: manifest.groups,
 	});
+}
+
+export function integratedHandoffChildren(manifest: ParallelHandoffManifest): ReadonlySet<number> {
+	const receipt = manifest.integration;
+	return new Set(receipt?.manifestDigest === manifestFactsDigest(manifest) && Array.isArray(receipt.appliedChildIndexes) ? receipt.appliedChildIndexes : []);
+}
+
+export function recordParallelHandoffIntegration(manifestPath: string, manifest: ParallelHandoffManifest, applied: number[]): void {
+	const current = readParallelHandoffManifest(manifestPath);
+	const digest = manifestFactsDigest(manifest);
+	if (!current || manifestFactsDigest(current) !== digest) throw new Error("The handoff changed during integration.");
+	const appliedChildIndexes = [...new Set([...integratedHandoffChildren(current), ...applied])].sort((a, b) => a - b);
+	writeAtomicJson(manifestPath, { ...current, integration: { manifestDigest: digest, appliedChildIndexes }, updatedAt: Date.now() });
 }
 
 function attestationTimestamp(value: unknown): string {
@@ -489,6 +503,7 @@ function missingDiff(input: { manifestPath: string; stepIndex: number; taskIndex
 		insertions: 0,
 		deletions: 0,
 		patchPath,
+		changedFiles: [],
 		error: "diff artifact unavailable; no patch was captured",
 	};
 }
@@ -585,6 +600,11 @@ export function writeParallelHandoffGroup(input: {
 	const groups = existing?.groups.filter((candidate) => candidate.stepIndex !== input.stepIndex) ?? [];
 	groups.push(group);
 	groups.sort((left, right) => left.stepIndex - right.stepIndex);
+	// Keep derived overlaps outside groups, which are covered by the evidence digest.
+	const overlaps = Array.isArray(existing?.overlaps) ? existing.overlaps.filter((item) => item && Number.isSafeInteger(item.stepIndex) && item.stepIndex !== input.stepIndex && Array.isArray(item.paths)) : [];
+	const paths = findWorktreeOverlaps(input.diffs);
+	if (paths.length) overlaps.push({ stepIndex: input.stepIndex, paths });
+	overlaps.sort((a, b) => a.stepIndex - b.stepIndex);
 	const manifestWithoutEligibility: ParallelHandoffManifest = {
 		version: 1,
 		runId: input.runId,
@@ -594,6 +614,8 @@ export function writeParallelHandoffGroup(input: {
 		createdAt: existing?.createdAt ?? now,
 		updatedAt: now,
 		groups,
+		...(overlaps.length ? { overlaps } : {}),
+		...(existing?.integration && existing.integration.manifestDigest === manifestFactsDigest({ ...existing, groups }) ? { integration: existing.integration } : {}),
 		...(existing && Object.hasOwn(existing, "merge") ? { merge: existing.merge } : {}),
 		...(existing && Object.hasOwn(existing, "supersession") ? { supersession: existing.supersession } : {}),
 	};

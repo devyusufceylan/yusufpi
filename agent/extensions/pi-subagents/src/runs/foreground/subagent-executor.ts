@@ -81,6 +81,7 @@ import { assertJsonSchemaObject, cleanupStructuredOutputRuntime, createStructure
 import { compactForegroundDetails, getSingleResultOutput, readStatus, resolveChildCwd, sumResultsCost, sumResultsUsage, toAgentToolUsage } from "../../shared/utils.ts";
 import { createTaskMutationArbiter } from "../shared/llm-intent-arbiter.ts";
 import { discardPreservedWorktrees, formatParallelHandoffError, formatParallelHandoffReference, formatStoredParallelHandoffCleanup, parallelHandoffPath, readParallelHandoffManifest, recordParallelHandoffMerge, recordParallelHandoffSupersession, writeParallelHandoffGroup, writePendingParallelHandoff } from "../shared/parallel-handoff.ts";
+import { integrateWorktreeHandoff } from "../shared/worktree-integrate.ts";
 import { summarizeContextModes, type ContextMode, type ContextSummary } from "../shared/context-mode.ts";
 import {
 	attachNestedChildrenToResultChildren,
@@ -312,6 +313,7 @@ export interface SubagentParamsLike {
 	runId?: string;
 	dir?: string;
 	handoffPath?: string;
+	children?: number[];
 	laneId?: string;
 	merge?: unknown;
 	supersession?: unknown;
@@ -331,7 +333,7 @@ export interface SubagentParamsLike {
 	resume?: string;
 	message?: string;
 	steeringRecovery?: boolean;
-	mode?: SteerDeliveryMode | "plan" | "apply";
+	mode?: SteerDeliveryMode | "plan" | "check" | "apply";
 	repo?: string;
 	planId?: string;
 	workflowScript?: string;
@@ -5782,6 +5784,19 @@ export function createSubagentExecutor(deps: ExecutorDeps): {
 						},
 					});
 					return { content: [{ type: "text", text: formatWorktreeCleanupPlan(created) }], details: { mode: "management", results: [] } };
+				} catch (error) {
+					return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true, details: { mode: "management", results: [] } };
+				}
+			}
+			if (action === "worktree.integrate") {
+				try {
+					const { handoffPath, mode = "check", children } = paramsWithResolvedCwd;
+					if (typeof handoffPath !== "string" || !handoffPath.trim()) throw new Error("worktree.integrate requires handoffPath from parallelHandoff.path or async status.");
+					if (mode !== "check" && mode !== "apply") throw new Error("worktree.integrate mode must be 'check' or 'apply'.");
+					if (mode === "apply" && deps.allowMutatingManagementActions === false) throw new Error("Action 'worktree.integrate' apply mode is not available from child-safe subagent fanout mode.");
+					if (children !== undefined && !Array.isArray(children)) throw new Error("worktree.integrate children must be an array of 1-based task numbers.");
+					const text = integrateWorktreeHandoff({ cwd: ctx.cwd, handoffPath: path.resolve(requestCwd, handoffPath), mode, ...(children === undefined ? {} : { children }) });
+					return { content: [{ type: "text", text }], details: { mode: "management", results: [] } };
 				} catch (error) {
 					return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true, details: { mode: "management", results: [] } };
 				}
