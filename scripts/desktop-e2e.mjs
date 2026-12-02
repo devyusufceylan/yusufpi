@@ -26,6 +26,7 @@ fs.mkdirSync(output, { recursive: true });
 const agentDir = path.join(scratch, 'agent'), dataDir = path.join(scratch, 'desktop');
 const alpha = path.join(scratch, 'project-alpha'), beta = path.join(scratch, 'project-beta');
 const attachGate = path.join(scratch, 'attach-gate'), attachHeld = path.join(scratch, 'attach-held');
+const lanesRelease = path.join(scratch, 'lanes-release');
 for (const directory of [agentDir, alpha, beta, path.join(agentDir, 'extensions')]) fs.mkdirSync(directory, { recursive: true });
 fs.writeFileSync(path.join(alpha, 'sample.txt'), 'The desktop tool fixture is readable.\n');
 const requests = [];
@@ -78,6 +79,17 @@ const server = http.createServer(async (req, res) => {
     }
     return;
   }
+  if (prompt === 'LANES over the fixture') {
+    const ran = input.messages.slice(input.messages.map(m => m.role).lastIndexOf('user') + 1).filter(m => m.role === 'tool').length;
+    const args = [
+      { tasks: [{ agent: 'helper', task: 'Check the renderer imports' }, { agent: 'legwork', task: 'Read the conversation reducer' }, { agent: 'advisor', task: 'Check the fixture configuration' }] },
+      { agent: 'scout', task: 'Locate the renderer entry point' },
+    ][ran];
+    if (args) {
+      chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `desktop-lanes-${ran}`, type: 'function', function: { name: 'subagent', arguments: JSON.stringify(args) } }] });
+      finish('tool_calls'); return;
+    }
+  }
   // A turn of several steps: narration and one read per request, the second read failing, then the answer.
   if (prompt.includes('STEPS')) {
     const ran = input.messages.slice(input.messages.map(m => m.role).lastIndexOf('user') + 1).filter(m => m.role === 'tool').length;
@@ -108,6 +120,31 @@ fs.writeFileSync(path.join(agentDir, 'extensions/desktop-fixture.ts'), `import {
 import fs from 'node:fs';
 export default function(pi) {
   let job;
+  // The provider can request tools, but only a tool can emit execution updates.
+  pi.registerTool({
+    name: 'subagent', label: 'Subagent', description: 'Synthetic delegation progress',
+    parameters: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' }, tasks: { type: 'array', items: { type: 'object', properties: { agent: { type: 'string' }, task: { type: 'string' } }, required: ['agent', 'task'] } } } },
+    async execute(_id, args, signal, onUpdate) {
+      const model = 'desktop-fixture';
+      const read = { currentTool: 'read', currentPath: 'desktop/renderer/conversation.mjs' };
+      const failed = { currentTool: 'read', currentPath: 'fixtures/missing-config.json' };
+      const progress = args.tasks ? [
+        { index: 0, agent: 'helper', model, status: 'completed', toolCount: 3, durationMs: 12000, tokens: 4100 },
+        { index: 1, agent: 'legwork', model, status: 'running', toolCount: 2, ...read },
+        { index: 2, agent: 'advisor', model, status: 'failed', toolCount: 1, ...failed },
+      ] : [{ index: 0, agent: 'scout', model, status: 'completed', toolCount: 1, durationMs: 1200, tokens: 250 }];
+      const snapshot = rows => ({
+        progress: rows, results: rows.map(({ index, agent, status }) => ({ index, agent, status, ...(status !== 'running' && { exitCode: status === 'failed' ? 1 : 0 }), usage: { cost: index === 0 ? 0.02 : 0 } })),
+      });
+      if (args.tasks) {
+        onUpdate?.({ content: [], details: snapshot(progress) });
+        const deadline = Date.now() + 30000;
+        while (!signal?.aborted && !fs.existsSync(${JSON.stringify(lanesRelease)}) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+        progress[1].status = 'completed';
+      }
+      return { content: [{ type: 'text', text: 'Fixture delegation finished.' }], details: snapshot(progress) };
+    },
+  });
   pi.on('tool_call', async (_event, ctx) => {
     const marker = ${JSON.stringify(crashToolPid)};
     if (!fs.existsSync(marker + '.arm') || fs.readFileSync(marker + '.arm', 'utf8') !== ctx.sessionManager.getSessionId()) return;
@@ -370,6 +407,41 @@ try {
   assert.equal(await page.locator('#messages .tool-card[data-status="error"]').count(), 1);
   assert.equal(await page.locator('.work').last().getAttribute('data-open'), 'true', 'the block stays open after switching sessions');
   check('re-opening a session shows its transcript once');
+  const laneViewport = await viewport();
+  await resizeViewport(1320, 860);
+  await send('LANES over the fixture');
+  const laneCard = page.locator('.lane-card[data-multiple]');
+  const laneShot = async name => { await page.screenshot({ path: path.join(output, name), animations: 'disabled' }); report.screenshots.push(name); };
+  try {
+    await laneCard.locator('.lane-row[data-state="error"]').waitFor();
+    const rows = laneCard.locator('.lane-row');
+    assert.equal(await rows.count(), 3);
+    assert.equal(await rows.evaluateAll(nodes => new Set(nodes.map(node => node.dataset.lane)).size), 3);
+    for (const [agent, state] of [['helper', 'done'], ['legwork', 'running'], ['advisor', 'error']]) {
+      assert.equal(await laneCard.getByRole('group', { name: `${agent}, desktop-fixture, ${state}`, exact: true }).count(), 1);
+    }
+    assert.match(await rows.nth(0).locator('.lane-state').innerText(), /3 steps.*12 s.*4\.1k tokens.*\$0\.02/);
+    assert.match(await rows.nth(1).locator('.lane-state').innerText(), /Reading.*conversation\.mjs/);
+    assert.match(await rows.nth(2).locator('.lane-state').innerText(), /Failed:.*missing-config\.json/);
+    await laneCard.scrollIntoViewIfNeeded();
+    await laneShot('desktop-lanes.png');
+    await resizeViewport(560, 640);
+    await laneCard.scrollIntoViewIfNeeded();
+    assert.ok(await laneCard.evaluate(node => node.getBoundingClientRect().right <= innerWidth && node.scrollWidth <= node.clientWidth + 1), 'lane card fits at 560 px');
+    await laneShot('desktop-lanes-560.png');
+  } finally { fs.writeFileSync(lanesRelease, 'released'); }
+  await resizeViewport(1320, 860);
+  await done();
+  const laneWork = page.locator('.work').filter({ has: laneCard });
+  if (await laneWork.getAttribute('data-open') === 'false') await laneWork.locator('.work-head').click();
+  assert.equal(await page.getByRole('group', { name: 'scout, desktop-fixture, done', exact: true }).count(), 1);
+  await page.locator('#workbench-toggle').click();
+  await page.locator('#activity-tab').click();
+  await page.locator('#activity-list .activity-row > .lane-chip').first().waitFor();
+  await laneShot('desktop-lanes-activity.png');
+  await page.locator('#workbench-close').click();
+  await resizeViewport(...laneViewport);
+  check('subagent lanes show distinct colors and accessible live and final states at desktop and narrow widths');
   const commandList = await page.evaluate(id => window.yunuspi.commands(id), first.id);
   assert.ok(commandList.commands.some(command => command.name === 'desktop-confirm'), 'fixture extension command must load');
   await send('/desktop-confirm');
@@ -600,6 +672,45 @@ try {
   await page.screenshot({ path: path.join(output, 'desktop-workbench-context.png') }); report.screenshots.push('desktop-workbench-context.png');
   await page.locator('#workbench-close').click();
   check('the thinking menu, the session menu, the rename dialog and the workbench open and close');
+  // Architecture is a modal view: browsing it must not change the session or draft.
+  await page.locator('#prompt').fill('Architecture draft stays here');
+  const archBefore = await page.evaluate(async () => ({ activeId: (await window.yunuspi.snapshot()).activeId, draft: document.getElementById('prompt').value, transcript: document.getElementById('messages').innerText }));
+  const archShot = async name => { await page.screenshot({ path: path.join(output, name), animations: 'disabled' }); report.screenshots.push(name); };
+  await page.locator('#architecture-open').click();
+  await page.locator('#architecture[open]').waitFor();
+  await page.locator('[data-arch-tab="pie"]').click();
+  await archShot('arch-pie.png');
+  await page.locator('[data-stage="gates"]').click(); await archShot('arch-gates.png');
+  await page.locator('[data-lens="memory"]').click(); await archShot('arch-memory.png');
+  await page.locator('[data-ext="advisor"]').first().click(); await archShot('arch-advisor.png');
+  await page.locator('[data-arch-tab="ask"]').click();
+  for (let i = 0; i < 3; i++) await page.locator('#arch-next').click();
+  await archShot('arch-ask-4.png');
+  for (let i = 0; i < 4; i++) await page.locator('#arch-next').click();
+  await archShot('arch-ask-8.png');
+  await page.locator('[data-arch-tab="layers"]').click(); await archShot('arch-layers.png');
+  await page.locator('[data-layer="agent"]').focus(); await page.keyboard.press('Enter');
+  assert.equal(await page.locator('[data-layer="agent"]').getAttribute('aria-pressed'), 'true');
+  assert.match(await page.locator('#arch-panel').innerText(), /core\/agent\/src\/agent-loop\.js/);
+  await page.locator('[data-layer="coding-agent"]').click(); await archShot('arch-layers-core.png');
+  await page.locator('[data-arch-tab="pie"]').click(); await page.locator('.arch-layers').waitFor({ state: 'hidden' });
+  await page.locator('[data-arch-tab="where"]').click(); await archShot('arch-where.png');
+  await page.locator('[data-platform="windows"]').click(); await archShot('arch-windows.png');
+  await resizeViewport(560, 420);
+  await page.locator('[data-arch-tab="pie"]').click(); await archShot('arch-pie-560.png');
+  await page.locator('[data-arch-tab="layers"]').click(); await archShot('arch-layers-560.png');
+  await page.locator('[data-arch-tab="where"]').click(); await archShot('arch-where-560.png');
+  await resizeViewport(1320, 850);
+  await page.keyboard.press('Escape');
+  await page.locator('#architecture[open]').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'architecture-open');
+  assert.deepEqual(await page.evaluate(async () => ({ activeId: (await window.yunuspi.snapshot()).activeId, draft: document.getElementById('prompt').value, transcript: document.getElementById('messages').innerText })), archBefore);
+  const archRequests = requests.length;
+  await send('/architecture'); await page.locator('#architecture[open]').waitFor();
+  assert.equal(requests.length, archRequests, '/architecture must not send a prompt');
+  assert.equal(await page.locator('#messages').innerText(), archBefore.transcript);
+  await page.keyboard.press('Escape'); await page.locator('#architecture[open]').waitFor({ state: 'hidden' });
+  check('architecture entry points preserve the session and the command stays local');
   // The harness writes a goal as a user message; the transcript draws it as a card and a continuing row.
   await send('[goal-tracked g7a1] Goal: Ship the new dock\n\nAcceptance criteria (tracked):\n- The dock opens on the welcome\n- The context pie fills as the turn runs\n');
   await done();

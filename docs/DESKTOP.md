@@ -45,6 +45,17 @@ An empty session offers **Set a goal** first; it puts `/goal ` in the composer. 
 While you type a command, the composer marks each command token where it stands: a recognized command is tinted, a near miss gets an amber underline, and a token that matches no command (`/autonomy`) gets a red one. One line under the text says what Enter will do, for example "/3d + /video → one goal for your task", "Resumes the goal (2 of 6 criteria settled) with a fresh continuation budget", "This session has no goal to resume; nothing will start" or "Starts a new goal; it replaces the current one". A token that is not a command would reach the model as plain words, so the first Enter says so and the second sends as typed. The sent bubble keeps those marks and that reading.
 
 The conversation shows what the harness does: extension notices (goal set, continuing, stalled, achieved, cost and effort notes) stay in the transcript instead of fading toasts; harness lines (Jev and Kev judgements with their caller, automatic effort changes or the decision to hold effort for the prompt cache, skill reads, Guardian verdicts) collapse into one quiet "Harness" row per run that expands to every line; a goal kickoff is a goal card; and the goal bar above the composer shows an unfinished goal (open, running, paused or stalled) with Resume or Retry, read from the saved transcript before the session's runtime starts.
+## How YunusPi works
+
+The **Architecture** button in the sidebar, `Ctrl+Shift+A`, `/architecture` or the link on the welcome screen opens a full-window map. The command is handled by the window and is never sent to the model.
+
+- **The pie** shows the agent loop as the filling and every bundled extension as one scallop of the crust. Select a part for what it does and which files implement it, or use the chips to light one subsystem.
+- **One ask** follows a single request through twelve steps. It plays by itself; the arrow keys step through it and Space pauses.
+- **Layers** stacks the terminal and desktop front ends over the core packages they share.
+- **Where it runs** draws the processes with one request travelling between them, and lists what differs between the Linux and Windows installs.
+
+The content lives in `desktop/renderer/architecture/map-data.mjs`. `tests/architecture-map.test.mjs` fails when an extension is missing from the map or a named file no longer exists. With reduced motion turned on, nothing moves and the request trip is written out as a list.
+
 ## Data and updates
 
 The desktop keeps a short log of its own trouble in `diagnostics.log` in the user-data folder: each start with the Electron and Node versions, uncaught errors, a window that stops responding, a renderer that exits and renderer errors. Keys, tokens and the home folder are removed before a line is written, and the file is rotated once at 512 KiB.

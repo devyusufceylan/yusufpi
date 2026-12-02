@@ -1,8 +1,12 @@
 import { createConversation, prependConversation, recentTools, stagePendingInput, settlePendingInput, applyAgentEvent, messageText, imageParts, toolIcon, toolLine, toolTrouble, duration, since, shortPath, kindIcon, workSummary, workBlocks, filesChanged } from './conversation.mjs';
-import { element, icon, markdown } from './markdown.mjs';
+import { element, icon, markdown } from './markdown.mjs'; import { laneFor, laneInitials } from './lanes.mjs'; import { toolLanes } from './conversation.mjs';
 import { readCommand, goalFromStatus } from './command-lens.mjs';
 import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, formatContext, formatPrices, modelRow, rankModels, readTeam, routeIsSaved, teamOptions } from './team-settings.mjs';
 import { initSlices } from './slices.mjs';
+import { motion } from './motion.mjs';
+import { createArchitecture } from './architecture/index.mjs';
+
+const architecture = createArchitecture();
 
 const api = window.yunuspi;
 const $ = id => document.getElementById(id);
@@ -187,7 +191,10 @@ function renderChrome() {
   $('connection').dataset.status = status;
   $('connection').querySelector('i').dataset.mark = { error: 'attention', working: 'running', connecting: 'running', ready: 'ready' }[status] || 'closed';
   $('connection').querySelector('span').textContent = { error: 'Needs attention', working: 'Working', connecting: 'Connecting…', ready: 'Ready' }[status] || 'Local workspace';
-  $('turn-status').hidden = !busy;
+  const turnStatus = $('turn-status');
+  turnStatus.hidden = !busy;
+  motion.setWorking(turnStatus, busy ? `${activeId}:${state?.turnStarted ?? ''}` : null);
+  motion.watchWelcome($('welcome'));
   renderGoal();
   renderTurnStatus();
   const error = state?.error || '';
@@ -367,17 +374,27 @@ function renderWork(block, view) {
   const title = summary.state === 'live' ? 'So far' : summary.state === 'stopped' ? 'Stopped' : `Worked${summary.ms >= 1000 ? ` for ${duration(summary.ms)}` : ''}`;
   const text = summary.phrase;
   const flag = summary.state === 'failed' ? `ended on a failed step${trouble ? `: ${trouble}` : ''}` : summary.failed ? `${summary.failed} failed on the way` : '';
-  const signature = JSON.stringify([summary.state, open, title, text, flag, summary.tools]);
+  const signature = JSON.stringify([summary.state, open, title, text, flag, summary.tools, summary.agents, summary.moreAgents]);
   if (head.dataset.signature !== signature) {
     head.dataset.signature = signature;
     const line = element('span', 'work-line'), chips = element('span', 'work-chips');
     for (const part of summary.parts) { const chip = element('span', 'work-chip'); chip.dataset.kind = part.kind; chip.append(icon(kindIcon(part.kind)), document.createTextNode(part.text)); chips.append(chip); }
+    if (!open && summary.agents.length) {
+      const agents = element('span', 'work-agents');
+      for (const { agent, role } of summary.agents) {
+        const chip = element('span', 'lane-chip', laneInitials(agent));
+        chip.dataset.lane = laneFor(role || agent); chip.title = agent; chip.setAttribute('aria-hidden', 'true'); agents.append(chip);
+      }
+      if (summary.moreAgents) agents.append(element('span', '', `+${summary.moreAgents}`));
+      chips.append(agents);
+    }
     line.append(element('b', 'work-title', title), chips);
     const mark = element('i', 'mark work-mark'); mark.dataset.mark = { live: 'running', failed: 'attention', stopped: 'closed', done: 'ready' }[summary.state];
     head.replaceChildren(mark, line);
     if (flag) { const note = element('small', 'work-flag', flag); note.dataset.tone = summary.state === 'failed' ? 'error' : 'warning'; line.append(note); }
     head.append(element('small', 'work-count', `${summary.tools} ${summary.tools === 1 ? 'step' : 'steps'}`), icon('down', 'work-chevron'));
-    head.setAttribute('aria-label', `${title}${text ? `, ${text}` : ''}${flag ? `, ${flag}` : ''}. ${open ? 'Hide' : 'Show'} the ${summary.tools} steps`);
+    const agentsLabel = !open && summary.agents.length ? `, ${summary.agents.map(({ agent }) => agent).join(', ')}${summary.moreAgents ? ` and ${summary.moreAgents} more` : ''}` : '';
+    head.setAttribute('aria-label', `${title}${text ? `, ${text}` : ''}${flag ? `, ${flag}` : ''}${agentsLabel}. ${open ? 'Hide' : 'Show'} the ${summary.tools} steps`);
   }
   if (open) {
     let previous = null;
@@ -389,26 +406,61 @@ function renderWork(block, view) {
   return node;
 }
 function renderMessage(message, existing) {
-  const node = existing || element('article', message.goal ? `message goal-${message.goal.type}` : `message ${message.kind}`);
+  const node = existing || element('article', `message ${message.goal ? `goal-${message.goal.type}` : message.kind}${motion.entranceClass(message, !opening)}`);
   node.dataset.key = message.key;
   if (String(message.revision) === node.dataset.revision && existing) return node;
   const wasOpen = node.querySelector('details')?.open;
   const oldDetails = node.querySelector('.thinking')?.open;
+  const laneFocused = node.querySelector('.lane-card > summary') === document.activeElement;
   node.replaceChildren(); node.dataset.revision = String(message.revision);
   if (message.kind === 'tool') {
     const line = toolLine(message), trouble = toolTrouble(message), took = duration(message.at - message.startedAt);
     const details = element('details', 'tool-card'); details.open = wasOpen || false; details.dataset.status = message.status;
-    const summary = element('summary'), title = element('span', 'tool-title');
-    // A file step shows the file and its folder; the whole path stays in the tooltip.
-    const target = ['read', 'edit'].includes(line.kind) ? line.detail.split(', ').map(path => shortPath(path)).join(', ') : line.detail;
-    title.append(element('b', 'tool-verb', line.verb)); if (target) { const detail = element('span', line.code ? 'tool-detail code' : 'tool-detail', target); if (target !== line.detail) detail.title = line.detail; title.append(detail); }
-    summary.append(icon(toolIcon(message.name)), title);
-    summary.append(element('small', 'tool-time', took));
-    // A failed step says why on its own row, so nobody has to open it to find out.
-    if (trouble) summary.append(element('span', 'tool-trouble', trouble));
-    summary.setAttribute('aria-label', `${line.verb} ${line.detail}, ${message.status === 'error' ? `failed${trouble ? `: ${trouble}` : ''}` : message.status}`);
+    const summary = element('summary'), lanes = toolLanes(message);
+    if (lanes.length) {
+      details.classList.add('lane-card');
+      if (lanes.length === 1) details.dataset.lane = laneFor(lanes[0].role || lanes[0].agent);
+      else details.dataset.multiple = '';
+      const rows = element('span', 'lane-rows'), labels = [];
+      for (const lane of lanes) {
+        const row = element('span', 'lane-row'); row.dataset.state = lane.state; row.dataset.lane = laneFor(lane.role || lane.agent);
+        const label = [lane.agent, lane.model, lane.state].filter(Boolean).join(', ');
+        row.setAttribute('role', 'group'); row.setAttribute('aria-label', label); labels.push(label);
+        const chip = element('span', 'lane-chip', laneInitials(lane.agent)); chip.setAttribute('aria-hidden', 'true');
+        const identity = element('span', 'lane-identity'), name = element('span', 'lane-name');
+        name.append(element('b', '', lane.agent)); if (lane.model) name.append(element('span', 'lane-model', lane.model));
+        identity.append(name); if (lane.task) { const task = element('span', 'lane-task', lane.task); task.title = lane.task; identity.append(task); }
+        const status = element('span', 'lane-state'), steps = `${lane.steps} ${lane.steps === 1 ? 'step' : 'steps'}`;
+        let stateText;
+        if (lane.state === 'running') {
+          const mark = element('i', 'mark'); mark.dataset.mark = 'running'; mark.setAttribute('aria-hidden', 'true'); status.append(mark);
+          const running = lane.tool ? toolLine({ name: lane.tool, status: 'running' }).verb : 'Running';
+          stateText = `${[running, lane.toolDetail].filter(Boolean).join(' ')} · ${steps}`;
+        } else if (lane.state === 'done') {
+          const tokens = lane.tokens === undefined ? '' : `${lane.tokens.toLocaleString('en', { notation: 'compact', maximumFractionDigits: 1 }).replace(/K$/, 'k')} tokens`;
+          const cost = lane.cost === undefined ? '' : lane.cost.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+          stateText = [steps, duration(lane.ms ?? (lanes.length === 1 ? message.at - message.startedAt : undefined)), tokens, cost].filter(Boolean).join(' · ');
+        } else if (lane.state === 'error') {
+          const where = lane.tool ? [toolLine({ name: lane.tool }).verb, lane.toolDetail].filter(Boolean).join(' ') : lane.toolDetail;
+          stateText = where || trouble ? `Failed: ${where || trouble}` : 'Failed';
+        }
+        else stateText = 'Queued';
+        status.append(element('span', '', stateText)); row.append(chip, identity, status); rows.append(row);
+      }
+      summary.append(rows); summary.setAttribute('aria-label', labels.join('; '));
+    } else {
+      const title = element('span', 'tool-title');
+      // A file step shows the file and its folder; the whole path stays in the tooltip.
+      const target = ['read', 'edit'].includes(line.kind) ? line.detail.split(', ').map(path => shortPath(path)).join(', ') : line.detail;
+      title.append(element('b', 'tool-verb', line.verb)); if (target) { const detail = element('span', line.code ? 'tool-detail code' : 'tool-detail', target); if (target !== line.detail) detail.title = line.detail; title.append(detail); }
+      summary.append(icon(toolIcon(message.name)), title);
+      summary.append(element('small', 'tool-time', took));
+      if (trouble) summary.append(element('span', 'tool-trouble', trouble));
+      summary.setAttribute('aria-label', `${line.verb} ${line.detail}, ${message.status === 'error' ? `failed${trouble ? `: ${trouble}` : ''}` : message.status}`);
+    }
     const output = element('pre', 'tool-output', strip(message.output) || (message.status === 'running' ? 'Running…' : 'Complete'));
     details.append(summary, output); if (message.images?.length) details.append(imageNodes(message.images)); node.append(details);
+    if (laneFocused) summary.focus({ preventScroll: true });
   } else if (message.kind === 'notice') {
     node.dataset.tone = message.tone; node.append(icon(message.tone === 'info' ? 'pulse' : 'alert'), element('span', 'notice-text', `${message.text}${message.count > 1 ? `  ×${message.count}` : ''}`));
   } else if (message.kind === 'activity') {
@@ -427,7 +479,7 @@ function renderMessage(message, existing) {
       restore.onclick = () => setEditorDraft(activeId, messageText(message) + ($('prompt').value ? `\n\n${$('prompt').value}` : ''), true); node.append(restore);
     }
   } else if (message.kind === 'assistant') {
-    const label = element('div', 'assistant-label'); const rat = element('img'); rat.src = 'assets/rat.svg'; rat.alt = ''; label.append(rat, element('span', '', 'YunusPi')); node.append(label);
+    const label = element('div', 'assistant-label'); const rat = element('img'); rat.src = 'assets/rat-small.svg'; rat.alt = ''; label.append(rat, element('span', '', 'YunusPi')); node.append(label);
     const thinking = Array.isArray(message.content) ? message.content.filter(p => p?.type === 'thinking' && p.thinking).map(p => p.thinking).join('\n') : '';
     if (thinking) {
       const details = element('details', 'thinking'); details.open = oldDetails || false; details.append(element('summary', '', 'Thought process'), element('div', 'thinking-body', thinking.slice(0, 24000))); node.append(details);
@@ -540,7 +592,12 @@ function renderActivity() {
     fragment.append(element('h3', 'activity-heading', 'Steps, newest first'));
   }
   for (const tool of tools) {
-    const line = toolLine(tool), trouble = toolTrouble(tool), row = element('div', 'activity-row'); row.dataset.status = tool.status; row.append(icon(toolIcon(tool.name)));
+    const line = toolLine(tool), trouble = toolTrouble(tool), row = element('div', 'activity-row'); row.dataset.status = tool.status;
+    const [lane] = toolLanes(tool);
+    if (lane) {
+      const chip = element('span', 'lane-chip', laneInitials(lane.agent));
+      chip.dataset.lane = laneFor(lane.role || lane.agent); chip.setAttribute('aria-hidden', 'true'); row.append(chip);
+    } else row.append(icon(toolIcon(tool.name)));
     const detail = element('div'), note = trouble || (tool.status === 'error' ? 'Failed' : duration(tool.at - tool.startedAt));
     detail.append(element('span', '', `${line.verb} ${line.detail}`.trim())); if (note) detail.append(element('small', '', note)); row.append(detail); fragment.append(row);
   }
@@ -605,6 +662,7 @@ async function sendPrompt(event, { checked = false, later = false } = {}) {
   const message = $('prompt').value.trim(), images = [...(attachments.get(id) || [])];
   if (!message && !images.length) return;
   let reading = null;
+  if (/^\/architecture\s*$/.test(message)) { setEditorDraft(id, ''); return architecture.open(); }
   if (/^\/models?(?:\s|$)/.test(message)) { setEditorDraft(id, ''); return showModels(); }
   if (isStatsCommand(message)) { setEditorDraft(id, ''); setWorkbench(true, 'context'); await refreshStats(id); return; }
   if (/^\/(skills|tools|help)\s*$/.test(message)) { setEditorDraft(id, ''); return showCommands(); }
@@ -998,7 +1056,7 @@ async function showThinking() {
 // hidden (an extension's own) gets its own group.
 function commandsFor(id) {
   // Terminal-only commands cannot run here, so they are not offered.
-  if (!commandLists.has(id)) commandLists.set(id, api.commands(id).then(result => result.commands.filter(c => !c.interactiveOnly)).catch(error => { commandLists.delete(id); throw error; }));
+  if (!commandLists.has(id)) commandLists.set(id, api.commands(id).then(result => [...result.commands.filter(c => !c.interactiveOnly && c.name !== 'architecture'), { name: 'architecture', description: 'See how YunusPi works.' }]).catch(error => { commandLists.delete(id); throw error; }));
   return commandLists.get(id);
 }
 const COMMAND_GROUPS = [
@@ -1387,23 +1445,12 @@ async function handleShortcut(action) {
     case 'settings': return showSettings();
     case 'search': setSidebar(true); $('session-search').focus(); break;
     case 'sidebar': setSidebar(innerWidth <= 850 ? !$('app').classList.contains('sidebar-open') : $('app').classList.contains('sidebar-hidden')); break;
-    case 'help': modal('Keyboard shortcuts', content => { for (const [key, value] of [['Ctrl / ⌘ N', 'New session'], ['Ctrl / ⌘ O', 'Open project'], ['Ctrl / ⌘ K', 'Find sessions'], ['Ctrl / ⌘ B', 'Toggle sidebar'], ['Ctrl / ⌘ W', 'Close session'], ['Ctrl / ⌘ ,', 'Settings'], ['Enter', 'Send; while a turn runs, steer it'], ['Alt Enter', 'Queue for after the running turn'], ['Shift Enter', 'New line'], ['Escape', 'Close dialog or stop turn']]) { const row = element('p'); row.append(element('kbd', '', key), document.createTextNode(`  ${value}`)); content.append(row); } }); break;
+    case 'help': modal('Keyboard shortcuts', content => { for (const [key, value] of [['Ctrl / ⌘ N', 'New session'], ['Ctrl / ⌘ O', 'Open project'], ['Ctrl / ⌘ K', 'Find sessions'], ['Ctrl / ⌘ B', 'Toggle sidebar'], ['Ctrl / ⌘ W', 'Close session'], ['Ctrl / ⌘ ,', 'Settings'], ['Ctrl Shift A', 'How YunusPi works'], ['Enter', 'Send; while a turn runs, steer it'], ['Alt Enter', 'Queue for after the running turn'], ['Shift Enter', 'New line'], ['Escape', 'Close dialog or stop turn']]) { const row = element('p'); row.append(element('kbd', '', key), document.createTextNode(`  ${value}`)); content.append(row); } }); break;
   }
 }
 
 function celebrateTurn() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const burst = element('div', 'confetti'); burst.setAttribute('aria-hidden', 'true');
-  const colors = ['#f6bd4b', '#f678ae', '#64dedc', '#ab8bff', '#76dfab'];
-  for (let i = 0; i < 12; i++) {
-    const piece = element('i');
-    piece.style.setProperty('--color', colors[i % colors.length]);
-    piece.style.setProperty('--x', `${(i - 5.5) * 14}px`);
-    piece.style.setProperty('--y', `${50 + (i % 4) * 15}px`);
-    piece.style.setProperty('--spin', `${(i % 2 ? 1 : -1) * (120 + i * 20)}deg`);
-    burst.append(piece);
-  }
-  document.body.append(burst); setTimeout(() => burst.remove(), 1000);
+  motion.celebrate(document);
 }
 
 api.onEvent(value => {
@@ -1456,10 +1503,11 @@ api.onEvent(value => {
       }
       renderSidebar();
     } else toast(value.message); break;
-    case 'shortcut': tryAction(() => handleShortcut(value.action)); break;
+    case 'shortcut': if (!architecture.isOpen) tryAction(() => handleShortcut(value.action)); break;
     case 'open-session': tryAction(() => openSession(value.sessionId)); break;
   }
 });
+$('architecture-open').onclick = $('architecture-welcome').onclick = () => architecture.open();
 $('new-session').onclick = () => tryAction(() => newSession());
 $('add-project').onclick = $('welcome-project').onclick = () => tryAction(async () => { const project = await api.chooseProject(); if (project) await newSession(project.id); });
 $('project-button').onclick = showProjects;
@@ -1552,6 +1600,8 @@ $('toast').onclick = () => { clearTimeout(toastTimer); $('toast').hidden = true;
 $('dialog').addEventListener('cancel', event => { event.preventDefault(); closeModal(); });
 $('dialog').addEventListener('click', event => { if (event.target === $('dialog')) { const r = $('dialog').getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeModal(); } });
 document.addEventListener('keydown', event => {
+  if (architecture.isOpen) return;
+  if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'a') { event.preventDefault(); architecture.open(); return; }
   const panel = innerWidth <= 850 && $('app').classList.contains('sidebar-open') ? $('sidebar') : innerWidth <= 1200 && !$('workbench').hidden ? $('workbench') : null;
   if (event.key === 'Tab' && !$('dialog').open && panel) {
     const controls = [...panel.querySelectorAll('button:not(:disabled),input:not(:disabled),[tabindex="0"]')].filter(node => node.tabIndex >= 0 && node.getClientRects().length && !node.closest('[hidden]'));

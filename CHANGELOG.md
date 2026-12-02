@@ -1,3 +1,8 @@
+## 0.63.0 — A map of YunusPi inside the desktop, a new rat, and worker lanes
+
+- The desktop has an Architecture view, "How YunusPi works": the agent loop as a pie with every extension on its crust, a twelve-step walk through one request, the terminal and desktop front ends layered over the core packages, and the processes with the Linux and Windows differences. Open it from the sidebar, with `Ctrl+Shift+A` or with `/architecture`.
+- New logo: an angular rat head biting a pie marked with π, used for the app icon, sidebar, welcome screen, replies, sign-in page and README. Small sizes use a simpler drawing.
+
 ## 0.62.0 — Installs on Windows, `yunuspi doctor`, and faster checks
 
 - YunusPi installs natively on Windows 10 and 11 with Git for Windows and Node.js: `node scripts/install.mjs --apply --install-deps` in PowerShell, then `yunuspi`. The install has `yunuspi.cmd` and `pi.cmd`, directory junctions where Linux uses links, and a Node launcher. The Windows runner in CI installs into an empty profile, checks the version, runs the harness verifier and an agent turn with one shell command and one file read against a local stand-in for the model, and opens the desktop window.

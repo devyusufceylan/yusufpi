@@ -1,0 +1,208 @@
+/* "How YunusPi works". The plum frame of the window, one sheet for the map, gold crust. */
+.architecture {
+  width: 100vw;
+  height: 100vh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--font-ui);
+}
+.architecture[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+
+.arch-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 18px; color: var(--field-ink); }
+.arch-head h1 { margin: 0; font: 600 22px/1.2 var(--font-display); }
+.arch-tabs { display: flex; gap: 4px; }
+.arch-head button { min-height: 32px; padding: 4px 14px; border: 0; border-radius: var(--r-m); background: transparent; color: var(--field-muted); font-weight: 500; }
+.arch-head button:hover { background: var(--field-hover); color: var(--field-ink); }
+.arch-tabs button[aria-selected="true"] { background: var(--field-accent); color: var(--field-accent-ink); }
+#arch-close { margin-left: auto; }
+
+.arch-body { display: grid; grid-template-columns: minmax(0, 1fr) 326px; min-height: 0; margin: 0 10px 10px; border-radius: var(--r-l); background: var(--bg); overflow: hidden; }
+.arch-main { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; min-width: 0; }
+.arch-stage { position: relative; min-height: 0; }
+.arch-map { position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); user-select: none; }
+.arch-hover { position: absolute; padding: 3px 9px; border-radius: var(--r-s); background: var(--ink); color: var(--bg); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.arch-hover:empty { display: none; }
+
+.arch-panel { min-height: 0; overflow-y: auto; padding: 22px 22px 28px; background: var(--surface); line-height: 1.55; }
+.arch-panel h2 { margin: 0 0 10px; font: 600 21px/1.25 var(--font-display); }
+.arch-panel h3 { margin: 20px 0 6px; font-size: 13px; font-weight: 600; }
+.arch-panel p { margin: 0 0 12px; }
+.arch-panel ul { margin: 0; padding: 0; list-style: none; }
+.arch-panel dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 14px 0 0; }
+.arch-panel dt { color: var(--muted); }
+.arch-panel dd { margin: 0; }
+.arch-files li { padding: 3px 0; overflow-wrap: anywhere; }
+.arch-files code.name { color: var(--route); font-size: 12px; }
+.arch-parts { display: flex; flex-wrap: wrap; gap: 2px 14px; }
+.arch-link { padding: 2px 0; border: 0; background: none; color: var(--accent); text-align: left; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.arch-follow { margin: 4px 0 6px; }
+.arch-everything { margin-top: 18px; }
+.arch-everything summary { cursor: pointer; font-weight: 500; }
+
+.arch-lenses, .arch-tour { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px 14px; }
+.arch-lenses { justify-content: center; }
+.arch-lenses button, .arch-switch button, .arch-pause, .arch-tour button:not(.primary-button, .arch-tick) {
+  min-height: 30px; padding: 3px 11px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--bg); color: var(--ink); font-size: 13px;
+}
+.arch-lenses button:hover, .arch-switch button:hover { background: var(--surface-hover); }
+.arch-lenses button[aria-pressed="true"], .arch-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.arch-tour #arch-play { min-width: 76px; }
+.arch-ticks { display: flex; flex: 1 1 220px; gap: 4px; margin: 0 8px; }
+.arch-tick { flex: 1; height: 22px; min-width: 8px; padding: 0; border: 0; border-radius: 3px; background: linear-gradient(var(--line), var(--line)) center / 100% 5px no-repeat; }
+.arch-tick[aria-current="step"] { background-image: linear-gradient(var(--accent), var(--accent)); background-size: 100% 9px; }
+#arch-step { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.architecture[data-tab="pie"] .arch-tour,
+.architecture[data-tab="ask"] .arch-lenses,
+.architecture[data-tab="where"] .arch-main,
+.architecture[data-tab="layers"] .arch-main,
+.architecture:not([data-tab="layers"]) .arch-layers,
+.architecture[data-tab="where"] .arch-panel,
+.architecture:not([data-tab="where"]) .arch-where { display: none; }
+.architecture[data-tab="where"] .arch-body { grid-template-columns: minmax(0, 1fr); }
+
+/* ── The map ─────────────────────────────────────────────── */
+/* base.css strokes every icon; these two drawings set their own lines. */
+.arch-map, .arch-processes { fill: none; stroke: none; stroke-width: 1; stroke-linecap: butt; stroke-linejoin: miter; }
+.arch-crust-base { fill: none; stroke: var(--field-accent); stroke-width: 22; }
+.arch-map text, .arch-processes text { fill: var(--ink); font-family: var(--font-ui); text-anchor: middle; }
+.arch-map [role="button"] { cursor: pointer; outline: none; }
+.dimmable { transition: opacity .25s ease; }
+.arch-map.is-filtering .dimmable:not(.is-on) { opacity: .24; }
+
+.arch-slice path { fill: color-mix(in oklab, var(--field-accent) 24%, var(--bg)); stroke: var(--bg); stroke-width: 5; stroke-linejoin: round; transition: fill .2s ease; }
+.arch-slice:hover path { fill: color-mix(in oklab, var(--field-accent) 42%, var(--bg)); }
+.arch-slice.is-on path { fill: color-mix(in oklab, var(--field-accent) 52%, var(--bg)); }
+.arch-slice.is-selected path, .arch-slice:focus-visible path { stroke: var(--accent); stroke-width: 4; }
+.arch-map .arch-slice text { font-size: 17px; font-weight: 600; pointer-events: none; }
+.arch-map .slice-ask text { fill: var(--accent); }
+
+.arch-hub circle { fill: var(--bg); }
+.arch-map .arch-hub-title { font: 600 22px var(--font-display); }
+.arch-map .arch-hub-sub { fill: var(--muted); font-size: 13px; }
+.arch-turn path { fill: none; stroke: var(--crust); stroke-width: 2.5; stroke-linecap: round; }
+.arch-turn .arch-turn-tip { fill: var(--crust); stroke: none; }
+
+.arch-scallop path { fill: var(--field-accent); stroke: var(--crust); stroke-width: 1.1; stroke-linejoin: round; transition: fill .15s ease; }
+.arch-scallop.is-off path { fill: var(--bg); stroke-dasharray: 3 2.5; }
+.arch-scallop:hover path { fill: color-mix(in oklab, var(--field-accent) 55%, var(--crust)); }
+.arch-map.is-filtering .arch-scallop.is-on path { fill: var(--crust); }
+.arch-map .arch-scallop.is-selected path, .arch-scallop:focus-visible path { fill: var(--accent); stroke: var(--accent); }
+.arch-map .arch-name text { fill: var(--muted); font-size: 15px; font-weight: 600; }
+.arch-name:hover text, .arch-map .arch-name.is-on text, .arch-name:focus-visible text { fill: var(--ink); }
+.arch-lead { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; pointer-events: none; }
+
+.arch-box rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; transition: fill .2s ease; }
+.arch-box:hover rect { fill: var(--surface-hover); }
+.arch-map .arch-box text, .arch-processes .arch-box text { font-size: 16px; font-weight: 500; }
+.arch-box.kind-you rect { fill: var(--accent-soft); stroke: var(--accent); }
+.arch-box.kind-model rect { fill: var(--rat-soft); stroke: var(--rat); }
+.arch-box.kind-disk rect { stroke: var(--route); }
+.arch-box.is-selected rect, .arch-box:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+
+.arch-tarts .arch-hit { fill: transparent; stroke: none; }
+.arch-tarts:hover .arch-hit { fill: var(--surface); }
+.arch-tarts.is-selected .arch-hit, .arch-tarts:focus-visible .arch-hit { stroke: var(--accent); stroke-width: 3; }
+.arch-tart-crust { fill: var(--field-accent); stroke: var(--crust); stroke-width: 4; stroke-dasharray: 5.5 3; }
+.tart-helper .arch-tart-filling { fill: var(--lane-1, var(--rat)); }
+.tart-legwork .arch-tart-filling { fill: var(--lane-2, var(--rat)); }
+.tart-advisor .arch-tart-filling { fill: var(--lane-3, var(--rat)); }
+.arch-map .arch-tarts .arch-tart-role { fill: var(--muted); font-size: 12.5px; font-weight: 400; }
+
+.arch-edge { --edge: var(--muted); }
+.arch-edge.kind-ask { --edge: var(--accent); }
+.arch-edge.kind-model { --edge: var(--rat); }
+.arch-edge.kind-disk { --edge: var(--route); }
+.arch-edge.kind-agents { --edge: var(--lane-1, var(--rat)); }
+.arch-track { fill: none; stroke: var(--edge); stroke-width: 1.4; opacity: .35; }
+.arch-flow { fill: none; stroke: var(--edge); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 2 12; animation: arch-flow 1.4s linear infinite; }
+.arch-map .arch-edge-name, .arch-processes .arch-edge-name { fill: var(--muted); font-size: 13px; }
+.arch-map .arch-edge-name { text-anchor: start; }
+.arch-rat { pointer-events: none; }
+.arch-map.is-browsing .arch-rat { visibility: hidden; }
+.arch-map.is-pie-only :is(.arch-outer, .arch-lines) { visibility: hidden; }
+@keyframes arch-flow { to { stroke-dashoffset: -28; } }
+
+/* ── Layers ──────────────────────────────────────────────── */
+.arch-layers { min-height: 0; min-width: 0; overflow-y: auto; display: grid; padding: 18px clamp(12px, 3vw, 40px) 24px; }
+.arch-stack { width: 100%; max-width: 760px; margin: auto; display: flex; flex-direction: column; align-items: stretch; }
+.arch-fronts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.arch-fronts > div { display: flex; flex-direction: column; }
+.arch-layer { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 4px 12px; padding: 18px 22px; border: 1.5px solid var(--line); border-radius: var(--r-l); background: var(--surface); color: var(--ink); }
+.arch-layer:hover { background: var(--surface-hover); }
+.arch-layer[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1.5px var(--accent); }
+.arch-layer-name { font: 600 20px/1.3 var(--font-display); }
+.arch-layer-package { color: var(--route); font-size: 13px; }
+.arch-layer.is-agent { border-color: var(--crust); border-width: 3px; }
+.arch-layer.is-providers { border-color: var(--rat); border-style: dashed; background: var(--bg); }
+.arch-layer.is-foundations { margin-top: 26px; padding-block: 12px; background: var(--bg); }
+.arch-layer.is-foundations .arch-layer-name { font-size: 15px; }
+.arch-plugs { display: flex; flex-basis: 100%; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.arch-plugs span { padding: 2px 10px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--bg); font-size: 13px; }
+svg.arch-link-down { display: block; align-self: center; flex: 0 0 auto; width: 40px; height: 34px; fill: none; stroke: none; }
+
+/* ── Where it runs ───────────────────────────────────────── */
+.arch-where { min-height: 0; overflow-y: auto; padding: 18px clamp(14px, 3vw, 40px) 30px; }
+.arch-processes { display: block; width: 100%; height: auto; max-width: 1100px; margin: 0 auto; }
+.arch-processes .arch-note { fill: var(--muted); font-size: 12.5px; font-weight: 400; }
+.arch-processes .arch-behind { opacity: .6; }
+.arch-processes .arch-edge .arch-flow { opacity: .45; }
+.arch-processes .arch-edge.is-on .arch-flow { opacity: 1; stroke: var(--accent); stroke-width: 4; }
+.arch-preload rect { fill: var(--field-accent); stroke: var(--crust); }
+.arch-processes .arch-preload text { fill: var(--muted); font-size: 13px; }
+.arch-telling { display: flex; align-items: center; justify-content: center; gap: 14px; max-width: 1100px; margin: 8px auto 0; }
+.arch-caption { margin: 0; text-align: center; font: 500 18px/1.4 var(--font-display); }
+.arch-trip { max-width: 620px; margin: 10px auto 0; line-height: 1.6; }
+.arch-install { max-width: 1100px; margin: 26px auto 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.arch-install header { display: flex; align-items: center; gap: 16px; }
+.arch-install h3 { margin: 0; font: 600 20px var(--font-display); }
+.arch-switch { display: flex; gap: 4px; }
+.arch-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; line-height: 1.55; }
+.arch-columns h4 { margin: 16px 0 6px; font-size: 14px; }
+.arch-columns ul { margin: 0; padding-left: 18px; }
+.arch-columns li { margin-bottom: 7px; }
+
+@media (max-width: 899px) {
+  .arch-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 36%); }
+  .arch-panel { padding: 14px 18px 20px; }
+  .arch-lenses { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-block: 6px 8px; }
+  .arch-lenses button { flex: 0 0 auto; }
+  .architecture[data-tab="where"] .arch-body { grid-template-rows: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .arch-head { gap: 6px 10px; padding: 8px 12px; }
+  .arch-head h1 { font-size: 18px; }
+  .arch-tabs { order: 3; width: 100%; }
+  .arch-columns { grid-template-columns: 1fr; }
+  .arch-ticks { display: none; }
+}
+@media (max-height: 520px) {
+  .arch-layers { padding-block: 8px 12px; }
+  .arch-layer { padding: 7px 12px; }
+  .arch-layer-name { font-size: 15px; }
+  svg.arch-link-down { height: 22px; }
+  .arch-head { gap: 6px 10px; padding: 6px 10px; }
+  .arch-head h1 { font-size: 16px; }
+  .arch-head button { padding-inline: 8px; }
+  .arch-tabs { order: 0; width: auto; }
+  .arch-body { grid-template-columns: minmax(0, 1fr) 214px; grid-template-rows: minmax(0, 1fr); }
+  .arch-panel { padding: 12px 14px; font-size: 13px; }
+  .arch-panel h2 { font-size: 17px; }
+  .arch-lenses { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; padding-block: 4px 8px; }
+  .arch-lenses button { flex: 0 0 auto; }
+}
+/* In a small window the map keeps the whole width until a part is chosen. */
+@media (max-width: 640px), (max-height: 520px) {
+  .architecture[data-detail="none"] .arch-panel { display: none; }
+  .architecture[data-detail="none"] .arch-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .arch-flow { animation: none; }
+  .dimmable, .arch-slice path, .arch-box rect, .arch-scallop path { transition: none; }
+}

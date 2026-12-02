@@ -13,7 +13,7 @@ const PUBLIC_BINARY_SHA256 = {
   "core/coding-agent/src/modes/interactive/assets/clankolas.png": "169acd0dfe6fbb8d8742ed24a3fc654fd0b2e2d4223c733249c5493723f1b72d",
   // Rendered from desktop/renderer/assets/app-icon.svg.
   "desktop/renderer/assets/app-icon.png":
-    "9047748efc5d51f0ae26f35e16e9bc9ced32d3e9dfd76d595b5d3932e5895ff9",
+    "d2bb90dc1dfeab23a0152c8e903557fc71b5f071cb3adbe55ba40e67c7136584",
   // Self-hosted OFL desktop fonts (Fraunces, IBM Plex Sans, JetBrains Mono).
   "desktop/renderer/assets/fonts/fraunces-latin.woff2":
     "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
@@ -56,8 +56,9 @@ const PUBLIC_BINARY_SHA256 = {
     "e377cfea6d7f421fe0850ad1ebc1b866a7d908e0784f9e173a9cd475354c6c46",
   "release-template/docs/assets/graph-demo.png":
     "e377cfea6d7f421fe0850ad1ebc1b866a7d908e0784f9e173a9cd475354c6c46",
-  "docs/assets/rat.gif":
-    "5509522c162182f1d42e3cdc705f0cd5da93cf894bda8651dae0e550cb6bc1c6",
+  // Screenshot of the desktop Architecture view with the nothing-selected map.
+  "docs/assets/architecture.png":
+    "0ef2622ea5719b50593d4c2569fc5fa46d4e5f7609fcbfc5edd90f11ece3e39f",
   "release-template/docs/assets/rat.gif":
     "5509522c162182f1d42e3cdc705f0cd5da93cf894bda8651dae0e550cb6bc1c6",
   "agent/extensions/pi-lens/grammars/tree-sitter-bash.wasm":
@@ -93,8 +94,12 @@ const REVIEWED_HISTORICAL_BINARY = Object.freeze({
   // Import-free Guardian kernel, reviewed at 511b6f4.
   "core/coding-agent/src/core/guardian/similarity.wasm":
     "8c7650bb3c798e0c3c0c1d84d04b9c8e4b14ea3db29c66028ea36dd789850d95",
-  // Earlier launcher icons before the 0.51, 0.60, and pie-rat redraws.
+  // The terminal-era ASCII rat, removed with the 2026-12 mark redraw.
+  "docs/assets/rat.gif":
+    "5509522c162182f1d42e3cdc705f0cd5da93cf894bda8651dae0e550cb6bc1c6",
+  // Earlier launcher icons before the 0.51, 0.60, pie-rat and rat-head redraws.
   "desktop/renderer/assets/app-icon.png": [
+    "9047748efc5d51f0ae26f35e16e9bc9ced32d3e9dfd76d595b5d3932e5895ff9",
     "2e90e33676c0831eab4d05cd6daa49fc8fc978c286ae0e853d42c1ad8c124865",
     "f25c2043ba71b940a7ca88e02e06ed7bb4e5103279fceca09678df1cc6618712",
     "9471b81e6e4738a5541ea810e197f64e3c0ddfd1cb839515172ceba29656a0c3",

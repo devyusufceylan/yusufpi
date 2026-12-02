@@ -1,7 +1,7 @@
 # YunusPi
 
 <p align="center">
-  <img src="desktop/renderer/assets/rat.svg" alt="YunusPi rat mascot" width="200">
+  <img src="desktop/renderer/assets/rat.svg" alt="YunusPi: a rat biting a pie marked with pi" width="200">
 </p>
 
 **An independent coding agent, now in a desktop workspace.**
@@ -11,6 +11,10 @@ Open a project, start a conversation, and give the rat something to work on. Yun
 Run multiple sessions across projects, or work together in the same checkout with automatic peer awareness and overlapping-edit safeguards. Sessions keep separate histories, drafts, models and goals. Close, archive, restore, export or delete them from the session menu.
 
 [Desktop guide](docs/DESKTOP.md) · [Install](docs/INSTALL.md) · `yunuspi --gui`
+
+![The "How YunusPi works" view: the agent loop drawn as a pie, with every extension as a scallop of its crust](docs/assets/architecture.png)
+
+The desktop has a map of itself. Press **Architecture** in the sidebar (or `Ctrl+Shift+A`, or type `/architecture`) to see the agent loop, every extension and the files behind each part, follow one request step by step, and compare how the processes run on Linux and Windows.
 
 Research, code and ML · [Media creation](docs/MEDIA-CREATION.md) · [Public-site SEO](docs/SITE-SEO.md) · [Install](docs/INSTALL.md) · [Capability inventory](docs/CAPABILITIES.md) · [Platform support](docs/PLATFORMS.md) · [Tools, skills and reminders](docs/GUIDANCE-AND-DIAGNOSTICS.md) · [Model routing](docs/MODEL-ROUTING.md) · [Release/versioning](docs/PUBLISHING.md) · [Security](docs/SECURITY.md)
 
