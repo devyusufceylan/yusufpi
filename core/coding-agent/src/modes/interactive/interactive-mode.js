@@ -61,6 +61,7 @@ import { LoginDialogComponent } from "./components/login-dialog.js";
 import { createMermaidMarkdownTransformer } from "./components/mermaid.js";
 import { ModelSelectorComponent } from "./components/model-selector.js";
 import { formatAuthSelectorProviderType, OAuthSelectorComponent, } from "./components/oauth-selector.js";
+import { renderRatMascot } from "./components/rat-mascot.js";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.js";
 import { SessionSelectorComponent } from "./components/session-selector.js";
 import { SettingsSelectorComponent } from "./components/settings-selector.js";
@@ -654,36 +655,7 @@ export class InteractiveMode {
         await this.themeController.applyFromSettings();
         // Add header with keybindings from config (unless silenced)
         if (this.options.verbose || !this.settingsManager.getQuietStartup()) {
-            const logo = () => theme.bold((/* PI_RAT_MASCOT_V4 */ (function renderRatFrame(theme, frame = 0) {
-  const index = ((Math.trunc(Number.isFinite(frame) ? frame : 0) % 16) + 16) % 16;
-  const ears = index === 3 || index === 4 ? '()<>' : index === 11 || index === 12 ? '<>()' : '()()';
-  const lines = [
-    `       ${ears}_.-"""-.`, "       (..)'       `.",
-    '       /             \\', '      o_  /   (       )',
-    '        `-.___ \\     /', "           c_c_/-..-'",
-  ].map(line => line.padEnd(36).split(''));
-  const phase = index * Math.PI / 8;
-  const colors = ['warning', 'accent', 'success', 'accent'];
-  const tail = Array.from({length: 6}, () => new Set());
-  let previousY = 3;
-  for (let x = 23; x < 36; x++) {
-    const t = (x - 22) / 13;
-    const y = Math.max(2, Math.min(5, Math.round(3 + 0.6 * t + 1.25 * Math.sqrt(t) * Math.sin(phase - 2 * t))));
-    const drawY = y < previousY ? previousY : y;
-    lines[drawY][x] = y < previousY ? '/' : y > previousY ? '\\' : '_';
-    tail[drawY].add(x);
-    previousY = y;
-  }
-  return lines.map((line, y) => {
-    let output = '', run = '', currentColor;
-    for (let x = 0; x < line.length; x++) {
-      const color = tail[y].has(x) ? colors[(Math.floor(index / 2) + Math.floor((x - 23) / 4)) % 4] : 'accent';
-      if (currentColor !== color && run) { output += theme.fg(currentColor, run); run = ''; }
-      currentColor = color; run += line[x];
-    }
-    return output + theme.fg(currentColor, run);
-  }).join('\n');
-})(theme, this._yunusRatFrame ?? 0) + "\n" + theme.fg("accent", /* PI_TUI_BRANDING_V1 */ "Yunus Pi"))) + theme.fg("dim", ` v${this.version}\ncustomized Pi Harness`);
+            const logo = () => theme.bold((renderRatMascot(this._yunusRatFrame ?? 0) + "\n" + theme.fg("accent", /* PI_TUI_BRANDING_V1 */ "Yunus Pi"))) + theme.fg("dim", ` v${this.version}\ncustomized Pi Harness`);
             // Build startup instructions using keybinding hint helpers
             const hint = (keybinding, description) => keyHint(keybinding, description);
             const expandedInstructions = [

@@ -301,10 +301,10 @@ export const extensions = [
 export const outerNodes = [
   {
     id: 'terminal',
-    label: 'Terminal',
-    detail: 'The yunuspi command in your shell: a text interface on the same core as the desktop.',
+    label: 'Command line',
+    detail: 'yunuspi -p "your request" runs it in the shell and prints the answer; --mode rpc lets another program drive a session. Both use the same core as the desktop.',
     side: 'left',
-    files: ['core/coding-agent/src/modes/interactive/interactive-mode.js', 'core/tui/src/tui.js', 'agent/scripts/pi-launch.sh'],
+    files: ['core/coding-agent/src/cli.js', 'core/coding-agent/src/modes/print-mode.js', 'agent/scripts/pi-launch.sh'],
   },
   {
     id: 'skills',
@@ -454,7 +454,7 @@ export const tour = [
     id: 'ask',
     title: 'You ask',
     node: 'you',
-    text: 'You type "Fix the failing test in this project" in the composer. This walk follows the desktop; a terminal session hands the text straight to core.',
+    text: 'You type "Fix the failing test in this project" in the composer. This walk follows the desktop; a command-line run (yunuspi -p) hands the text straight to core.',
     files: ['desktop/renderer/app.js'],
   },
   {
@@ -538,19 +538,19 @@ export const tour = [
 
 export const platforms = {
   processes: {
-    summary: 'The desktop is a few ordinary processes with one narrow bridge, and core runs in the session worker. A terminal session runs core itself.',
+    summary: 'The desktop is a few ordinary processes with one narrow bridge, and core runs in the session worker. A command-line run has no window and runs core itself.',
     nodes: [
       {
         id: 'terminal',
-        label: 'Terminal session',
-        detail: 'The yunuspi command runs core with a text interface, without Electron.',
-        files: ['agent/scripts/pi-launch.sh', 'core/coding-agent/src/modes/interactive/interactive-mode.js'],
+        label: 'Command-line run',
+        detail: 'yunuspi -p or --mode rpc runs core directly, without Electron.',
+        files: ['agent/scripts/pi-launch.sh', 'core/coding-agent/src/modes/print-mode.js'],
       },
       {
         id: 'launcher',
         label: 'Launcher',
-        detail: 'Starts Electron from the installed checkout.',
-        files: ['desktop/launch.mjs', 'scripts/setup-desktop.mjs'],
+        detail: 'The yunuspi command: opens the desktop by starting Electron, or runs core directly for -p and --mode rpc.',
+        files: ['core/coding-agent/src/cli.js', 'desktop/launch.mjs', 'scripts/setup-desktop.mjs'],
       },
       {
         id: 'main',
@@ -602,8 +602,8 @@ export const platforms = {
       },
     ],
     edges: [
-      { from: 'launcher', to: 'main', label: 'spawns Electron and inherits stdio' },
-      { from: 'launcher', to: 'terminal', label: 'runs the command-line entry' },
+      { from: 'launcher', to: 'main', label: 'yunuspi opens the desktop and spawns Electron' },
+      { from: 'launcher', to: 'terminal', label: 'yunuspi -p or --mode rpc runs core' },
       { from: 'main', to: 'renderer', label: 'loads index.html' },
       { from: 'renderer', to: 'preload', label: 'window.yunuspi' },
       { from: 'preload', to: 'main', label: 'invoke yunuspi:action' },
@@ -695,9 +695,9 @@ export const stageIndex = Object.fromEntries(stages.map(stage => [stage.id, stag
 // Top to bottom: the two front ends, the packages under them, and what they reach.
 export const layers = [
   {
-    id: 'terminal', label: 'Terminal', package: 'core/tui',
-    detail: 'The yunuspi command opens a text interface in your shell, drawn by core/tui.',
-    files: ['core/coding-agent/src/modes/interactive/interactive-mode.js', 'core/tui/src/tui.js'],
+    id: 'terminal', label: 'Command line', package: 'yunuspi -p',
+    detail: 'One request typed in your shell with the answer printed there, or a session driven by another program over JSON lines.',
+    files: ['core/coding-agent/src/cli.js', 'core/coding-agent/src/modes/print-mode.js', 'core/coding-agent/src/rpc-entry.js'],
   },
   {
     id: 'desktop', label: 'Desktop', package: 'desktop',
@@ -726,8 +726,8 @@ export const layers = [
     files: ['core/ai/src/env-api-keys.js'],
   },
   {
-    id: 'foundations', label: 'Shared underneath', package: 'core/chord, core/telemetry',
-    detail: 'core/chord composes services, replicated state, RPC and plugins. core/telemetry holds the telemetry contracts. The packages above are built on them.',
-    files: ['core/chord/src/index.js', 'core/telemetry/src/index.js'],
+    id: 'foundations', label: 'Shared underneath', package: 'core/chord, core/telemetry, core/tui',
+    detail: 'core/chord composes services, replicated state, RPC and plugins. core/telemetry holds the telemetry contracts. core/tui holds text layout components that extensions use. The packages above are built on them.',
+    files: ['core/chord/src/index.js', 'core/telemetry/src/index.js', 'core/tui/src/tui.js'],
   },
 ];

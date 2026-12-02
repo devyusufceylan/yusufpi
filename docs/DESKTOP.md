@@ -51,7 +51,7 @@ The **Architecture** button in the sidebar, `Ctrl+Shift+A`, `/architecture` or t
 
 - **The pie** shows the agent loop as the filling and every bundled extension as one scallop of the crust. Select a part for what it does and which files implement it, or use the chips to light one subsystem.
 - **One ask** follows a single request through twelve steps. It plays by itself; the arrow keys step through it and Space pauses.
-- **Layers** stacks the terminal and desktop front ends over the core packages they share.
+- **Layers** stacks the desktop and command-line front ends over the core packages they share.
 - **Where it runs** draws the processes with one request travelling between them, and lists what differs between the Linux and Windows installs.
 
 The content lives in `desktop/renderer/architecture/map-data.mjs`. `tests/architecture-map.test.mjs` fails when an extension is missing from the map or a named file no longer exists. With reduced motion turned on, nothing moves and the request trip is written out as a list.

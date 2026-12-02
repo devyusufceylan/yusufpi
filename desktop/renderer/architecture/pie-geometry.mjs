@@ -32,7 +32,7 @@ export const BOXES = {
   window: { x: 96, y: 312, w: 160, h: 50, kind: 'process', label: 'Window' },
   main: { x: 96, y: 436, w: 160, h: 50, kind: 'process', label: 'Main process' },
   worker: { x: 96, y: 564, w: 160, h: 50, kind: 'process', label: 'Session worker' },
-  terminal: { x: 96, y: 668, w: 160, h: 50, kind: 'process', label: 'Terminal' },
+  terminal: { x: 96, y: 668, w: 160, h: 50, kind: 'process', label: 'Command line' },
   providers: { x: 520, y: 46, w: 232, h: 50, kind: 'model', label: 'Model providers' },
   files: { x: 944, y: 226, w: 160, h: 48, kind: 'tool', label: 'Files' },
   shell: { x: 944, y: 314, w: 160, h: 48, kind: 'tool', label: 'Shell, sandbox' },

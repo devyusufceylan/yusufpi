@@ -1,7 +1,11 @@
 ## 0.63.0 — A map of YunusPi inside the desktop, a new rat, and worker lanes
 
-- The desktop has an Architecture view, "How YunusPi works": the agent loop as a pie with every extension on its crust, a twelve-step walk through one request, the terminal and desktop front ends layered over the core packages, and the processes with the Linux and Windows differences. Open it from the sidebar, with `Ctrl+Shift+A` or with `/architecture`.
-- New logo: an angular rat head biting a pie marked with π, used for the app icon, sidebar, welcome screen, replies, sign-in page and README. Small sizes use a simpler drawing.
+- The desktop has an Architecture view, "How YunusPi works": the agent loop as a pie with every extension on its crust, a twelve-step walk through one request, the desktop and command-line front ends layered over the core packages, and the processes with the Linux and Windows differences. Open it from the sidebar, with `Ctrl+Shift+A` or with `/architecture`.
+- New logo: an angular rat head biting a pie marked with π, used for the app icon, sidebar, welcome screen, replies, sign-in page and README. Small sizes use a simpler drawing. The old line-art rat in the retired text screen (`--mode text`) is replaced by the same mark in terminal blocks.
+- The desktop window stands on the mark's plum ground in light and dark; the crust gold is kept for the button that starts a session, and the sheet is tighter and calmer.
+- A subagent call shows one coloured lane per worker in the conversation: who it is, its model, what it is doing right now, then steps, time, tokens and cost. The same colour chip appears on folded work and in the Activity tab.
+- The working mark, the finish flourish, the entrance of a new ask and the welcome rat's idle change at random during a session, and stop under reduced motion.
+- A bold closing line (all done, please wait, your turn) at the end of an answer is drawn as a coloured banner.
 
 ## 0.62.0 — Installs on Windows, `yunuspi doctor`, and faster checks
 

@@ -19,7 +19,7 @@ export function renderPanel(target, data, state, actions) {
     if (layer) content.push(el('h2', { text: layer.label }), el('p', { text: layer.detail }), ...code(layer.files));
     else content.push(
       el('h2', { text: 'One core, two front ends' }),
-      el('p', { text: 'The terminal and the desktop are two ways in. Under them the same packages run. Pick a layer to see what it does.' }),
+      el('p', { text: 'The desktop window and the command line are two ways in. Under them the same packages run. Pick a layer to see what it does.' }),
       el('button', { type: 'button', class: 'primary-button arch-follow', text: 'Open the pie', onclick: () => actions.tab('pie') }));
   } else if (state.selected?.kind === 'ext') {
     const item = data.extensionIndex[state.selected.id];

@@ -3,7 +3,7 @@ import { el, svg, ease, reducedMotion } from './dom.mjs';
 
 const NODES = {
   launcher: { x: 100, y: 52, label: 'Launcher' },
-  terminal: { x: 378, y: 52, label: 'Terminal session', note: 'same core, no window' },
+  terminal: { x: 378, y: 52, label: 'Command-line run', note: 'same core, no window' },
   renderer: { x: 100, y: 200, label: 'Window page', note: 'sandboxed, no Node' },
   main: { x: 378, y: 200, label: 'Main process', note: 'sessions and storage' },
   historyReader: { x: 378, y: 350, label: 'History reader' },
@@ -16,8 +16,8 @@ const WIDTH = 176;
 const HEIGHT = 64;
 
 const LINKS = {
-  shell: { d: 'M188 52H290', label: ['yunuspi', 239, 42] },
-  start: { d: 'M150 84C190 134 300 120 344 168', label: ['--gui', 214, 112] },
+  shell: { d: 'M188 52H290', label: ['-p, --mode rpc', 239, 42] },
+  start: { d: 'M150 84C190 134 300 120 344 168', label: ['yunuspi', 262, 108] },
   ask: { d: 'M188 188H290', label: ['request', 265, 178] },
   show: { d: 'M290 214H188', label: ['events', 265, 236] },
   send: { d: 'M466 188H554', label: ['JSON in', 510, 178] },
