@@ -2061,7 +2061,10 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 	/** What to tell the model about a snapshot taken before its command ran. */
 	const snapshotNotes = new Map<string, string>();
 	let generation = 0;
+	/** One approval opens the desktop tool for the rest of the session: a screenshot loop cannot wait for a click per call. */
+	let desktopApproval: Promise<boolean> | undefined;
 	const reset = () => {
+		desktopApproval = undefined;
 		generation++;
 		approved.clear();
 		denied.clear();
@@ -2102,7 +2105,24 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 	};
 	const pendingWaiters = new Map<string, number>();
 	pi.on("tool_call", async (event, ctx) => {
-		// Only intercept shell commands: bash and background runs.
+		if (event.toolName === "computer_use") {
+			const action = event.input.action;
+			if (action === "status" || action === "wait") return undefined;
+			if (!ctx.hasUI) return { block: true, reason: "Desktop access needs an interactive session where the person can approve it." };
+			// Calls made in parallel share one dialog; a refusal is forgotten so a later explicit request can ask again.
+			// An approval that resolves after a session reset, or after this call was aborted, never releases the call.
+			const epoch = generation;
+			if (!desktopApproval) {
+				const asked: Promise<boolean> = (ctx.signal?.aborted ? Promise.resolve(false) : confirmAccounted(
+					ctx, "Allow desktop access?",
+					"The agent will see your screen and send mouse and keyboard input to it for the rest of this session.",
+				)).then((ok) => { if (!ok && desktopApproval === asked) desktopApproval = undefined; return ok; });
+				desktopApproval = asked;
+			}
+			const allowed = await desktopApproval;
+			if (!allowed || epoch !== generation || ctx.signal?.aborted) return { block: true, reason: "The person declined desktop access. Do not ask again unless they request it." };
+			return undefined;
+		}
 		if (event.toolName !== "bash" && event.toolName !== "bg_run") {
 			return undefined;
 		}

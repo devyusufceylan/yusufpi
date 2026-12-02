@@ -266,7 +266,8 @@ test('the composer provider is saved only when it equals the entry preferred pro
 });
 
 test('the ochre route colour is used only for a saved route in the composer chip and the picker chips', () => {
-  const css = fs.readFileSync(new URL('../desktop/renderer/styles.css', import.meta.url), 'utf8');
+  const styles = new URL('../desktop/renderer/styles/', import.meta.url);
+  const css = fs.readdirSync(styles).filter(name => name.endsWith('.css')).sort().map(name => fs.readFileSync(new URL(name, styles), 'utf8')).join('\n');
   const rule = selector => {
     const start = css.indexOf(`${selector} {`);
     assert.notEqual(start, -1, `${selector} has a rule`);

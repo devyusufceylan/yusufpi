@@ -32,8 +32,9 @@ import { ownProcessGroup } from "./lib/process-owner.ts";
 import { observableBackgroundExit } from "./lib/bash-routing.ts";
 import { fileSizeLimitPrefix, getDiskLimits, watchDisk } from "./lib/disk-guard.ts";
 import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { accessSync, constants, statSync } from "node:fs";
 import { access as fsAccess } from "node:fs/promises";
+import { delimiter, resolve } from "node:path";
 import { cpus, loadavg } from "node:os";
 import type { ExtensionAPI, ShellOutputSource } from "@yunuspi/coding-agent";
 import {
@@ -122,6 +123,44 @@ let jobSeq = 0;
 const shellWatch = createShellWatch();
 /** Tool results the two shell notes may ride on. */
 const SHELL_RESULT_TOOLS = new Set(["bash", "process", "bg_run", "bg_status", "bg_logs"]);
+
+const PYTHON_MISSING_RE = /No module named '?([A-Za-z0-9_.-]+)'?/;
+const PYTHON_MODULE_RUN_RE = /\bpython(?:3(?:\.\d+)?)?\s+-m\s+([A-Za-z0-9_.-]+)/;
+
+function executableOnPath(name: string, pathEnv: string | undefined): string | undefined {
+	if (!pathEnv) return undefined;
+	for (const dir of pathEnv.split(delimiter)) {
+		if (!dir) continue;
+		const candidate = resolve(dir, name);
+		try {
+			accessSync(candidate, constants.X_OK);
+			if (statSync(candidate).isFile()) return candidate;
+		} catch {
+			/* missing or not executable here */
+		}
+	}
+	return undefined;
+}
+
+/** WHY: `python -m ruff` fails when ruff ships as a command; name the command it should run. */
+export function pythonModuleHint(
+	command: string,
+	outputText: string,
+	pathEnv: string | undefined,
+): string | undefined {
+	const missing = PYTHON_MISSING_RE.exec(outputText);
+	if (!missing) return undefined;
+	const module = missing[1]!;
+	const run = PYTHON_MODULE_RUN_RE.exec(command);
+	if (!run || run[1] !== module) return undefined;
+	for (const name of new Set([module, module.replace(/_/g, "-")])) {
+		const found = executableOnPath(name, pathEnv);
+		if (found) {
+			return `[hint] \`${name}\` is installed as a command: ${found}. Run \`${name} …\` directly instead of \`python -m ${module}\`.`;
+		}
+	}
+	return undefined;
+}
 
 function newJobId(): string {
 	return (
@@ -651,12 +690,27 @@ function jobTailText(job: Job, bytes: number, includeStatus = true): string {
 }
 
 /** Bounded bash: a call without a valid positive `timeout` gets one before execution (a stuck command can
- * no longer block a session): 120 s for ordinary commands, 180 s for downloads and installs. Explicit positive
- * timeouts stay authoritative. Defaults are not log events: stdout is RPC/JSON framing and command previews can
+ * no longer block a session): 120 s for ordinary commands, 180 s for downloads and installs, or the command's own
+ * `timeout N` plus ten seconds when that is longer. Explicit positive timeouts stay authoritative. Defaults are not log events: stdout is RPC/JSON framing and command previews can
  * contain credentials. */
 const DEFAULT_BASH_TIMEOUT_SECONDS = 120;
 const DEFAULT_DOWNLOAD_TIMEOUT_SECONDS = 180;
 const DOWNLOAD_COMMAND_RE = /(^|[\s|;&])(wget|curl|git\s+(clone|pull|fetch)|scp|rsync|sftp|npm\s+(install|ci|i)|npx|pnpm\s+(install|add)|yarn\s+(install|add)|pip(\d*)\s+install|uv\s+(pip\s+install|sync|add|tool\s+install)|conda\s+install|mamba\s+install|apt(-get)?\s+(update|install|upgrade|dist-upgrade)|dnf\s+(install|update|upgrade)|yum\s+(install|update|upgrade)|pacman\s+-S|snap\s+install|flatpak\s+install|docker\s+(pull|build|compose\s+pull)|podman\s+(pull|build)|go\s+(get|install)|cargo\s+(install|add|update)|huggingface-cli\s+download|hf\s+download|kaggle\s+(datasets\s+download|competitions\s+download)|gh\s+(repo\s+clone|release\s+download)|gdown|azcopy|gsutil\s+(cp|rsync)|aws\s+s3\s+(cp|sync)|rclone\s+copy)/;
+const INNER_TIMEOUT_RE = /(?:^|[;&|(]\s*|&&\s*)(?:\w+=\S+\s+)*timeout\s+((?:(?:-s|-k|--signal|--kill-after)[=\s]\s*\S+\s+|--?[a-z-]+\s+)*)(\d+(?:\.\d+)?)([smhd]?)(?=\s)/g;
+const KILL_AFTER_RE = /(?:^|\s)(?:--kill-after|-k)[=\s]\s*(\d+(?:\.\d+)?)([smhd]?)(?=\s)/;
+const DURATION_UNIT_SECONDS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86400 };
+const GRACE_AFTER_INNER_TIMEOUT_SECONDS = 10;
+/** Seconds a command's own `timeout N` calls allow in total, 0 without any: the foreground default must not cut a `timeout 900 pytest` at 120 s.
+ * A `--kill-after=D` / `-k D` window runs after the duration ends, so it counts too: the outer deadline must not land inside the cleanup. */
+export function innerTimeoutSeconds(command: string): number {
+	let total = 0;
+	for (const match of command.matchAll(INNER_TIMEOUT_RE)) {
+		const duration = Number(match[2]) * DURATION_UNIT_SECONDS[match[3] || "s"];
+		const kill = KILL_AFTER_RE.exec(match[1]);
+		total += duration > 0 && kill ? duration + Number(kill[1]) * DURATION_UNIT_SECONDS[kill[2] || "s"] : duration;
+	}
+	return Number.isFinite(total) ? total : 0;
+}
 const positiveSeconds = (value: unknown): number | undefined => {
 	const parsed = typeof value === "number" ? value : typeof value === "string" ? Number(value.trim()) : NaN;
 	return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
@@ -707,21 +761,35 @@ export default function (pi: ExtensionAPI) {
 				reason:
 					"bash has no run_in_background. Start a long command with bg_run({ command, name }): it returns at once and reports when the command finishes. To keep it in the foreground, pass timeout in seconds.",
 			};
-		event.input.timeout = positiveSeconds(event.input.timeout) ?? (DOWNLOAD_COMMAND_RE.test(String(event.input.command ?? "")) ? DEFAULT_DOWNLOAD_TIMEOUT_SECONDS : DEFAULT_BASH_TIMEOUT_SECONDS);
+		const command = String(event.input.command ?? "");
+		const fallback = DOWNLOAD_COMMAND_RE.test(command) ? DEFAULT_DOWNLOAD_TIMEOUT_SECONDS : DEFAULT_BASH_TIMEOUT_SECONDS;
+		const inner = innerTimeoutSeconds(command);
+		event.input.timeout = positiveSeconds(event.input.timeout) ?? (inner > 0 ? Math.min(MAX_TIMEOUT_SECONDS, Math.max(fallback, inner + GRACE_AFTER_INNER_TIMEOUT_SECONDS)) : fallback);
 	});
 	// Two short notes ride on shell results. Every read is guarded: a failure
 	// here must leave the result exactly as the tool produced it.
 	pi.on("tool_result", (event: any, ctx: any) => {
 		try {
-			if (!shellWatchEnabled()) return undefined;
 			const name = String(event?.toolName ?? "");
-			if (!SHELL_RESULT_TOOLS.has(name)) return undefined;
+			const lines: string[] = [];
+			const withLines = () =>
+				lines.length
+					? { content: [...(event.content ?? []), ...lines.map((text) => ({ type: "text" as const, text }))] }
+					: undefined;
+			if (name === "bash" && event?.isError === true) {
+				const command = typeof event?.input?.command === "string" ? event.input.command : "";
+				const output = Array.isArray(event?.content)
+					? event.content.map((block: any) => (block?.type === "text" ? String(block.text ?? "") : "")).join("\n")
+					: "";
+				const hint = pythonModuleHint(command, output, process.env.PATH);
+				if (hint) lines.push(hint);
+			}
+			if (!shellWatchEnabled() || !SHELL_RESULT_TOOLS.has(name)) return withLines();
 			const now = Date.now();
 			const sessionKey = sessionKeyOf(ctx);
 			const input = event?.input as Record<string, unknown> | undefined;
 			// A job the model just inspected in this call is not told back to it.
 			const asked = typeof input?.id === "string" ? [input.id] : [];
-			const lines: string[] = [];
 			if ((name === "bash" || name === "bg_run") && typeof event?.toolCallId === "string") {
 				const sampled = pendingLoad.get(event.toolCallId);
 				pendingLoad.delete(event.toolCallId);
@@ -731,8 +799,7 @@ export default function (pi: ExtensionAPI) {
 				}
 			}
 			lines.push(...shellWatch.staleNotes({ now, jobs: watchJobs(), askedJobIds: asked }));
-			if (!lines.length) return undefined;
-			return { content: [...(event.content ?? []), ...lines.map((text) => ({ type: "text" as const, text }))] };
+			return withLines();
 		} catch {
 			return undefined;
 		}

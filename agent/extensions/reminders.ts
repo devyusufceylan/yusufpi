@@ -844,9 +844,23 @@ export default function remindersExtension(pi: ExtensionAPI) {
 		// The identical-call reminder and the moment note ride on this result;
 		// every exit below returns them.
 		let repeatText: string | undefined;
+		let failureText: string | undefined;
 		let momentText: string | undefined;
 		const withNotes = () => {
-			const extra = [repeatText, momentText].filter((text): text is string => !!text);
+			// Both repeat notes can fire on one failing call; their total stays under 700.
+			let repeatNote = repeatText;
+			let failureNote = failureText;
+			if (repeatNote && failureNote && repeatNote.length + failureNote.length > 699) {
+				const room = 699 - repeatNote.length;
+				if (room > 1) {
+					failureNote = `${failureNote.slice(0, room - 1)}…`;
+				} else {
+					// The first note alone fills the budget; leave one char for the second.
+					failureNote = "…";
+					repeatNote = `${repeatNote.slice(0, 697)}…`;
+				}
+			}
+			const extra = [repeatNote, failureNote, momentText].filter((text): text is string => !!text);
 			return extra.length
 				? { content: [...(event.content ?? []), ...extra.map((text) => ({ type: "text" as const, text }))] }
 				: undefined;
@@ -854,6 +868,7 @@ export default function remindersExtension(pi: ExtensionAPI) {
 		try {
 			loop.record(event);
 			repeatText = loop.repeatNotice(event);
+			failureText = loop.failureNotice(event);
 			const sid = sidOf(ctx);
 			if (sid) {
 				try {

@@ -1,0 +1,581 @@
+/* 12. Workbench Drawer
+   The drawer stands on the field beside the sheet, so it takes the field's inks and rules.
+   Its rows are a ledger: one hairline between steps, the failed one in a deepened danger ink.
+   -------------------------------------------------------------------------- */
+.workbench {
+  --wb-danger: color-mix(in oklch, var(--danger) 72%, var(--field-ink));
+  width: 312px;
+  flex-shrink: 0;
+  border-left: 1px solid var(--field-line);
+  background: var(--field);
+  color: var(--field-ink);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.workbench[role="dialog"] {
+  z-index: 8;
+}
+
+.workbench > header {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--s-4) 0 var(--s-5);
+}
+
+.workbench h2 {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
+}
+
+.workbench-tabs {
+  display: flex;
+  gap: var(--s-1);
+  padding: 0 var(--s-4);
+  border-bottom: 1px solid var(--field-line);
+}
+
+.workbench-tabs button {
+  padding: var(--s-2) var(--s-3);
+  margin-bottom: -1px;
+  font-size: var(--t-s);
+  font-weight: 500;
+  color: var(--field-muted);
+  border-bottom: 2px solid transparent;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.workbench-tabs button:hover {
+  color: var(--field-ink);
+}
+
+.workbench-tabs button[aria-selected="true"] {
+  color: var(--field-ink);
+  font-weight: 600;
+  border-color: var(--accent);
+}
+
+.workbench-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--s-2) var(--s-5) var(--s-5);
+}
+
+.workbench .empty-hint {
+  color: var(--field-muted);
+}
+
+.empty-hint {
+  color: var(--muted);
+  font-size: var(--t-s);
+  line-height: 1.6;
+  padding: var(--s-3) 0;
+}
+
+.activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--field-line);
+  font-size: var(--t-s);
+  line-height: 1.45;
+}
+
+.activity-row > svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--field-muted);
+  margin-top: 2px;
+}
+
+.activity-row span {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.activity-row small {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--t-xs);
+  color: var(--field-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-row[data-status="error"] {
+  color: var(--wb-danger);
+}
+
+.activity-row[data-status="error"] > svg,
+.activity-row[data-status="error"] small {
+  color: var(--wb-danger);
+}
+
+.activity-row[data-status="running"] > svg {
+  color: var(--accent);
+}
+
+.activity-row span.code {
+  font: 12px/1.6 var(--font-code);
+}
+
+.activity-heading {
+  margin: var(--s-5) 0 var(--s-1);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--field-ink);
+}
+
+.activity-heading:first-child {
+  margin-top: var(--s-3);
+}
+
+.context-card {
+  padding: var(--s-4) 0;
+  border-bottom: 1px solid var(--field-line);
+}
+
+.context-card h3 {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+  margin: 0 0 var(--s-2);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.context-card svg {
+  width: 16px;
+  height: 16px;
+  color: var(--field-muted);
+}
+
+.context-card p,
+.context-card li {
+  margin: 0;
+  font-size: var(--t-s);
+  color: var(--field-muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.context-card ul {
+  padding-left: var(--s-4);
+  margin: var(--s-2) 0 0;
+}
+
+.context-meter {
+  height: 6px;
+  border-radius: var(--r-s);
+  background: var(--field-line);
+  overflow: hidden;
+  margin: var(--s-3) 0 var(--s-2);
+}
+
+.context-meter i {
+  display: block;
+  background: var(--accent);
+  height: 100%;
+  width: 0;
+  transition: width var(--dur-slow) var(--ease);
+}
+
+/* 15. Settings & Team Controls
+   Settings is a ledger: a section list on the left, ruled rows on the right, no boxes inside the box.
+   -------------------------------------------------------------------------- */
+.settings-nav {
+  display: flex;
+  gap: var(--s-1);
+  margin: 0 0 var(--s-4);
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+}
+
+.settings-tab {
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-s);
+  color: var(--muted);
+  font-size: var(--t-m);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.settings-tab:hover {
+  color: var(--ink);
+}
+
+.settings-tab[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--accent-soft);
+}
+
+.settings-pane {
+  min-width: 0;
+}
+
+.settings-title {
+  display: none;
+  margin: 0 0 var(--s-5);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.settings-subhead {
+  margin: var(--s-6) 0 var(--s-1);
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.settings-note {
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-s);
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s-2) var(--s-5);
+  align-items: center;
+  padding: var(--s-4) 0;
+  border-top: 1px solid var(--line);
+}
+
+.settings-rows > .setting-row:first-child,
+.saved-routes > .setting-row:first-child {
+  border-top: 0;
+}
+
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.setting-name {
+  font-size: var(--t-m);
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.setting-note,
+.setting-id {
+  font-size: var(--t-s);
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+code.setting-id {
+  font-family: var(--font-code);
+  font-size: var(--t-xs);
+}
+
+.setting-value {
+  font-size: var(--t-s);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-pane .empty-hint {
+  padding-inline: 0;
+}
+
+.setting-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  justify-content: flex-end;
+}
+
+.credentials-form .form-status {
+  min-height: 1.5em;
+  margin: var(--s-2) 0 0;
+}
+
+/* Team: a group is a title over ruled rows; a row is a name and its note beside the choice. */
+.team-section-group + .team-section-group {
+  margin-top: var(--s-6);
+}
+
+.team-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+  padding-bottom: var(--s-2);
+  border-bottom: 1px solid var(--ink);
+}
+
+.team-group-header h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.team-group-badge {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.team-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--s-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.team-row > label {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-m);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.team-row > .team-hint {
+  order: 3;
+  margin: var(--s-2) 0 0;
+}
+
+.team-row > .team-panel {
+  order: 4;
+}
+
+.team-hint {
+  display: block;
+  font-size: var(--t-s);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* Shared geometry between .team-picker and input.team-number */
+.team-picker,
+.dialog input.team-number {
+  width: 100%;
+  min-height: 40px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-s);
+  line-height: 1.4;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.team-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  text-align: left;
+}
+
+.team-picker > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-picker > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+  transition: transform var(--dur) var(--ease);
+}
+
+.team-picker[aria-expanded="true"] {
+  border-color: var(--accent);
+}
+
+.team-picker[aria-expanded="true"] > svg {
+  transform: rotate(180deg);
+}
+
+.dialog input.team-number {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  font-variant-numeric: tabular-nums;
+}
+
+.dialog input.team-number::-webkit-inner-spin-button,
+.dialog input.team-number::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.team-picker:hover:not(:disabled),
+.dialog input.team-number:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.team-picker[aria-busy="true"],
+.dialog input.team-number[aria-busy="true"] {
+  opacity: .7;
+}
+
+.team-panel {
+  margin-top: var(--s-2);
+  padding: var(--s-2);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+}
+
+.team-panel .dialog-search {
+  margin-bottom: var(--s-2);
+}
+
+.team-panel .dialog-list {
+  max-height: 260px;
+}
+
+.team-panel .dialog-list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  text-align: left;
+  font-size: var(--t-s);
+  font-weight: 500;
+  border-radius: var(--r-s);
+  transition: background var(--dur) var(--ease);
+}
+
+.team-panel .dialog-list > button + button {
+  border-top: 1px solid var(--line);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.team-panel .dialog-list > button > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.team-panel .dialog-list > button small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.team-panel .dialog-list > button > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--accent);
+}
+
+.team-panel .dialog-list > button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+.team-panel .dialog-list > button.selected {
+  background: var(--accent-soft);
+}
+
+@media (max-width: 1200px) {
+  .workbench {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 8;
+    box-shadow: -12px 0 32px color-mix(in oklch, var(--shadow) 35%, transparent);
+  }
+}
+
+@media (max-width: 850px) {
+  .workbench {
+    width: min(332px, calc(100vw - 52px));
+  }
+}
+
+@media (max-width: 759px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setting-controls {
+    justify-content: flex-start;
+  }
+}
+
+@media (min-width: 760px) {
+  .settings-layout {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: var(--s-6);
+    min-height: 400px;
+  }
+  .settings-nav {
+    flex-direction: column;
+    margin: 0;
+    padding-right: var(--s-3);
+    border-bottom: 0;
+    border-right: 1px solid var(--line);
+    overflow: visible;
+  }
+  .settings-tab {
+    text-align: left;
+  }
+  .settings-title {
+    display: block;
+  }
+  .team-row {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 40%);
+    column-gap: var(--s-5);
+    align-items: center;
+  }
+  .team-row > label {
+    grid-column: 1;
+    grid-row: 1;
+    margin: 0;
+  }
+  .team-row > .team-hint {
+    grid-column: 1;
+    grid-row: 2;
+    margin: var(--s-1) 0 0;
+  }
+  .team-row > .team-picker,
+  .team-row > .team-number {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .team-row > .team-panel {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}

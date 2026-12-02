@@ -1,5 +1,6 @@
 export const messageText = message => typeof message?.content === 'string' ? message.content : (message?.content ?? []).filter(c => c?.type === 'text').map(c => c.text).join('\n');
 export const imageParts = message => Array.isArray(message?.content) ? message.content.filter(c => c?.type === 'image' && typeof c.data === 'string' && /^image\/(png|jpeg|webp|gif)$/.test(c.mimeType)) : [];
+export const sameNotice = (a, b) => a.replace(/\d+(?:\.\d+)?/g, '#') === b.replace(/\d+(?:\.\d+)?/g, '#');
 const key = () => globalThis.crypto.randomUUID();
 
 // What a tool call is for, read from its name. The first match wins, so `web_search` is a web step.
@@ -335,8 +336,9 @@ export function applyAgentEvent(state, event) {
       const text = String(event.text ?? '').slice(0, 4000), last = state.messages.at(-1);
       // "Goal g…: continuing (n)" repeats the continuation row the goal's own message draws right after it.
       if (!text || /^Goal \w+: continuing \(\d+\) — /.test(text)) break;
-      if (last?.kind === 'notice' && last.text === text) { last.count = (last.count ?? 1) + 1; last.revision++; break; }
-      state.messages.push({ key: key(), kind: 'notice', text, tone: event.tone === 'error' || event.tone === 'warning' ? event.tone : 'info', revision: 0 });
+      const tone = event.tone === 'error' || event.tone === 'warning' ? event.tone : 'info';
+      if (last?.kind === 'notice' && last.tone === tone && sameNotice(last.text, text)) { last.text = text; last.count = (last.count ?? 1) + 1; last.revision++; break; }
+      state.messages.push({ key: key(), kind: 'notice', text, tone, revision: 0 });
       break;
     }
     case 'thinking_level_changed': if (typeof event.level === 'string') state.thinkingLevel = event.level; break;

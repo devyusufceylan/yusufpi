@@ -2,6 +2,7 @@ import { createConversation, prependConversation, recentTools, stagePendingInput
 import { element, icon, markdown } from './markdown.mjs';
 import { readCommand, goalFromStatus } from './command-lens.mjs';
 import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, formatContext, formatPrices, modelRow, rankModels, readTeam, routeIsSaved, teamOptions } from './team-settings.mjs';
+import { initSlices } from './slices.mjs';
 
 const api = window.yunuspi;
 const $ = id => document.getElementById(id);
@@ -197,6 +198,12 @@ function renderChrome() {
   $('session-caption').textContent = state?.sending ? 'Sending…' : busy ? 'Enter steers the running turn · Alt Enter queues for after it · Esc to stop' : session ? 'Enter to send · Shift Enter for a new line' : 'Local files · persistent project memory';
   const stats = state?.stats;
   $('usage-caption').textContent = stats ? `${Number(stats.tokens?.total || 0).toLocaleString()} tokens · ${costText(stats)}` : '';
+  const eaten = stats?.contextUsage?.percent, pie = $('context-pie');
+  pie.hidden = !(typeof eaten === 'number' && Number.isFinite(eaten));
+  if (!pie.hidden) {
+    const used = Math.round(Math.min(100, Math.max(0, eaten)));
+    pie.style.setProperty('--eaten', String(used)); pie.title = `Context ${used}% used`; pie.setAttribute('aria-label', pie.title);
+  }
   const recovered = state?.recoveredInput?.length ?? 0;
   $('review-recovered').hidden = !recovered;
   if (recovered) $('review-recovered').textContent = `Recovered messages (${recovered})`;
@@ -396,7 +403,7 @@ function renderMessage(message, existing) {
     // A failed step says why on its own row, so nobody has to open it to find out.
     if (trouble) summary.append(element('span', 'tool-trouble', trouble));
     summary.setAttribute('aria-label', `${line.verb} ${line.detail}, ${message.status === 'error' ? `failed${trouble ? `: ${trouble}` : ''}` : message.status}`);
-    const output = element('div', 'tool-output', strip(message.output) || (message.status === 'running' ? 'Running…' : 'Complete'));
+    const output = element('pre', 'tool-output', strip(message.output) || (message.status === 'running' ? 'Running…' : 'Complete'));
     details.append(summary, output); if (message.images?.length) details.append(imageNodes(message.images)); node.append(details);
   } else if (message.kind === 'notice') {
     node.dataset.tone = message.tone; node.append(icon(message.tone === 'info' ? 'pulse' : 'alert'), element('span', 'notice-text', `${message.text}${message.count > 1 ? `  ×${message.count}` : ''}`));
@@ -853,7 +860,7 @@ function modelRowView(row, isCurrent, choose) {
   const item = element('div', 'model-row'); item.dataset.current = String(isCurrent);
   const pick = element('button', 'model-pick'); pick.type = 'button';
   const label = element('span', 'model-label'); label.append(element('span', 'model-name', row.name));
-  if (row.name !== row.id) label.append(element('small', 'model-id', row.id));
+  if (row.name !== row.id) label.append(element('code', 'model-id', row.id));
   pick.append(label); if (isCurrent) pick.append(icon('check'));
   // Choosing a provider other than the one the row opened on is a decision worth remembering.
   pick.onclick = () => choose(pick, row.active, row.active !== row.initial);
@@ -978,7 +985,7 @@ async function showModels() {
 }
 async function showThinking() {
   const id = activeId; if (!id) return;
-  await loadingModal('Thinking level', id, () => api.models(id), (content, { levels }) => { const list = element('div', 'dialog-list'); for (const level of levels) list.append(actionButton(level[0].toUpperCase() + level.slice(1), 'brain', async () => { await api.setThinking(id, level); conversationOf(id).thinkingLevel = level; renderChrome(); })); content.append(list); });
+  await loadingModal('Thinking level', id, () => api.models(id), (content, { levels }) => { const list = element('div', 'dialog-list'), current = conversationOf(id).thinkingLevel; for (const level of levels) { const button = actionButton(level[0].toUpperCase() + level.slice(1), 'brain', async () => { await api.setThinking(id, level); conversationOf(id).thinkingLevel = level; renderChrome(); }); if (level === current) button.setAttribute('aria-current', 'true'); list.append(button); } content.append(list); });
 }
 // The session's commands, fetched once per runtime. Menus list commands, then
 // skills, with /goal first: it is the one command a task needs. Shortcut
@@ -1167,7 +1174,8 @@ function teamSection() {
       search.value = ''; draw();
       (role.fixed ? list.querySelector('button') : search).focus();
     };
-    pickers.set(role.key, picker); (role.fixed ? groups.policy : role.decisionOnly ? groups.decision : groups.delegation).append(label, toggle, hint, panel);
+    const row = element('div', 'team-row'); row.append(label, toggle, hint, panel);
+    pickers.set(role.key, picker); (role.fixed ? groups.policy : role.decisionOnly ? groups.decision : groups.delegation).append(row);
   }
   const show = picker => { const option = picker.options.find(o => o.value === picker.saved); picker.current.textContent = option ? (option.name ? `${option.name} · ${option.label}` : option.label) : picker.saved; };
   // Saved the moment it is chosen; on failure the earlier choice stays shown.
@@ -1192,7 +1200,7 @@ function teamSection() {
       .catch(error => { points.value = before; toast(safeError(error), 'error'); })
       .finally(() => points.removeAttribute('aria-busy'));
   };
-  groups.policy.append(pointsLabel, points, pointsHint);
+  { const row = element('div', 'team-row'); row.append(pointsLabel, points, pointsHint); groups.policy.append(row); }
   // A saved value the list does not reach stays chosen, shown as its raw provider/id.
   api.teamSettings().then(({ team, models, selectors, decisionModels }) => {
     if (!$('dialog').open) return;
@@ -1211,7 +1219,7 @@ function teamSection() {
 // A setting reads as its name and a line of what it does on the left, and its control on the right.
 function settingRow(name, note, control, id = '') {
   const row = element('div', 'setting-row'), text = element('div', 'setting-text');
-  text.append(element('b', 'setting-name', name)); if (id) text.append(element('small', 'setting-id', id)); if (note) text.append(element('small', 'setting-note', note));
+  text.append(element('b', 'setting-name', name)); if (id) text.append(element('code', 'setting-id', id)); if (note) text.append(element('small', 'setting-note', note));
   row.append(text); if (control) row.append(control);
   return row;
 }
@@ -1568,6 +1576,7 @@ async function attachFiles(files) {
 document.addEventListener('drop', event => { event.preventDefault(); if (event.dataTransfer?.files.length) tryAction(() => attachFiles(event.dataTransfer.files)); });
 $('prompt').addEventListener('paste', event => { if (event.clipboardData?.files.length) { event.preventDefault(); tryAction(() => attachFiles(event.clipboardData.files)); } });
 setSidebar(!narrow);
+initSlices({ scroller: $('conversation'), messages: $('messages'), rail: $('slice-rail'), crumb: $('slice-crumb') });
 try { syncWorkspace(await api.snapshot()); if (workspace.activeId) await openSession(workspace.activeId); else renderChrome(); }
 catch (error) { toast(safeError(error)); }
 renderActivity();

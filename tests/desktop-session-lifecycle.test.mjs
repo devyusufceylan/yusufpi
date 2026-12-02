@@ -139,7 +139,7 @@ function fixture({ holdPrompt = false } = {}) {
       setDraft: (_id, draft) => { session.draft = draft; }, update: (_id, patch) => Object.assign(session, patch),
       setProjectArchived: (_id, archived) => { project.archived = archived; if (archived) session.state = 'closed'; },
     },
-    path, fs: { realpathSync: value => value, existsSync: () => true }, root: '/fixture', agentDir: '/fixture', process: { env: {} },
+    path, fs: { realpathSync: value => value, existsSync: () => true }, root: '/fixture', agentDir: '/fixture', process: { env: {}, on() {}, versions: {} },
     randomUUID, validateDesktopImages,
     projectTrustStore: () => { trustStarted.resolve(); return trust.promise; },
     AgentWorker: function () { return spawnWorker(); },

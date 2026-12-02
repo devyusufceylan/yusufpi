@@ -2107,6 +2107,56 @@
       "doc": "docs/ISOLATION-AND-WEB.md"
     },
     {
+      "id": "desktop-control",
+      "group": "web_media",
+      "summary": "Capture and operate the approved local Linux desktop. X11 covers window listing, focus, screenshots and input; on Wayland it only covers XWayland windows. The Wayland screenshot portal does not inject input.",
+      "entrypoints": [
+        "computer_use"
+      ],
+      "tools": [
+        "computer_use"
+      ],
+      "options": [
+        {
+          "name": "action",
+          "values": [
+            "status",
+            "screenshot",
+            "windows",
+            "focus",
+            "move",
+            "click",
+            "drag",
+            "scroll",
+            "type",
+            "key",
+            "wait",
+            "batch"
+          ],
+          "summary": "Inspect availability, look at the desktop, or send input after approval."
+        },
+        {
+          "name": "window|region",
+          "summary": "Capture a window or rectangle; coordinates use the latest scaled screenshot."
+        },
+        {
+          "name": "steps|screenshot",
+          "summary": "Run 1–10 ordered input steps, with an optional final screenshot."
+        }
+      ],
+      "related": [
+        "web-and-media",
+        "safety-bounds"
+      ],
+      "sourceFiles": [
+        "agent/extensions/computer-use.ts",
+        "agent/extensions/lib/computer-use.ts",
+        "agent/scripts/computer-use-portal.py"
+      ],
+      "doc": "docs/COMPUTER-USE.md",
+      "commands": []
+    },
+    {
       "id": "creative-studio",
       "group": "web_media",
       "summary": "Author editable local 3D scenes and fixed-clock animations, render H.264 video and posters, compose clip transitions and mix local audio. Three.js studio/clay/toon/wireframe styles, keyframes, camera and lights; no hosted generation or model calls.",
@@ -2977,7 +3027,7 @@
       {
         "name": "reminder",
         "source": "agent/extensions/reminders.ts",
-        "line": 1265
+        "line": 1280
       },
       {
         "name": "run",
@@ -3147,7 +3197,7 @@
       {
         "name": "bash",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 672,
+        "line": 726,
         "kind": "sdk-factory",
         "evidence": "createBashToolDefinition() supplies the builtin bash definition"
       },
@@ -3215,6 +3265,12 @@
         "name": "checkpoint_read",
         "source": "agent/extensions/checkpoints.ts",
         "line": 233,
+        "kind": "literal"
+      },
+      {
+        "name": "computer_use",
+        "source": "agent/extensions/computer-use.ts",
+        "line": 12,
         "kind": "literal"
       },
       {
@@ -3372,7 +3428,7 @@
       {
         "name": "process",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 763,
+        "line": 830,
         "kind": "literal"
       },
       {
@@ -3511,7 +3567,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 559,
+        "line": 567,
         "kind": "literal"
       },
       {
@@ -3555,6 +3611,12 @@
         "source": "agent/extensions/art-direction.ts",
         "line": 475,
         "kind": "factory"
+      },
+      {
+        "name": "wait_for",
+        "source": "agent/extensions/lib/small-tools.ts",
+        "line": 369,
+        "kind": "literal"
       },
       {
         "name": "web_probe",
@@ -3635,6 +3697,12 @@
         "name": "checkpoint_read",
         "source": "agent/extensions/checkpoints.ts",
         "line": 233,
+        "kind": "literal"
+      },
+      {
+        "name": "computer_use",
+        "source": "agent/extensions/computer-use.ts",
+        "line": 12,
         "kind": "literal"
       },
       {
@@ -3724,7 +3792,7 @@
       {
         "name": "process",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 763,
+        "line": 830,
         "kind": "literal"
       },
       {
@@ -3820,7 +3888,13 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 559,
+        "line": 567,
+        "kind": "literal"
+      },
+      {
+        "name": "wait_for",
+        "source": "agent/extensions/lib/small-tools.ts",
+        "line": 369,
         "kind": "literal"
       },
       {
@@ -3909,7 +3983,7 @@
           "registration receives the SDK createBashToolDefinition() for the active cwd"
         ],
         "lines": [
-          675
+          729
         ],
         "knownNames": [
           "bash",
@@ -4065,11 +4139,11 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 683,
-      "registrationSites": 62,
+      "sourceFiles": 685,
+      "registrationSites": 64,
       "indirectRegistrationSites": 20,
-      "stableRegistrationRows": 79,
-      "uniqueStableTools": 78,
+      "stableRegistrationRows": 81,
+      "uniqueStableTools": 80,
       "dynamicOwnerCount": 16,
       "excludedGeneratedDirectories": [
         "dist",
@@ -4110,6 +4184,10 @@
       },
       {
         "path": "agent/extensions/checkpoints.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/computer-use.ts",
         "exists": true
       },
       {
@@ -4396,6 +4474,10 @@
       },
       {
         "path": "agent/extensions/lib/completion-gate.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/computer-use.ts",
         "exists": true
       },
       {
@@ -5326,6 +5408,10 @@
       },
       {
         "path": "agent/scripts/compatibility/hook-lifecycle-integrity-test.mjs",
+        "exists": true
+      },
+      {
+        "path": "agent/scripts/computer-use-portal.py",
         "exists": true
       },
       {
@@ -6809,6 +6895,10 @@
       {
         "name": "COMPETENCE-CONTROL.md",
         "path": "docs/COMPETENCE-CONTROL.md"
+      },
+      {
+        "name": "COMPUTER-USE.md",
+        "path": "docs/COMPUTER-USE.md"
       },
       {
         "name": "CORE-OWNERSHIP.md",

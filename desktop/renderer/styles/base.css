@@ -1,0 +1,460 @@
+/* ==========================================================================
+   YunusPi Desktop: fonts, tokens and the primitives every area shares.
+   shell.css, conversation.css and overlays.css build on this file.
+   ========================================================================== */
+
+/* 1. Self-Hosted Typography
+   -------------------------------------------------------------------------- */
+@font-face {
+  font-family: "Fraunces";
+  src: url("../assets/fonts/fraunces-latin-ext.woff2") format("woff2");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Fraunces";
+  src: url("../assets/fonts/fraunces-latin.woff2") format("woff2");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-400-latin-ext.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-400-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-500-latin-ext.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-500-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-600-latin-ext.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-600-latin.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-700-latin-ext.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("../assets/fonts/ibm-plex-sans-700-latin.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono-400-latin.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("../assets/fonts/jetbrains-mono-500-latin.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* 2. Design Tokens
+   The palette is read off the pie-rat mark: crust gold, blackberry filling, lilac fur, a teal glint.
+   The app sits on a field (the counter); the conversation is a sheet laid on it.
+   Every colour has one job: blackberry is what you ask and what you press, crust is the rat's own
+   work, lilac is models and thinking, teal is files, links and routes.
+   -------------------------------------------------------------------------- */
+:root {
+  color-scheme: light dark;
+
+  /* Field: the ground the whole window stands on, and everything that sits directly on it. */
+  --field: light-dark(oklch(.86 .145 84), oklch(.165 .035 350));
+  --field-ink: light-dark(oklch(.24 .07 355), oklch(.94 .02 85));
+  --field-muted: light-dark(oklch(.41 .075 55), oklch(.74 .03 350));
+  --field-line: light-dark(oklch(.77 .135 80), oklch(.28 .045 350));
+  --field-hover: light-dark(oklch(.905 .115 88), oklch(.235 .045 350));
+
+  /* Sheet: the conversation and every panel that opens over it. */
+  --bg: light-dark(oklch(.992 .006 85), oklch(.24 .04 350));
+  --surface: light-dark(oklch(.966 .014 82), oklch(.278 .044 350));
+  --surface-hover: light-dark(oklch(.94 .022 82), oklch(.325 .05 350));
+  --ink: light-dark(oklch(.22 .04 355), oklch(.95 .012 85));
+  --muted: light-dark(oklch(.44 .035 350), oklch(.78 .025 350));
+  --faint: light-dark(oklch(.53 .03 350), oklch(.67 .028 350));
+  --line: light-dark(oklch(.89 .022 80), oklch(.37 .048 350));
+
+  /* One hue per job. */
+  --accent: light-dark(oklch(.47 .19 340), oklch(.76 .16 345));
+  --accent-ink: light-dark(oklch(.99 .01 85), oklch(.18 .04 350));
+  --accent-soft: light-dark(oklch(.95 .035 340), oklch(.30 .07 345));
+  --crust: light-dark(oklch(.56 .125 66), oklch(.83 .14 82));
+  --crust-soft: light-dark(oklch(.95 .045 85), oklch(.30 .05 75));
+  --rat: light-dark(oklch(.54 .13 305), oklch(.81 .09 305));
+  --rat-soft: light-dark(oklch(.95 .03 305), oklch(.29 .05 305));
+  --route: light-dark(oklch(.47 .10 200), oklch(.80 .11 195));
+  --success: light-dark(oklch(.47 .12 150), oklch(.80 .15 155));
+  --danger: light-dark(oklch(.52 .19 28), oklch(.75 .17 28));
+  --danger-soft: light-dark(oklch(.95 .035 28), oklch(.29 .07 28));
+  --warning: light-dark(oklch(.55 .13 70), oklch(.83 .13 85));
+  --shadow: light-dark(oklch(.24 .07 355), oklch(.07 .02 350));
+  /* What dims the window behind a dialog or a drawer: amber-brown over gold, near-black over the cherry field. */
+  --scrim: light-dark(oklch(.30 .06 62 / .5), oklch(.06 .02 350 / .62));
+
+  /* The older name for the field, kept so one value drives both. */
+  --sidebar: var(--field);
+
+  /* Space: a 4 px base. */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+
+  /* Three radii: small controls, blocks, and the sheet with its dialogs. */
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 18px;
+  --radius: var(--r-l);
+
+  /* One motion set. */
+  --ease: cubic-bezier(.22, 1, .36, 1);
+  --ease-spring: var(--ease);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 320ms;
+
+  /* Type: Fraunces for what people say and for figures, Plex Sans for the tool, mono for code only. */
+  --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-code: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  --t-xs: 12px;
+  --t-s: 13px;
+  --t-m: 14.5px;
+  --t-l: 16px;
+  --t-xl: 20px;
+  --t-2xl: 28px;
+  --t-3xl: 44px;
+  --t-hero: clamp(40px, 5.4vw, 72px);
+
+  font-family: var(--font-ui);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 3. Keyframes
+   -------------------------------------------------------------------------- */
+@keyframes ratFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes heroRise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes msgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: scale(.975) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@keyframes inkPulse {
+  0%, 100% {
+    opacity: .28;
+    transform: scaleY(.38);
+  }
+  40% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes mark-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 4. Base & Shared Primitives
+   -------------------------------------------------------------------------- */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+}
+
+::selection {
+  background: color-mix(in oklch, var(--accent) 28%, transparent);
+  color: var(--ink);
+}
+
+code, pre, samp {
+  font-family: var(--font-code);
+}
+
+button, input, textarea, select {
+  font: inherit;
+  outline: none;
+}
+
+button {
+  cursor: pointer;
+  color: inherit;
+  border: 0;
+  background: none;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: .42;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.small {
+  width: 14px;
+  height: 14px;
+}
+
+.sprite {
+  display: none;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.app {
+  height: 100dvh;
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.icon-button {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-m);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.icon-button:hover,
+.quiet-button:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.icon-button:active:not(:disabled) {
+  transform: scale(.95);
+}
+
+.quiet-button {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-m);
+  color: var(--muted);
+  text-align: left;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.quiet-button .small {
+  margin-left: auto;
+}
+
+kbd {
+  font: 10.5px/1 var(--font-code);
+  font-variant-numeric: tabular-nums;
+  color: var(--faint);
+  white-space: nowrap;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: color-mix(in oklch, var(--ink) 5%, transparent);
+  border: 1px solid color-mix(in oklch, var(--line) 85%, transparent);
+}
+
+
+/* 16. Overlays, Utility States & Scrollbars
+   -------------------------------------------------------------------------- */
+.mobile-only {
+  display: none;
+}
+
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+}
+
+.workbench-scrim {
+  z-index: 7;
+}
+
+.sidebar-hidden .sidebar {
+  display: none;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line);
+  border: 1px solid var(--bg);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--faint);
+}
+
+.dialog-list,
+.dialog,
+.session-list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+}

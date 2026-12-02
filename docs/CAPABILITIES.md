@@ -918,6 +918,26 @@ Search and read web sources, operate browser tabs with DOM refs, screenshots, co
 
 **Documentation:** [`docs/ISOLATION-AND-WEB.md`](ISOLATION-AND-WEB.md)
 
+#### desktop-control
+
+Capture and operate the approved local Linux desktop. X11 covers window listing, focus, screenshots and input; on Wayland it only covers XWayland windows. The Wayland screenshot portal does not inject input.
+
+**Entrypoints:** `computer_use`
+
+**Catalog tool pointers:** `computer_use`
+
+**Options:**
+
+- `action`: Inspect availability, look at the desktop, or send input after approval. Values: `status`, `screenshot`, `windows`, `focus`, `move`, `click`, `drag`, `scroll`, `type`, `key`, `wait`, `batch`.
+- `window|region`: Capture a window or rectangle; coordinates use the latest scaled screenshot.
+- `steps|screenshot`: Run 1–10 ordered input steps, with an optional final screenshot.
+
+**Related records:** `web-and-media`, `safety-bounds`
+
+**Source:** [`agent/extensions/computer-use.ts`](../agent/extensions/computer-use.ts), [`agent/extensions/lib/computer-use.ts`](../agent/extensions/lib/computer-use.ts), [`agent/scripts/computer-use-portal.py`](../agent/scripts/computer-use-portal.py)
+
+**Documentation:** [`docs/COMPUTER-USE.md`](COMPUTER-USE.md)
+
 #### creative-studio
 
 Author editable local 3D scenes and fixed-clock animations, render H.264 video and posters, compose clip transitions and mix local audio. Three.js studio/clay/toon/wireframe styles, keyframes, camera and lights; no hosted generation or model calls.
@@ -1089,7 +1109,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `audio_analyze` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 161; factory)
 - `audio_generate` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 101; factory)
 - `audio_mix` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 169; factory)
-- `bash` — [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) (line 672; sdk-factory)
+- `bash` — [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) (line 726; sdk-factory)
 - `bg_kill` — [`agent/extensions/pi-background-tasks/src/extension.ts`](../agent/extensions/pi-background-tasks/src/extension.ts) (line 886; literal)
 - `bg_logs` — [`agent/extensions/pi-background-tasks/src/extension.ts`](../agent/extensions/pi-background-tasks/src/extension.ts) (line 843; literal)
 - `bg_run` — [`agent/extensions/pi-background-tasks/src/extension.ts`](../agent/extensions/pi-background-tasks/src/extension.ts) (line 754; literal)
@@ -1101,6 +1121,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `blender_setup` — [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts) (line 46; factory)
 - `browser_session` — [`agent/extensions/lib/browser-session.ts`](../agent/extensions/lib/browser-session.ts) (line 222; literal)
 - `checkpoint_read` — [`agent/extensions/checkpoints.ts`](../agent/extensions/checkpoints.ts) (line 233; literal)
+- `computer_use` — [`agent/extensions/computer-use.ts`](../agent/extensions/computer-use.ts) (line 12; literal)
 - `contact_supervisor` — [`agent/extensions/pi-subagents/src/intercom/native-supervisor-channel.ts`](../agent/extensions/pi-subagents/src/intercom/native-supervisor-channel.ts) (line 305; definition)
 - `context_slice` — [`agent/extensions/pi-lens/context-tools.ts`](../agent/extensions/pi-lens/context-tools.ts) (line 8; definition)
 - `creative_direct` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 432; factory)
@@ -1126,7 +1147,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `narration_tts` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 97; factory)
 - `obs_read` — [`agent/extensions/pi-observations.ts`](../agent/extensions/pi-observations.ts) (line 650; literal)
 - `office_doc` — [`agent/extensions/deliverables.ts`](../agent/extensions/deliverables.ts) (line 170; literal)
-- `process` — [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) (line 763; literal)
+- `process` — [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) (line 830; literal)
 - `project_intel` — [`agent/extensions/lib/project-intelligence-impl.ts`](../agent/extensions/lib/project-intelligence-impl.ts) (line 691; literal)
 - `project_tests` — [`agent/extensions/lib/project-tests.ts`](../agent/extensions/lib/project-tests.ts) (line 847; literal)
 - `quality_review` — [`agent/extensions/lib/quality-review.ts`](../agent/extensions/lib/quality-review.ts) (line 816; literal)
@@ -1149,7 +1170,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `task_pipeline` — [`agent/extensions/lib/adaptive-workflows-impl.ts`](../agent/extensions/lib/adaptive-workflows-impl.ts) (line 550; literal)
 - `task_state` — [`agent/extensions/task-state.ts`](../agent/extensions/task-state.ts) (line 156; literal)
 - `todo` — [`agent/extensions/rpiv-todo/tool/types.ts`](../agent/extensions/rpiv-todo/tool/types.ts) (line 12; constant)
-- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 559; literal)
+- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 567; literal)
 - `ui_explore` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 528; factory)
 - `video_browser` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 109; factory)
 - `video_frames` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 160; factory)
@@ -1157,6 +1178,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `video_qa` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 93; factory)
 - `video_render` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 86; factory)
 - `visual_review` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 475; factory)
+- `wait_for` — [`agent/extensions/lib/small-tools.ts`](../agent/extensions/lib/small-tools.ts) (line 369; literal)
 - `web_probe` — [`agent/extensions/pi-web-access/web-probe.ts`](../agent/extensions/pi-web-access/web-probe.ts) (line 275; literal)
 - `web_research` — [`agent/extensions/pi-web-access/research-jobs.ts`](../agent/extensions/pi-web-access/research-jobs.ts) (line 74; literal)
 - `web_search` — [`agent/extensions/pi-web-access/index.ts`](../agent/extensions/pi-web-access/index.ts) (line 195; configured-default)
@@ -1170,7 +1192,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) — registration passes names through a local factory; literal factory call sites are enumerated; known tools: `asset_register`, `creative_direct`, `image_generate`, `svg_inspect`, `ui_explore`, `visual_review` (lines 396)
 - [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts) — registration passes names through a local factory; literal factory call sites are enumerated; known tools: `blender_inspect`, `blender_render`, `blender_run`, `blender_setup` (lines 63)
 - [`agent/extensions/design-studio.ts`](../agent/extensions/design-studio.ts) — registerTool() receives a computed or indirect definition; the runtime name is not inferred; known tools: `image_crop`, `image_understand` (lines 19)
-- [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) — registration receives the SDK createBashToolDefinition() for the active cwd; known tools: `bash`, `process` (lines 675)
+- [`agent/extensions/managed-bash.ts`](../agent/extensions/managed-bash.ts) — registration receives the SDK createBashToolDefinition() for the active cwd; known tools: `bash`, `process` (lines 729)
 - [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) — registration passes names through a local factory; literal factory call sites are enumerated; known tools: `audio_analyze`, `audio_mix`, `media_info`, `music_compose`, `video_frames` (lines 149)
 - [`agent/extensions/pi-lens/context-tools.ts`](../agent/extensions/pi-lens/context-tools.ts) — registration loops over definitions; literal definition names are enumerated; known tools: `context_slice` (lines 10)
 - [`agent/extensions/pi-subagents/src/extension/fanout-child.ts`](../agent/extensions/pi-subagents/src/extension/fanout-child.ts) — registration receives the source-owned subagent definition; known tools: `subagent` (lines 192)
@@ -1223,7 +1245,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - /provider — [`agent/extensions/provider-cmd.ts`](../agent/extensions/provider-cmd.ts) (line 829)
 - /provider-health — [`agent/extensions/provider-gate.ts`](../agent/extensions/provider-gate.ts) (line 522)
 - /question — [`agent/extensions/question.ts`](../agent/extensions/question.ts) (line 103)
-- /reminder — [`agent/extensions/reminders.ts`](../agent/extensions/reminders.ts) (line 1265)
+- /reminder — [`agent/extensions/reminders.ts`](../agent/extensions/reminders.ts) (line 1280)
 - /run — [`agent/extensions/pi-subagents/src/slash/slash-commands.ts`](../agent/extensions/pi-subagents/src/slash/slash-commands.ts) (line 825)
 - /search — [`agent/extensions/pi-web-access/index.ts`](../agent/extensions/pi-web-access/index.ts) (line 3390)
 - /self — [`agent/extensions/session-signals.ts`](../agent/extensions/session-signals.ts) (line 1718)
@@ -1331,6 +1353,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts)
 - [`agent/extensions/check-gate.ts`](../agent/extensions/check-gate.ts)
 - [`agent/extensions/checkpoints.ts`](../agent/extensions/checkpoints.ts)
+- [`agent/extensions/computer-use.ts`](../agent/extensions/computer-use.ts)
 - [`agent/extensions/continuation-notice.ts`](../agent/extensions/continuation-notice.ts)
 - [`agent/extensions/cost-governor.ts`](../agent/extensions/cost-governor.ts)
 - [`agent/extensions/deliverables.ts`](../agent/extensions/deliverables.ts)
@@ -1405,6 +1428,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/lib/competence-store.ts`](../agent/extensions/lib/competence-store.ts)
 - [`agent/extensions/lib/completion-check.ts`](../agent/extensions/lib/completion-check.ts)
 - [`agent/extensions/lib/completion-gate.ts`](../agent/extensions/lib/completion-gate.ts)
+- [`agent/extensions/lib/computer-use.ts`](../agent/extensions/lib/computer-use.ts)
 - [`agent/extensions/lib/context-anchor.ts`](../agent/extensions/lib/context-anchor.ts)
 - [`agent/extensions/lib/context-governor.ts`](../agent/extensions/lib/context-governor.ts)
 - [`agent/extensions/lib/context-limits.ts`](../agent/extensions/lib/context-limits.ts)
@@ -1641,6 +1665,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/scripts/browser-session-lease.mjs`](../agent/scripts/browser-session-lease.mjs)
 - [`agent/scripts/browser-session-runner.mjs`](../agent/scripts/browser-session-runner.mjs)
 - [`agent/scripts/compatibility/hook-lifecycle-integrity-test.mjs`](../agent/scripts/compatibility/hook-lifecycle-integrity-test.mjs)
+- [`agent/scripts/computer-use-portal.py`](../agent/scripts/computer-use-portal.py)
 - [`agent/scripts/core-update.mjs`](../agent/scripts/core-update.mjs)
 - [`agent/scripts/effort-audit.mjs`](../agent/scripts/effort-audit.mjs)
 - [`agent/scripts/harness-readonly-exec.py`](../agent/scripts/harness-readonly-exec.py)
@@ -1760,6 +1785,7 @@ The historical core transforms were deleted after the owned-core migration (see 
 - [`docs/CODE-AUDIT.md`](CODE-AUDIT.md)
 - [`docs/CODE-QUALITY.md`](CODE-QUALITY.md)
 - [`docs/COMPETENCE-CONTROL.md`](COMPETENCE-CONTROL.md)
+- [`docs/COMPUTER-USE.md`](COMPUTER-USE.md)
 - [`docs/CORE-OWNERSHIP.md`](CORE-OWNERSHIP.md)
 - [`docs/CORE-UPDATES.md`](CORE-UPDATES.md)
 - [`docs/COST-ACCOUNTING.md`](COST-ACCOUNTING.md)

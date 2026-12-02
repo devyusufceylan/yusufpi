@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real Electron + owned RPC core, with an isolated loopback provider. No live
 // credentials, inference services, private projects or user sessions are used.
-import assert from 'node:assert/strict';
+import strictAssert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +11,13 @@ import { _electron } from 'playwright';
 import { SessionStore } from '../desktop/session-store.mjs';
 import { SessionManager } from '../core/coding-agent/dist/core/session-manager.js';
 import { activePiProcesses } from '../agent/scripts/lib/active-core-processes.mjs';
+
+// YUNUSPI_E2E_SOFT=1 logs a failed assertion and carries on, so a design pass still gets every screenshot; the run then exits non-zero.
+const softFailures = [];
+const soften = fn => (...args) => { try { return fn(...args); } catch (error) { softFailures.push(String(error.message).replace(/\s+/g, ' ').slice(0, 200)); console.log(`  failed: ${softFailures.at(-1)}`); } };
+const assert = process.env.YUNUSPI_E2E_SOFT === '1'
+  ? Object.assign(soften(strictAssert), Object.fromEntries(['equal', 'ok', 'match', 'doesNotMatch', 'deepEqual'].map(name => [name, soften(strictAssert[name])])))
+  : strictAssert;
 
 const repo = path.resolve(import.meta.dirname, '..');
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi-desktop-e2e-'));
@@ -146,13 +153,20 @@ for (let index = 0; index < 90; index++) {
 store.activate(first.id);
 const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', YUNUSPI_DESKTOP_DATA: dataDir, YUNUSPI_NODE_BINARY: process.execPath };
 delete env.ELECTRON_RUN_AS_NODE; delete env.YUNUSPI_INITIAL_PROMPT;
+const scheme = ['light', 'dark'].includes(process.env.YUNUSPI_E2E_SCHEME) ? process.env.YUNUSPI_E2E_SCHEME : '';
 const report = { platform: process.platform, checks: [], screenshots: [], bootMs: null, readyMs: null };
 let electron, page;
-const check = (name, detail) => { report.checks.push({ name, detail }); console.log(`PASS ${name}`); };
+let softSeen = 0;
+const check = (name, detail) => {
+  const failed = softFailures.length > softSeen; softSeen = softFailures.length;
+  report.checks.push({ name, detail, ...(failed ? { failed } : {}) }); console.log(`${failed ? 'FAIL' : 'PASS'} ${name}`);
+};
 const started = performance.now();
 try {
   electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
   page = await electron.firstWindow();
+  // YUNUSPI_E2E_SCHEME=light|dark holds one colour scheme for the whole run, so every screenshot can be taken in both.
+  if (scheme) await page.emulateMedia({ colorScheme: scheme });
   const viewport = () => page.evaluate(() => [innerWidth, innerHeight]);
   report.resize = 'native';
   const resizeViewport = async (width, height) => {
@@ -201,6 +215,8 @@ try {
   await page.screenshot({ path: path.join(output, 'desktop-welcome-560.png') }); report.screenshots.push('desktop-welcome-560.png');
   await resizeViewport(...opened);
   check('the empty session opens on the rat and offers a goal first');
+  assert.match(fs.readFileSync(path.join(dataDir, 'diagnostics.log'), 'utf8'), /\tstart\tYunusPi .*Electron /);
+  check('the desktop writes its start to the diagnostics log');
   const nativePid = await electron.evaluate(() => process.pid);
   assert.ok(activePiProcesses(path.join(repo, 'core/coding-agent')).includes(nativePid), 'the running Electron executable remains an owner without a core CLI parent');
   check('live Electron blocks updates without a CLI launch owner');
@@ -427,7 +443,7 @@ try {
   }
   check('wide, compact and short windows preserve composer and scrolling');
   await resizeViewport(1320, 850);
-  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.emulateMedia({ colorScheme: scheme || 'dark', reducedMotion: 'reduce' });
   await page.locator('#prompt').fill(''); await page.screenshot({ path: path.join(output, 'desktop-dark.png') }); report.screenshots.push('desktop-dark.png');
   assert.equal(await page.locator('.working-mark i').first().evaluate(node => getComputedStyle(node).animationName), 'none');
   check('dark appearance and reduced motion render correctly');
@@ -542,6 +558,34 @@ try {
   check('OpenRouter upstream names and prices are shown and the selected upstream is saved');
   await open(first.id); assert.match(await page.locator('#messages').innerText(), /TOOL read this fixture/);
   check('many histories browse without starting or stopping workers');
+  // Menus and the drawer no other step opens; each one is captured so the design passes can look at it.
+  await page.locator('#thinking-button').click();
+  await page.waitForSelector('#dialog[open] #dialog-content .dialog-list button', { timeout: 60_000 });
+  assert.ok(await page.locator('#dialog-content button[aria-current="true"]').count() <= 1, 'the thinking menu marks at most the level in use');
+  await page.screenshot({ path: path.join(output, 'desktop-dialog-thinking.png') }); report.screenshots.push('desktop-dialog-thinking.png');
+  await page.locator('#dialog-close').click();
+  await page.locator('#session-menu').click();
+  await page.waitForSelector('#dialog[open] #dialog-content .dialog-list button');
+  await page.screenshot({ path: path.join(output, 'desktop-dialog-session.png') }); report.screenshots.push('desktop-dialog-session.png');
+  await page.getByRole('button', { name: 'Rename' }).click();
+  await page.waitForSelector('#dialog[open] #dialog-content input');
+  await page.screenshot({ path: path.join(output, 'desktop-dialog-rename.png') }); report.screenshots.push('desktop-dialog-rename.png');
+  await page.locator('#dialog-close').click();
+  await page.locator('#workbench-toggle').click();
+  await page.locator('#workbench').waitFor({ state: 'visible' });
+  await page.screenshot({ path: path.join(output, 'desktop-workbench-activity.png') }); report.screenshots.push('desktop-workbench-activity.png');
+  await page.locator('#context-tab').click();
+  await page.screenshot({ path: path.join(output, 'desktop-workbench-context.png') }); report.screenshots.push('desktop-workbench-context.png');
+  await page.locator('#workbench-close').click();
+  check('the thinking menu, the session menu, the rename dialog and the workbench open and close');
+  // The harness writes a goal as a user message; the transcript draws it as a card and a continuing row.
+  await send('[goal-tracked g7a1] Goal: Ship the new dock\n\nAcceptance criteria (tracked):\n- The dock opens on the welcome\n- The context pie fills as the turn runs\n');
+  await done();
+  await send('[goal g7a1, continuation 2/20] The goal is not finished: 1 criteria still open.');
+  await done();
+  await page.locator('#messages .goal-card').last().scrollIntoViewIfNeeded();
+  await page.screenshot({ path: path.join(output, 'desktop-goal-card.png') }); report.screenshots.push('desktop-goal-card.png');
+  check('a goal kickoff and a continuation are drawn as a card and a row');
   await send('/desktop-notify');
   await page.waitForFunction(() => document.querySelector('#messages .message.notice[data-tone="warning"]')?.textContent.includes('Long notice.'));
   const covered = await page.evaluate(() => ['model-button', 'thinking-button', 'prompt', 'attach'].filter(id => {
@@ -713,6 +757,7 @@ try {
   check('queued image-only messages survive close and restart and are delivered once after review');
   await electron.close(); electron = null;
   report.requests = requests.length;
+  if (softFailures.length) { report.softFailures = softFailures; process.exitCode = 1; }
   fs.writeFileSync(path.join(output, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify({ bootMs: report.bootMs, readyMs: report.readyMs, checks: report.checks.length, output }));
 } catch (error) {

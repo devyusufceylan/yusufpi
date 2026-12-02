@@ -13,6 +13,7 @@ import { applyTeamValue, readTeam } from './renderer/team-settings.mjs';
 import { teamCatalog } from './team-catalog.mjs';
 import { createModelChoices } from './model-choices.mjs';
 import { createUpstreamCatalog } from './openrouter-upstreams.mjs';
+import { createDiagnosticsLog } from './diagnostics-log.mjs';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
@@ -546,12 +547,24 @@ async function dispatch(action, input = {}) {
   }
 }
 
+// A crash, a hang or a failed page load leaves one redacted line in userData/diagnostics.log (512 KiB, one rotation).
+let diagnosticsLog;
+const diagnostics = { write: (kind, detail) => { try { (diagnosticsLog ??= createDiagnosticsLog(app.getPath('userData'))).write(kind, detail); } catch {} } };
+process.on('uncaughtExceptionMonitor', error => diagnostics.write('uncaught-exception', error));
+process.on('unhandledRejection', reason => { diagnostics.write('unhandled-rejection', reason); console.error('Unhandled rejection:', reason); });
+
 function createWindow() {
   const saved = store.data.window || {}, display = screen.getPrimaryDisplay().workArea;
   const bounds = { width: Math.min(Math.max(Number(saved.width) || 1320, 560), display.width), height: Math.min(Math.max(Number(saved.height) || 860, 420), display.height) };
   if (Number.isFinite(saved.x) && Number.isFinite(saved.y) && screen.getAllDisplays().some(d => saved.x >= d.workArea.x && saved.y >= d.workArea.y && saved.x + 160 < d.workArea.x + d.workArea.width && saved.y + 80 < d.workArea.y + d.workArea.height)) Object.assign(bounds, { x: saved.x, y: saved.y });
   window = new BrowserWindow({ ...bounds, minWidth: 560, minHeight: 420, title: 'YunusPi', icon: path.join(directory, 'renderer/assets/app-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191f' : '#f8f9fc', autoHideMenuBar: true, show: false, webPreferences: { preload: path.join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.on('unresponsive', () => diagnostics.write('window-unresponsive', 'The window stopped answering.'));
+  window.on('responsive', () => diagnostics.write('window-responsive', 'The window answers again.'));
+  window.webContents.on('render-process-gone', (_event, details) => diagnostics.write('render-process-gone', `${details.reason}, exit code ${details.exitCode}`));
+  window.webContents.on('did-fail-load', (_event, code, description, url, mainFrame) => { if (mainFrame && code !== -3) diagnostics.write('did-fail-load', `${code} ${description} ${url}`); });
+  window.webContents.on('preload-error', (_event, file, error) => diagnostics.write('preload-error', `${file}: ${error?.message ?? error}`));
+  window.webContents.on('console-message', details => { if (details.level === 'error') diagnostics.write('renderer-error', `${details.message} (${details.sourceId}:${details.lineNumber})`); });
   window.webContents.on('will-navigate', (event, url) => { if (url !== pageURL) event.preventDefault(); });
   window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   window.webContents.session.setPermissionCheckHandler(() => false);
@@ -577,6 +590,7 @@ function createWindow() {
 
 if (!app.requestSingleInstanceLock(launchContext)) app.quit();
 else {
+  app.on('child-process-gone', (_event, details) => diagnostics.write('child-process-gone', `${details.type}${details.name ? ` ${details.name}` : ''}: ${details.reason}, exit code ${details.exitCode}`));
   app.on('second-instance', (_event, _argv, _cwd, context) => {
     try { receiveLaunch(context); }
     catch (error) { send({ type: 'failure', message: error.message }); }
@@ -584,6 +598,7 @@ else {
   });
   void app.whenReady().then(async () => {
   try {
+    diagnostics.write('start', `YunusPi ${app.getVersion()}, Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, Node ${process.versions.node}, ${process.platform} ${process.arch}`);
     store = new SessionStore(app.getPath('userData'), { onSaveError: error => send({ type: 'failure', message: `Draft could not be saved: ${error.message}` }) });
     if (process.env.YUNUSPI_INITIAL_PROMPT) {
       const project = store.addProject(process.env.YUNUSPI_OPEN_PROJECT || os.homedir());

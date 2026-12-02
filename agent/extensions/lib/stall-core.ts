@@ -158,6 +158,11 @@ const REPEAT_GENTLE_AT = 3;
 const REPEAT_DETAILED_AT = new Set([5, 8]);
 const REPEAT_MAX_CANONICAL_CHARS = 64 * 1024;
 const REPEAT_PREVIEW_CHARS = 500;
+// Session-wide failure repeats: identical failing bash calls separated by other
+// work. Numbers are masked so timings and ids do not split one running failure.
+const FAILURE_NOTICE_AT = new Set([3, 6, 10]);
+const FAILURE_MAX_KEYS = 64;
+const FAILURE_QUOTE_CHARS = 200;
 
 /** Canonical JSON with object keys sorted recursively; arrays keep order. */
 function canonicalInput(input: unknown): string | undefined {
@@ -213,6 +218,37 @@ function repeatNoticeText(toolName: string, canonical: string, count: number): s
 		"Inspect the latest result and choose a different action, different arguments, or finish the task if enough evidence has been gathered.";
 }
 
+function commandText(input: Record<string, unknown> | undefined): string | undefined {
+	const command = input?.command;
+	if (typeof command !== "string") return undefined;
+	const collapsed = command.replace(/\s+/g, " ").trim();
+	return collapsed || undefined;
+}
+
+function resultText(event: Pick<ToolResultEvent, "content">): string {
+	return event.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+}
+
+function bashFailed(event: Pick<ToolResultEvent, "isError" | "details">): boolean {
+	if (event.isError === true) return true;
+	const details = event.details as
+		| { exitCode?: unknown; execution?: { exitCode?: unknown } }
+		| undefined;
+	const code = details?.exitCode ?? details?.execution?.exitCode;
+	return typeof code === "number" && code !== 0;
+}
+
+function failureNoticeText(count: number, output: string): string {
+	let text = `[repeat-check] This exact command has now failed ${count} times with the same output, not necessarily in a row. ` +
+		"Running it again will not change that. Read the error, change the command or the files it reads, or report the blocker.";
+	if (count === 6 || count === 10) {
+		const lines = output.split(/\r?\n/).filter((line) => line.trim());
+		const last = lines.at(-1)?.trim();
+		if (last) text += `\nLast output line: ${last.slice(0, FAILURE_QUOTE_CHARS)}`;
+	}
+	return text;
+}
+
 export function createLoopTracker() {
 	const strategy = createStrategyGuard();
 	type Sample = { key: string; result: string; name: string; error: boolean };
@@ -221,6 +257,7 @@ export function createLoopTracker() {
 	let turn = 0;
 	let progressed = false;
 	let repeatChain: { name: string; canonical: string; count: number } | undefined;
+	const failureCounts = new Map<string, number>();
 	return {
 		nudged: false,
 		block: (event: Pick<ToolResultEvent, "toolName" | "input">) => strategy.block(event),
@@ -260,6 +297,28 @@ export function createLoopTracker() {
 			const count = prev && prev.name === event.toolName && prev.canonical === canonical ? prev.count + 1 : 1;
 			repeatChain = { name: event.toolName, canonical, count };
 			return repeatNoticeText(event.toolName, canonical, count);
+		},
+		/** Session-wide failed-command evidence, independent of consecutive order.
+		 * Numbers and whitespace are masked; passive polls neither count nor clear. */
+		failureNotice(event: Pick<ToolResultEvent, "toolName" | "input" | "isError" | "content" | "details">): string | undefined {
+			if (event.toolName !== "bash" || isPassiveCall(event)) return undefined;
+			const command = commandText(event.input);
+			if (!command) return undefined;
+			const prefix = `${command}\u0000`;
+			if (!bashFailed(event)) {
+				for (const key of failureCounts.keys()) if (key.startsWith(prefix)) failureCounts.delete(key);
+				return undefined;
+			}
+			const output = resultText(event);
+			const fingerprint = loopFingerprint(output.replace(/\d+(?:\.\d+)?/g, "#"));
+			if (!fingerprint) return undefined;
+			const key = `${prefix}${fingerprint}`;
+			const count = (failureCounts.get(key) ?? 0) + 1;
+			failureCounts.delete(key);
+			failureCounts.set(key, count);
+			const oldest = failureCounts.keys().next().value;
+			if (failureCounts.size > FAILURE_MAX_KEYS && oldest !== undefined) failureCounts.delete(oldest);
+			return FAILURE_NOTICE_AT.has(count) ? failureNoticeText(count, output) : undefined;
 		},
 		finishTurn(): string | undefined {
 			strategy.finishTurn();

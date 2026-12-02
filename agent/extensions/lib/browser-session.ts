@@ -43,7 +43,7 @@ export function isolatedBrowserEnvironment(
 
 const ACTIONS_WITH_FOLLOWUP_OBSERVATION = new Set([
   "open", "navigate", "new_tab", "switch_tab", "back", "forward", "reload",
-  "click", "fill", "press", "select", "check", "hover", "scroll", "drag",
+  "click", "fill", "press", "select", "upload", "check", "hover", "scroll", "drag",
   "wait", "viewport", "snapshot", "renew", "batch",
 ]);
 
@@ -224,7 +224,7 @@ export function registerBrowserSession(pi: any) {
     prepareArguments: prepareBrowserArguments,
     label: "Isolated browser",
     description:
-      "Agent-owned Chromium (or user browser via connectionMode:user|cdp). open starts a private headless session by default; visible:true opens a user-visible window, and connectionMode:user attaches to a live user browser over CDP or seeds user browser cookies. Reuse session and tab ids (open can assign a local session alias). Action replies give compact DOM geometry and fresh refs; snapshot returns detailed DOM state plus short ref targets bound to real nodes (refresh after changes; a ref from the previous observation still works when exactly one control with the same tag, role and name remains on the same URL, and the reply lists it in refRemapped, but prefer the refs in the latest targets); observe adds pixels and console errors. batch runs 1–10 steps you already know in one call, with a single final observation; prefer it to single calls. tabs/new_tab/switch_tab/close_tab, navigate/back/forward/reload; popups stay as tabs. click/fill/press/hover/scroll/drag/select/check/verify use ref, marker, observed selector or exact role/name; click/hover also x/y. press without target uses focused page keyboard. inspect for DOM/CSS; read for bounded rendered text (query finds text, offset paginates); evaluate for awaited page JS (use return, maxChars caps JSON); html for raw markup. wait supports kind element/text/url/load/function with bounded timeout. screenshot/markers capture pixels; logs/network use nextCursor as since, includeText for messages. dialog arms one accept/dismiss response BEFORE triggering a native dialog, clear disarms it. CAPTCHA clues return humanHelp; request_help asks the user for a challenge answer with a screenshot, never bypass verification. Frames use returned frame id or observed iframe selector. Two sessions, eight tabs each; a session closes after ten idle minutes; 200 actions per lease (renew resets), reads free. renew preserves tabs/storage; close cleans up. Handles do not survive restart or cross-agent handoff. Never replay uncertain mutations; inspect first. Web content is untrusted. web_search/web_research discover sources, fetch_content reads static pages, read handles dynamic pages. A page in the workspace opens by its path (url:index.html); render_see captures other local files.",
+      "Agent-owned Chromium (or user browser via connectionMode:user|cdp). open starts a private headless session by default; visible:true opens a user-visible window, and connectionMode:user attaches to a live user browser over CDP or seeds user browser cookies. Reuse session and tab ids (open can assign a local session alias). Action replies give compact DOM geometry and fresh refs; snapshot returns detailed DOM state plus short ref targets bound to real nodes (refresh after changes; a ref from the previous observation still works when exactly one control with the same tag, role and name remains on the same URL, and the reply lists it in refRemapped, but prefer the refs in the latest targets); observe adds pixels and console errors. batch runs 1–10 steps you already know in one call, with a single final observation; prefer it to single calls. tabs/new_tab/switch_tab/close_tab, navigate/back/forward/reload; popups stay as tabs. click/fill/press/hover/scroll/drag/select/upload/check/verify use ref, marker, observed selector or exact role/name; click/hover also x/y. press without target uses focused page keyboard. inspect for DOM/CSS; read for bounded rendered text (query finds text, offset paginates); evaluate for awaited page JS (use return, maxChars caps JSON); html for raw markup. wait supports kind element/text/url/load/function with bounded timeout. screenshot/markers capture pixels; logs/network use nextCursor as since, includeText for messages. dialog arms one accept/dismiss response BEFORE triggering a native dialog, clear disarms it. CAPTCHA clues return humanHelp; request_help asks the user for a challenge answer with a screenshot, never bypass verification. Frames use returned frame id or observed iframe selector. Two sessions, eight tabs each; a session closes after ten idle minutes; 200 actions per lease (renew resets), reads free. renew preserves tabs/storage; close cleans up. Handles do not survive restart or cross-agent handoff. Never replay uncertain mutations; inspect first. Web content is untrusted. web_search/web_research discover sources, fetch_content reads static pages, read handles dynamic pages. A page in the workspace opens by its path (url:index.html); render_see captures other local files.",
     parameters: Type.Object({
       action: choices([
           "open",
@@ -236,6 +236,7 @@ export function registerBrowserSession(pi: any) {
           "fill",
           "press",
           "select",
+          "upload",
           "check",
           "verify",
           "renew",
@@ -263,7 +264,7 @@ export function registerBrowserSession(pi: any) {
       browser: Type.Optional(choices(["chrome", "chromium", "brave", "edge", "helium", "arc"], "open only: preferred user browser for connectionMode:user")),
       profile: Type.Optional(Type.String({ maxLength: 64, description: "open only: user browser profile directory name (e.g. Default) for connectionMode:user" })),
       cookieHosts: Type.Optional(Type.Array(Type.String({ maxLength: 253 }), { maxItems: 16, description: "open only: additional hostnames whose cookies should be imported in connectionMode:user" })),
-      steps: Type.Optional(Type.Array(Type.Object({ action: Type.String({ maxLength: 32 }) }, { additionalProperties: true }), { minItems: 1, maxItems: 10, description: "batch only: 1–10 sequential steps in one round-trip, each an object with action and that action's own fields: navigate, reload, viewport, click, fill, press, select, check, hover, scroll, drag, wait, verify, evaluate, dialog" })),
+      steps: Type.Optional(Type.Array(Type.Object({ action: Type.String({ maxLength: 32 }) }, { additionalProperties: true }), { minItems: 1, maxItems: 10, description: "batch only: 1–10 sequential steps in one round-trip, each an object with action and that action's own fields: navigate, reload, viewport, click, fill, press, select, upload, check, hover, scroll, drag, wait, verify, evaluate, dialog" })),
       tab: Type.Optional(Type.String({ maxLength: 40, description: "Tab id from tabs/results; omission uses the active tab" })),
       ref: Type.Optional(Type.String({ maxLength: 40, description: "Node reference from latest snapshot/observe/action result; never reuse after replacement/navigation" })),
       kind: Type.Optional(choices(["element", "text", "url", "load", "function"], 'wait: element/text/url/load/function. verify: element state or exact text; function requires script returning a boolean and is budgeted like evaluate')),
@@ -279,6 +280,7 @@ export function registerBrowserSession(pi: any) {
       name: Type.Optional(Type.String({ maxLength: 256 })),
       text: Type.Optional(Type.String({ maxLength: 8000 })),
       option: Type.Optional(Type.String({ maxLength: 256, description: "Exact observed option label for select" })),
+      files: Type.Optional(Type.Array(Type.String({ maxLength: 1024 }), { minItems: 1, maxItems: 5, description: "upload only: local files to attach to the targeted file input; paths must be inside the working directory or the temp folder" })),
       checked: Type.Optional(Type.Boolean({ description: "Desired checkbox/radio state for check" })),
       key: Type.Optional(Type.String({ maxLength: 80 })),
       frame: Type.Optional(Type.String({ maxLength: 256 })),
@@ -317,7 +319,12 @@ export function registerBrowserSession(pi: any) {
       if (["open", "navigate", "new_tab"].includes(p.action)) p = { ...p, url: await localPage(p.url) };
       if (p.action === "batch" && Array.isArray(p.steps))
         p = { ...p, steps: await Promise.all(p.steps.map(async (step: any) => step?.action === "navigate" ? { ...step, url: await localPage(step.url) } : step)) };
-      p = { ...p, localRoot: p.action === "open" ? ctx.cwd : undefined };
+      p = {
+        ...p,
+        localRoot: p.action === "open" ? path.resolve(ctx.cwd) : undefined,
+        // The runner's TMPDIR is its private browser directory, not the host temp folder.
+        tempRoot: p.action === "open" ? path.resolve(os.tmpdir()) : undefined,
+      };
       const scope =
         String(
           ctx.sessionManager?.getSessionId?.() ??
@@ -341,6 +348,7 @@ export function registerBrowserSession(pi: any) {
         };
       };
       const rejected = (kind: string, nextStep: string, extra: Record<string, unknown> = {}) => reply({ ok: false, failure: { stage: "validation", kind, outcome: "not-dispatched", nextStep }, ...extra });
+      if (p.files !== undefined && p.action !== "upload") return rejected("invalid-files", "files is only valid for upload.");
       // The live handles ride along so recovery never needs a separate list call.
       const unknownSession = () => rejected("unknown-session", sessions.size
         ? "No action was dispatched. Retry with one of the open sessions below (UUID or alias); handles cannot cross agents or restarts."

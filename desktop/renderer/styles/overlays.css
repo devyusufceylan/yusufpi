@@ -1,0 +1,455 @@
+/* 13. Toast & Dialogs
+   -------------------------------------------------------------------------- */
+.toast {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - var(--s-6)));
+  background: var(--ink);
+  color: var(--bg);
+  /* Padding would expose part of the next line after clamping. */
+  border: solid transparent;
+  border-width: var(--s-3) var(--s-4);
+  border-radius: var(--r-m);
+  font-size: var(--t-s);
+  line-height: 1.5;
+  z-index: 20;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  cursor: pointer;
+  animation: overlayRise var(--dur) var(--ease) backwards;
+}
+
+.toast[data-tone="error"] {
+  background: var(--danger);
+  color: var(--accent-ink);
+}
+
+@keyframes overlayRise {
+  from {
+    opacity: 0;
+    translate: 0 var(--s-2);
+  }
+}
+
+dialog.dialog {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  width: min(500px, calc(100vw - var(--s-6)));
+  max-height: calc(100dvh - var(--s-6));
+  padding: var(--s-5);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 12px 32px color-mix(in oklch, var(--shadow) 24%, transparent);
+}
+
+dialog.dialog[open] {
+  animation: overlayRise var(--dur) var(--ease) backwards;
+}
+
+dialog.dialog::backdrop {
+  background: var(--scrim);
+}
+
+dialog.dialog.wide {
+  width: min(700px, calc(100vw - var(--s-6)));
+}
+
+dialog.dialog.settings {
+  width: min(820px, calc(100vw - var(--s-6)));
+}
+
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+.dialog-heading h2 {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog-heading .icon-button {
+  align-self: flex-start;
+}
+
+#dialog-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog p {
+  font-size: var(--t-s);
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.dialog p.dialog-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  padding-block: var(--s-3);
+}
+
+.dialog p.dialog-error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+
+.dialog label {
+  display: block;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  color: var(--muted);
+  margin: var(--s-3) 0 var(--s-2);
+}
+
+.dialog input,
+.dialog select,
+.dialog textarea {
+  width: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-s);
+}
+
+.dialog input[type="search"]::-webkit-search-cancel-button {
+  cursor: pointer;
+  filter: grayscale(1) opacity(.7);
+}
+
+.dialog input::placeholder,
+.dialog textarea::placeholder {
+  color: var(--muted);
+}
+
+.dialog textarea {
+  min-height: 140px;
+  resize: vertical;
+}
+
+#dialog-content > .command-preview {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  justify-content: flex-end;
+  margin-top: var(--s-5);
+}
+
+.primary-button {
+  min-height: 40px;
+  padding: var(--s-2) var(--s-4);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-radius: var(--r-m);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+
+.primary-button:active:not(:disabled) {
+  transform: scale(.98);
+}
+
+.dialog-actions .quiet-button {
+  font-weight: 500;
+  font-size: var(--t-s);
+}
+
+/* Ruled choices */
+.dialog .dialog-search {
+  min-height: 44px;
+  margin-bottom: var(--s-3);
+  font-size: var(--t-m);
+}
+
+.dialog .dialog-search:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.dialog-list {
+  max-height: min(370px, max(160px, calc(100dvh - 184px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+#dialog-content > .dialog-list {
+  margin-inline: calc(-1 * var(--s-1));
+  padding: var(--s-1);
+  scroll-padding: var(--s-1);
+}
+
+#dialog-content > .dialog-list:not(.model-list) > button,
+.model-list .model-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  text-align: left;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-m);
+  font-weight: 500;
+}
+
+#dialog-content > .dialog-list:not(.model-list) > button + button,
+.dialog-list > hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+}
+
+#dialog-content > .dialog-list:not(.model-list) > button:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+#dialog-content > .dialog-list:not(.model-list) > button[aria-current="true"],
+.model-row[data-current="true"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+#dialog-content > .dialog-list > button > svg,
+.model-pick > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+#dialog-content > .dialog-list > button > span,
+.model-label {
+  flex: 1;
+  min-width: 0;
+}
+
+#dialog-content > .dialog-list > button small {
+  display: block;
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+#dialog-content > .dialog-list > button > kbd {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+
+#dialog-content > .dialog-list > button.danger {
+  color: var(--danger);
+}
+
+#dialog-content > .dialog-list > .command-group {
+  padding: var(--s-3);
+  border-bottom: 1px solid var(--line);
+}
+
+#dialog-content > .dialog-list > .command-group > span {
+  color: var(--muted);
+}
+
+/* 14. Model Picker & Provider Routes
+   -------------------------------------------------------------------------- */
+.model-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(48%);
+  align-items: center;
+  column-gap: var(--s-2);
+  padding-inline-end: var(--s-3);
+}
+
+.model-row + .model-row {
+  border-top: 1px solid var(--line);
+}
+
+.model-row:is(:hover, :focus-within):not([data-current="true"]) {
+  background: var(--surface-hover);
+}
+
+.model-pick > svg {
+  color: var(--ink);
+}
+
+.model-name {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.model-list code.model-id {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--t-xs);
+  font-family: var(--font-code);
+  color: var(--muted);
+}
+
+.model-routes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-1);
+  min-width: 0;
+  padding-block: var(--s-1);
+}
+
+.route-fixed {
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  text-align: right;
+}
+
+.model-list .route-chip {
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+
+.model-list .route-chip:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.model-list .route-chip[data-saved="true"] {
+  color: var(--route);
+}
+
+.model-list .route-chip[aria-pressed="true"] {
+  background: var(--surface-hover);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.model-list .route-chip[data-saved="true"][aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--route);
+  font-weight: 600;
+}
+
+.route-upstreams {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin: 0 0 var(--s-2) var(--s-3);
+  background: var(--surface);
+  border-radius: var(--r-s);
+}
+
+.route-upstream-toggle,
+.route-upstream-row {
+  width: 100%;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-xs);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.route-upstream-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  color: var(--muted);
+  border-radius: var(--r-s);
+}
+
+.route-upstream-toggle::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-inline-end: 1px solid currentColor;
+  border-block-end: 1px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.route-upstream-toggle[aria-expanded="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.route-upstream-toggle[aria-expanded="true"]::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.route-upstream-toggle:is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--surface-hover);
+}
+
+.route-upstream-panel {
+  border-top: 1px solid var(--line);
+}
+
+.route-upstream-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-1) var(--s-3);
+  color: var(--ink);
+}
+
+.route-upstream-row + .route-upstream-row {
+  border-top: 1px solid var(--line);
+}
+
+.route-upstream-row:is(:hover, :focus-visible) {
+  background: var(--surface-hover);
+}
+
+.route-upstream-row[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+.route-upstream-name,
+.route-upstream-meta {
+  min-width: 0;
+}
+
+.route-upstream-meta {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  text-align: end;
+}
+
+.dialog p.route-upstream-status {
+  margin: 0;
+  padding: var(--s-2) var(--s-3);
+  font-size: var(--t-xs);
+}
+
+.route-upstream-status:empty {
+  display: none;
+}

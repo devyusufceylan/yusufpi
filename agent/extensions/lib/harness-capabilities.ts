@@ -840,6 +840,17 @@ export const HARNESS_CAPABILITIES: readonly HarnessCapability[] = Object.freeze(
 		doc: "agent/public-template/docs/ISOLATION-AND-WEB.md",
 	}),
 	capability({
+		id: "desktop-control",
+		group: "web_media",
+		summary: "Capture and operate the approved local Linux desktop. X11 covers window listing, focus, screenshots and input; on Wayland it only covers XWayland windows. The Wayland screenshot portal does not inject input.",
+		entrypoints: ["computer_use"],
+		tools: ["computer_use"],
+		options: [option("action", "Inspect availability, look at the desktop, or send input after approval.", ["status", "screenshot", "windows", "focus", "move", "click", "drag", "scroll", "type", "key", "wait", "batch"]), option("window|region", "Capture a window or rectangle; coordinates use the latest scaled screenshot."), option("steps|screenshot", "Run 1–10 ordered input steps, with an optional final screenshot.")],
+		related: ["web-and-media", "safety-bounds"],
+		sourceFiles: ["agent/extensions/computer-use.ts", "agent/extensions/lib/computer-use.ts", "agent/scripts/computer-use-portal.py"],
+		doc: "docs/COMPUTER-USE.md",
+	}),
+	capability({
 		id: "creative-studio",
 		group: "web_media",
 		summary: "Author editable local 3D scenes and fixed-clock animations, render H.264 video and posters, compose clip transitions and mix local audio. Three.js studio/clay/toon/wireframe styles, keyframes, camera and lights; no hosted generation or model calls.",

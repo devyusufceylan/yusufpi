@@ -207,6 +207,44 @@ export function browserRequestAllowed(raw, isNavigation = false) {
   return true;
 }
 
+const UPLOAD_FILE_MAX_BYTES = 50 * 1024 * 1024;
+/** The first root is the session working directory and is the base for relative paths. */
+export async function resolveUploadPaths(files, roots) {
+  if (!Array.isArray(files) || files.length < 1 || files.length > 5)
+    throw fault("upload requires 1–5 local file paths");
+  const [workingDirectory] = roots;
+  const allowed = [];
+  for (const root of roots) {
+    const real = root && await fs.realpath(root).catch(() => undefined);
+    if (real) allowed.push(real);
+  }
+  const uploadable = [];
+  for (const [index, raw] of files.entries()) {
+    if (typeof raw !== "string")
+      throw fault(`Upload file ${index + 1} must be a path string`);
+    const name = JSON.stringify(raw);
+    if (!raw.trim() || raw.length > 1024 || raw.includes("\0"))
+      throw fault(`Invalid upload path: use 1–1024 characters without null bytes. Received ${name}`);
+    const refused = (why) => fault(`Cannot upload: ${why}. File: ${name}`);
+    if (!path.isAbsolute(raw) && !workingDirectory)
+      throw refused("relative paths require a session working directory");
+    let real;
+    try {
+      real = await fs.realpath(path.isAbsolute(raw) ? raw : path.resolve(workingDirectory, raw));
+    } catch (error) {
+      throw refused(["ENOENT", "ENOTDIR"].includes(error.code) ? "no such file" : "the path could not be resolved");
+    }
+    if (!allowed.some((root) => !outside(path.relative(root, real))))
+      throw refused("it is outside the session's working directory and temp folder; use a file in one of those folders");
+    const stat = await fs.stat(real).catch(() => undefined);
+    if (!stat) throw refused("the file could not be inspected");
+    if (!stat.isFile()) throw refused("it is not a regular file");
+    if (stat.size > UPLOAD_FILE_MAX_BYTES) throw refused(`it is larger than ${UPLOAD_FILE_MAX_BYTES} bytes`);
+    uploadable.push(real);
+  }
+  return uploadable;
+}
+
 export async function runBrowserSession(input, output) {
   let browser,
     context,
@@ -215,6 +253,7 @@ export async function runBrowserSession(input, output) {
     attachedOverCdp = false,
     connectionMode = "isolated",
     workspaceRoot,
+    uploadRoots = [],
     requestId = 0;
   const agentOwnedPages = new WeakSet();
   const lease = createBrowserLease();
@@ -295,12 +334,14 @@ export async function runBrowserSession(input, output) {
       let id,
         action,
         waitKind,
+        uploadDispatched = false,
         stage = "validation";
       try {
         const request = JSON.parse(line);
         id = request.id;
         ({ action, kind: waitKind } = request);
         const p = request;
+        if (p.files !== undefined && action !== "upload") throw fault("files is only valid for upload");
         // A caller-supplied predicate can have effects just like evaluate.
         lease.consume(action === 'verify' && p.kind === 'function' ? 'evaluate' : action);
         armExpiry();
@@ -360,9 +401,13 @@ export async function runBrowserSession(input, output) {
           if (Array.isArray(p.initialCookies) && p.initialCookies.length > 0) {
             await context.addCookies(p.initialCookies).catch(() => {});
           }
+          const sessionRoot = typeof p.localRoot === "string" && path.isAbsolute(p.localRoot)
+            ? await fs.realpath(p.localRoot).catch(() => undefined) : undefined;
+          const tempRoot = typeof p.tempRoot === "string" && path.isAbsolute(p.tempRoot) ? p.tempRoot : undefined;
+          uploadRoots = [sessionRoot, tempRoot];
           const pageLogs = createBrowserPageLogs(context);
           if (!attachedOverCdp) {
-            if (typeof p.localRoot === "string" && p.localRoot) workspaceRoot = await fs.realpath(p.localRoot).catch(() => undefined);
+            workspaceRoot = sessionRoot;
             await context.route("**/*", (route) => {
               if (workspaceRoot && workspaceUrl(route.request().url())) return fulfilWorkspaceFile(route, workspaceRoot, workspaceTrust);
               try {
@@ -540,6 +585,21 @@ export async function runBrowserSession(input, output) {
             "Use a marker id, selector or exact role/name observed in this browser session",
           );
         };
+        const upload = async (q, actionTimeout) => {
+          if (!Number.isInteger(actionTimeout) || actionTimeout < 100 || actionTimeout > 15000)
+            throw fault("Invalid timeoutMs: use 100–15000");
+          const target = await locate(q);
+          const isFileInput = await target.evaluate(element => {
+            const input = element.tagName === "LABEL" ? element.control : element;
+            return input?.tagName === "INPUT" && input.type === "file";
+          }, undefined, { timeout: actionTimeout });
+          if (!isFileInput)
+            throw fault("Upload needs the file input itself or its label. Inspect the page to find it.");
+          const paths = await resolveUploadPaths(q.files, uploadRoots);
+          uploadDispatched = true;
+          await target.setInputFiles(paths, { timeout: actionTimeout });
+          record("upload");
+        };
         const readCoords = (q = p) => {
           if (q.frame ?? p.frame) throw fault("Coordinates address the main viewport; omit frame");
           if (!Number.isInteger(q.x) || !Number.isInteger(q.y) || q.x < 0 || q.y < 0)
@@ -686,6 +746,8 @@ export async function runBrowserSession(input, output) {
           }, p.option, { timeout });
           await (await locate()).selectOption({ label: p.option }, { timeout });
           record("select");
+        } else if (action === "upload") {
+          await upload(p, timeout);
         } else if (action === "check") {
           if (typeof p.checked !== "boolean") throw fault("check requires a boolean checked state");
           await (await locate()).setChecked(p.checked, { timeout });
@@ -848,8 +910,9 @@ export async function runBrowserSession(input, output) {
             const stepAction = s.action;
             // The page a step ran on; a link, a redirect or a navigate inside the batch may leave it.
             const ranOn = pageKey(page);
-            if (!["navigate", "reload", "viewport", "click", "fill", "press", "select", "check", "hover", "scroll", "drag", "wait", "verify", "evaluate", "dialog"].includes(stepAction))
-              throw fault(`Unsupported batch step action: ${stepAction}. A batch takes navigate, reload, viewport, click, fill, press, select, check, hover, scroll, drag, wait, verify, evaluate and dialog; send anything else as its own call`);
+            if (!["navigate", "reload", "viewport", "click", "fill", "press", "select", "upload", "check", "hover", "scroll", "drag", "wait", "verify", "evaluate", "dialog"].includes(stepAction))
+              throw fault(`Unsupported batch step action: ${stepAction}. A batch takes navigate, reload, viewport, click, fill, press, select, upload, check, hover, scroll, drag, wait, verify, evaluate and dialog; send anything else as its own call`);
+            if (s.files !== undefined && stepAction !== "upload") throw fault(`batch step ${i + 1}: files is only valid for upload`);
             lease.consume(stepAction === "verify" && s.kind === "function" ? "evaluate" : stepAction);
             const stepTimeout = s.timeoutMs ?? timeout;
             stage = `batch:${stepAction}`;
@@ -887,6 +950,8 @@ export async function runBrowserSession(input, output) {
               if (typeof s.option !== "string" || s.option.length > 256) throw fault("select requires an observed option label, at most 256 characters");
               await (await locate(s)).selectOption({ label: s.option }, { timeout: stepTimeout });
               record("select");
+            } else if (stepAction === "upload") {
+              await upload(s, stepTimeout);
             } else if (stepAction === "check") {
               if (typeof s.checked !== "boolean") throw fault("check requires a boolean checked state");
               await (await locate(s)).setChecked(s.checked, { timeout: stepTimeout });
@@ -1006,9 +1071,13 @@ export async function runBrowserSession(input, output) {
         output.write(JSON.stringify({ id, result }) + "\n");
       } catch (error) {
         const failure = browserFailure(error, stage, action, waitKind);
+        if (uploadDispatched && stage !== "observation") {
+          failure.outcome = "unknown; effects may have occurred";
+          failure.nextStep = "Inspect current state and logs before retrying; do not replay a mutation automatically.";
+        }
         if (
           stage === "observation" &&
-          (["click", "fill", "press", "select", "check", "hover", "scroll", "drag", "navigate", "new_tab", "back", "forward", "reload", "batch"].includes(
+          (["click", "fill", "press", "select", "upload", "check", "hover", "scroll", "drag", "navigate", "new_tab", "back", "forward", "reload", "batch"].includes(
             action,
           ) || (["wait", "verify"].includes(action) && waitKind === "function"))
         )

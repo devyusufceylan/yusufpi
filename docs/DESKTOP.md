@@ -15,6 +15,10 @@ npm start
 
 The explicit setup downloads the exact Electron version in the lockfile and verifies its upstream distribution checksum. npm lifecycle scripts remain disabled. Offline installation reuses the matching Electron distribution already installed in the source checkout. Never add `--no-sandbox` to a normal launcher.
 
+## Layout
+
+The window is a field of crust gold (black cherry in the dark appearance) with the conversation laid on it as a sheet. Each request you send cuts a numbered slice: its number and your words head the slice, and the agent’s work, notices and answer sit under it. A rail of those numbers at the right edge of the sheet jumps to any slice of a long session, and the top bar names the slice in view. The dock under the sheet holds the composer, the model, a four-wedge thinking control and a small pie beside the token count that fills as the model’s context is used. The workbench drawer stands on the field next to the sheet. Colours keep one job each: blackberry is what you ask and press, crust is the agent’s own work, lilac is models and thinking, teal is files and saved routes, and green, red and amber only mean state.
+
 ## Projects and sessions
 
 Open a project folder, then use **New session** or the plus beside its name. Multiple sessions can run in the same project or in different projects. Each conversation gets its own core worker, model selection, thinking level, draft and transcript. Switching sessions keeps running turns alive. Browsing saved conversations reads the existing session transcript without starting a worker. Model controls and submitted work start the harness only when needed. Workers that have accepted a task or restored a transcript stay resident until explicitly closed, because jobs or schedules may continue beyond a model turn. Only explicitly closing a session stops its worker. This also protects project schedules that may arm during startup. Up to eight resident workers are supported.
@@ -42,6 +46,8 @@ While you type a command, the composer marks each command token where it stands:
 
 The conversation shows what the harness does: extension notices (goal set, continuing, stalled, achieved, cost and effort notes) stay in the transcript instead of fading toasts; harness lines (Jev and Kev judgements with their caller, automatic effort changes or the decision to hold effort for the prompt cache, skill reads, Guardian verdicts) collapse into one quiet "Harness" row per run that expands to every line; a goal kickoff is a goal card; and the goal bar above the composer shows an unfinished goal (open, running, paused or stalled) with Resume or Retry, read from the saved transcript before the session's runtime starts.
 ## Data and updates
+
+The desktop keeps a short log of its own trouble in `diagnostics.log` in the user-data folder: each start with the Electron and Node versions, uncaught errors, a window that stops responding, a renderer that exits and renderer errors. Keys, tokens and the home folder are removed before a line is written, and the file is rotated once at 512 KiB.
 
 The desktop workspace lives in Electron’s user-data folder (normally `~/.config/YunusPi` on Linux). **Settings → Open workspace data** opens the actual location. `workspace.json` stores project/session metadata; `transcripts/<session-id>/` holds core JSONL. Atomic metadata commits, coalesced draft writes and recoverable deletion protect against interrupted saves. Failed saves keep the draft in memory and report the error. Quit stops workers and flushes pending drafts.
 

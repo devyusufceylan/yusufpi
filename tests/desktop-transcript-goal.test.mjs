@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyAgentEvent, createConversation, goalMessage } from "../desktop/renderer/conversation.mjs";
+import { applyAgentEvent, createConversation, goalMessage, sameNotice } from "../desktop/renderer/conversation.mjs";
 
 const kickoff = [
   "[goal-tracked g123] Goal: Make the trailer",
@@ -64,6 +64,15 @@ test("consecutive harness activity lines merge into one activity row", () => {
   assert.equal(state.messages[0].items[2].status, "skip");
 });
 
+test("identical activity lines already share a row and remain separate items", () => {
+  const state = createConversation([activity("JEV"), activity("JEV")]);
+  assert.equal(state.messages.length, 1);
+  assert.deepEqual(state.messages[0].items, [
+    { label: "JEV", detail: "d", status: "ok" },
+    { label: "JEV", detail: "d", status: "ok" },
+  ]);
+});
+
 test("a non-activity message between activity lines starts a new group", () => {
   const state = createConversation([
     activity("JEV"),
@@ -90,6 +99,39 @@ test("an identical consecutive notice counts up instead of adding a row", () => 
   applyAgentEvent(state, { type: "notice", text: "x", tone: "warning" });
   assert.equal(state.messages.length, 1);
   assert.equal(state.messages[0].count, 2);
+});
+
+test("notice comparison normalizes integer and decimal runs", () => {
+  assert.equal(sameNotice("Job 12 took 3.5 s", "Job 7 took 12.25 s"), true);
+  assert.equal(sameNotice("Job 12 took 3.5 s", "Task 7 took 12.25 s"), false);
+});
+
+test("number-only notice changes merge with latest text and count", () => {
+  const state = createConversation();
+  for (const text of ["Job 12 took 3.5 s", "Job 7 took 12.25 s", "Job 99 took 2 s"]) {
+    applyAgentEvent(state, { type: "notice", text, tone: "warning" });
+  }
+  assert.equal(state.messages.length, 1);
+  assert.equal(state.messages[0].text, "Job 99 took 2 s");
+  assert.equal(state.messages[0].count, 3);
+  assert.equal(state.messages[0].revision, 2);
+});
+
+test("notice word and tone changes break a run", () => {
+  const state = createConversation();
+  applyAgentEvent(state, { type: "notice", text: "Job 1", tone: "warning" });
+  applyAgentEvent(state, { type: "notice", text: "Task 2", tone: "warning" });
+  applyAgentEvent(state, { type: "notice", text: "Task 3", tone: "error" });
+  assert.equal(state.messages.length, 3);
+  assert.deepEqual(state.messages.map(({ text, tone }) => [text, tone]), [["Job 1", "warning"], ["Task 2", "warning"], ["Task 3", "error"]]);
+});
+
+test("another message kind breaks a notice run", () => {
+  const state = createConversation();
+  applyAgentEvent(state, { type: "notice", text: "Job 1" });
+  applyAgentEvent(state, { type: "message_start", message: { role: "user", content: "hello" } });
+  applyAgentEvent(state, { type: "notice", text: "Job 2" });
+  assert.deepEqual(state.messages.map(({ kind }) => kind), ["notice", "user", "notice"]);
 });
 
 test("a thinking level change is recorded on the state", () => {

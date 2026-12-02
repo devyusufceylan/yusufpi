@@ -155,6 +155,14 @@ const DIRECT_BUNDLES: ReadonlyArray<{ pattern: RegExp; tools: readonly string[];
   { pattern: /\b(?:promote|promotion|launch (?:post|announcement|campaign)|social media|reddit|hacker news|product hunt|linkedin post|tweet|marketing (?:campaign|plan|copy))\b/i, tools: ['web_search', 'fetch_content', 'browser_session'] },
   { pattern: /\b(?:call|hit|query|poll|test|curl|fetch)\b[^.\n]{0,50}\b(?:(?:rest|graphql|http|json|public) api|api endpoints?|endpoints?|webhooks?)\b|\bhttp requests?\b|\bapi (?:call|request)s?\b/i, tools: ['http_request'] },
   { pattern: /\b(?:scrape|crawl|browse (?:to|the web)|log in(?:to)?\b|sign ?(?:in|up) (?:to|for|on)\b|fill (?:in|out) (?:the |a )?(?:form|application)|submit (?:the |a )?form|go to (?:https?:\/\/|www\.))/i, tools: ['browser_session', 'fetch_content'], acting: true },
+  // Work on a page that is actually running (a dev server, a URL) or in a real browser needs
+  // actions a static capture cannot do. 42 recent sessions never opened a browser session, and
+  // the same number of them named localhost or playwright while reading the page with render_see.
+  // A bare URL with no verb is not an action, so the verb must come first.
+  { pattern: /\b(?:open|visit|load|check|test|verify|inspect|click|navigate|browse|look at|screenshot|walk through|run through)\b[^.\n]{0,60}\b(?:localhost|127\.0\.0\.1|dev server|https?:\/\/)|\b(?:playwright|puppeteer|cypress|selenium|e2e test|end-to-end test|browser test|in the browser|in a browser|headless browser)\b/i, tools: ['browser_session'], acting: true },
+  { pattern: /\b(?:screen ?shot (?:of (?:my|the) )?(?:the )?desktop|(?:control|operate|inspect) (?:my |the )?(?:linux )?desktop|(?:click|type) (?:in|on) (?:my |the )?desktop (?:app|window))\b/i, tools: ['computer_use'], acting: true },
+  // A command that starts a server and a step that needs it up: one readiness wait instead of a sleep loop in bash.
+  { pattern: /\b(?:wait (?:for|until)|until)\b[^.\n]{0,70}\b(?:server|service|port|localhost|endpoint|ready|listening|healthy|accepting connections)\b|\bwait_for\b|\b(?:start|run|launch|boot|serve)\w*\b[^.\n]{0,40}\b(?:dev server|local server|test server|port \d{2,5})\b/i, tools: ['wait_for'] },
   { pattern: /\b(?:gltf|glb|3d (?:assets?|models?))\b/i, tools: ['asset_register', 'blender'] },
   { pattern: /\b(?:motion|animation|video)\b[^.\n]{0,60}\b(?:inspect|quality|qa|jitter|freeze|loop seam|reduced motion)\b|\b(?:inspect|qa)\b[^.\n]{0,60}\b(?:motion|animation|video)\b/i, tools: ['media_info'] },
   { pattern: /\b(?:image editing|image generation|image converting|image understanding|edit (?:an? |the |this )?(?:image|photo)|generate (?:an? |the |this )?image|convert (?:an? |the |this )?image)\b/i, tools: ['image_generate', 'image_understand'] },

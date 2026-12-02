@@ -6,7 +6,13 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="color-scheme" content="dark light">
   <title>YunusPi</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles/base.css">
+  <link rel="stylesheet" href="styles/shell.css">
+  <link rel="stylesheet" href="styles/dock.css">
+  <link rel="stylesheet" href="styles/conversation.css">
+  <link rel="stylesheet" href="styles/work.css">
+  <link rel="stylesheet" href="styles/overlays.css">
+  <link rel="stylesheet" href="styles/settings.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -62,6 +68,7 @@
         <span id="crumb-sep" class="crumb-sep" aria-hidden="true" hidden>/</span>
         <span id="session-title" class="session-title" hidden><span class="mid-head"></span><span class="mid-tail"></span></span>
         <span id="connection" class="connection" role="status"><i class="mark" data-mark="closed"></i><span>Local workspace</span></span>
+        <span id="slice-crumb" class="slice-crumb" hidden></span>
         <div class="topbar-spacer"></div>
         <div id="peer-indicator" class="peer-indicator" hidden><svg><use href="#i-people"/></svg><span></span></div>
         <button id="workbench-toggle" class="icon-button" aria-label="Toggle activity panel" aria-expanded="false"><svg><use href="#i-workbench"/></svg></button>
@@ -74,6 +81,7 @@
           <div id="messages" class="messages" aria-live="off"></div>
           <div id="turn-status" class="turn-status" role="status" hidden><span class="working-mark"><i></i><i></i><i></i></span><span>Working</span></div>
         </div>
+        <nav id="slice-rail" class="slice-rail" aria-label="Asks in this session" hidden></nav>
         <button id="jump-bottom" class="jump-bottom" aria-label="Jump to latest message" hidden><svg><use href="#i-down"/></svg><span>Latest</span></button>
         <div id="session-error" class="session-error" role="alert" hidden><span></span><button id="retry-session" class="quiet-button">Reconnect</button></div>
         <footer class="composer-zone">
@@ -87,7 +95,7 @@
             <p id="command-lens" class="command-lens" role="status" aria-live="polite" hidden></p>
             <div class="composer-toolbar"><div class="composer-options"><button id="attach" type="button" class="icon-button" aria-label="Attach images"><svg><use href="#i-attach"/></svg></button><button id="model-button" type="button" class="model-button" aria-haspopup="dialog"><span class="model-name">Choose model</span><span class="model-route" hidden></span><svg class="small"><use href="#i-down"/></svg></button><button id="thinking-button" type="button" class="thinking-button" title="Thinking level"><svg><use href="#i-brain"/></svg><span class="thinking-name">Thinking</span><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button></div><button id="send" class="send-button" type="submit" aria-label="Send message" disabled><svg><use href="#i-arrow"/></svg></button><button id="stop" class="send-button stop-button" type="button" aria-label="Stop current turn" hidden><svg><use href="#i-stop"/></svg></button></div>
           </form>
-          <div class="composer-caption"><span id="session-caption">Local files · persistent project memory</span><span id="usage-caption"></span></div>
+          <div class="composer-caption"><span id="session-caption">Local files · persistent project memory</span><span class="usage"><span id="context-pie" class="context-pie" role="img" hidden></span><span id="usage-caption"></span></span></div>
         </footer>
       </div>
     </main>
