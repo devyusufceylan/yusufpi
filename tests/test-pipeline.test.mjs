@@ -181,7 +181,8 @@ test('CI check pipelines retain failing exit codes and publish failure tails', (
   }
   const desktop = parse(fs.readFileSync(path.join(root, '.github/workflows/desktop.yml'), 'utf8')).jobs.desktop.steps;
   const electron = desktop.find(step => step.with?.path === '~/.cache/electron');
-  assert.match(electron.with.key, /runner\.os.*runner\.arch.*electron-version\.outputs\.version.*hashFiles\('package-lock\.json'\)/);
+  assert.match(electron.with.key, /runner\.os.*runner\.arch.*electron-version\.outputs\.version/);
+  assert.doesNotMatch(electron.with.key, /hashFiles/, 'the Electron download depends on its version only');
 });
 
 test('a failed test becomes one escaped GitHub annotation naming its file', () => {
