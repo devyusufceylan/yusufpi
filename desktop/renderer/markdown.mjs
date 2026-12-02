@@ -74,8 +74,8 @@ export function markdown(text, openLink) {
     }
   };
   try { render(marked.lexer(text, { gfm: true }), fragment); }
+  catch { fragment.append(document.createTextNode(text)); }
   // Only the last paragraph of an answer can be its closing status.
   for (const node of fragment.querySelectorAll('.closing-status')) if (node !== fragment.lastElementChild) { node.removeAttribute('class'); delete node.dataset.status; node.querySelector(':scope > svg')?.remove(); }
-  catch { fragment.append(document.createTextNode(text)); }
   return fragment;
 }
