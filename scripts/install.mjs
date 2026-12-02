@@ -53,6 +53,39 @@ export function installModuleLinks(directory, { platform = process.platform, io 
   }
 }
 
+/**
+ * npm links every workspace package into runtime/node_modules. On Windows those links are junctions with
+ * absolute targets, so after the staging folder is renamed they still point into it. Point each one at the
+ * package's final place. A real folder under that name is left alone.
+ */
+export function repairWorkspaceLinks(directory, { io = fs, paths = path } = {}) {
+  const runtime = paths.join(directory, 'runtime');
+  const read = file => JSON.parse(io.readFileSync(file, 'utf8'));
+  const folders = [];
+  for (const pattern of read(paths.join(runtime, 'package.json')).workspaces ?? []) {
+    if (!pattern.endsWith('/*')) { folders.push(paths.join(runtime, ...pattern.split('/'))); continue; }
+    const parent = paths.join(runtime, ...pattern.slice(0, -2).split('/'));
+    if (!io.existsSync(parent)) continue;
+    for (const entry of io.readdirSync(parent, { withFileTypes: true })) if (entry.isDirectory()) folders.push(paths.join(parent, entry.name));
+  }
+  let repaired = 0;
+  for (const folder of folders) {
+    const manifest = paths.join(folder, 'package.json');
+    if (!io.existsSync(manifest)) continue;
+    const { name } = read(manifest);
+    if (typeof name !== 'string' || !/^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i.test(name)) continue;
+    const link = paths.join(runtime, 'node_modules', ...name.split('/'));
+    let found = null;
+    try { found = io.lstatSync(link); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    if (found && !found.isSymbolicLink()) continue;
+    if (found) { try { io.unlinkSync(link); } catch { io.rmdirSync(link); } }
+    io.mkdirSync(paths.dirname(link), { recursive: true });
+    io.symlinkSync(folder, link, 'junction');
+    repaired++;
+  }
+  return repaired;
+}
+
 export function writeWindowsShims(bin, execPath = process.execPath) {
   const contents = `@echo off\r\n"${execPath.replaceAll('%', '%%')}" "%~dp0..\\scripts\\pi-launch.mjs" "%~dp0..\\runtime\\core\\coding-agent\\dist\\cli.js" %*\r\n`;
   for (const name of ['yunuspi.cmd', 'pi.cmd']) fs.writeFileSync(path.join(bin, name), contents);
@@ -448,7 +481,7 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
       throw Error('Injected activation failure after private-state moves');
     await renameForInstall(stage, target);
     activated = true;
-    if (win32) installModuleLinks(target);
+    if (win32) { installModuleLinks(target); repairWorkspaceLinks(target); }
   }
   catch (error) {
     let recoveryError;

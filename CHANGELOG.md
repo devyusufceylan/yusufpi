@@ -1,3 +1,15 @@
+## 0.62.0 — Installs on Windows, `yunuspi doctor`, and faster checks
+
+- YunusPi installs natively on Windows 10 and 11 with Git for Windows and Node.js: `node scripts/install.mjs --apply --install-deps` in PowerShell, then `yunuspi`. The install has `yunuspi.cmd` and `pi.cmd`, directory junctions where Linux uses links, and a Node launcher. The Windows runner in CI installs into an empty profile, checks the version and runs an agent turn with one shell command and one file read against a local stand-in for the model.
+- Windows has no bubblewrap, so commands run there without the sandbox. A command that names the harness folder is refused, in any spelling of the path the guard can read from the command text (`%USERPROFILE%`, `$HOME`, `~`, either slash, any letter case). `sandbox_run` and `computer_use` stay Linux-only and say so. WSL2 remains the isolated route.
+- `yunuspi doctor` lists the programs the tools use (git, ripgrep, Python, ffmpeg, the browser engine, Blender, LibreOffice and others) as ready or missing, with the line that installs each on this system (`apt`, `dnf`, `pacman`, `brew` or `winget`), which provider keys are set (names only) and whether commands are isolated. `--json` and `--brief` are available; the installer ends with the brief form.
+- `node scripts/install.mjs --apply --install-deps --with-browser` also downloads the browser engine, so `browser_session` and screenshots work from the first run.
+- The `iso-glow` skill (isometric line art with glow lighting, MIT) ships with the harness: a fresh install has 33 skills.
+- With no provider set up, the message names what to do: add a key in the desktop under Settings, Provider keys, or set an environment variable, and `yunuspi doctor` shows the state.
+- Stopping a desktop session on Windows ends the whole process tree of its worker.
+- The review of a large edit made mostly of blank space took over a minute; long blank runs are now collapsed first and it takes milliseconds.
+- Checks on a push finish sooner. The public scan runs beside the tests, a push that only changes documents skips the tests and the desktop build, a newer push cancels the desktop run of an older one, and a failing step puts the end of its log on the run page.
+
 ## 0.61.2 — Finding controls on a page, parallel work that joins cleanly, and requests read more closely
 
 - `browser_session` can `find` a control by the words on it and get its ref without a full snapshot. After click, fill, press, select, check and upload the reply says what changed on the page, or "nothing observable". Asking to find a control on a live page now surfaces the browser session tools.

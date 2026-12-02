@@ -51,7 +51,7 @@ Open a new window, then run `yunuspi --version`. The Windows install has `bin\yu
 - 33 skills (design, frontend, engineering, research, media, 3D, office documents and more) and the guides the harness shows to the agent when a task calls for them.
 - No accounts and no keys: you add your own provider (see below).
 
-Add `--with-browser` to the install line to download the browser engine that the browser tools and screenshots use (about 150 MB). Other programs are optional and stay yours to install. One command shows what is ready, what is missing and the line that installs each on your system:
+Add `--with-browser` to the install line to download the browser engine that the browser tools and screenshots use. Other programs are optional and stay yours to install. One command shows what is ready, what is missing and the line that installs each on your system:
 
 ```sh
 yunuspi doctor

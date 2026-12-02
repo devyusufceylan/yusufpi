@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { browserCache, installModuleLinks, readManagedFiles, receiptKey, renameForInstall, writeWindowsShims } from '../scripts/install.mjs';
+import { browserCache, installModuleLinks, readManagedFiles, receiptKey, renameForInstall, repairWorkspaceLinks, writeWindowsShims } from '../scripts/install.mjs';
 import { runNpm } from '../scripts/lib/npm.mjs';
 
 test('writes identical CRLF shims and doubles percent in the Node path', t => {
@@ -81,4 +81,29 @@ test('retries only transient Windows renames, five times at 200 ms intervals', a
   await assert.rejects(renameForInstall('from', 'to', { ...options, rename: () => { throw failure('ENOENT'); } }), { code: 'ENOENT' });
   await assert.rejects(renameForInstall('from', 'to', { ...options, platform: 'linux', rename: () => { throw failure('EPERM'); } }), { code: 'EPERM' });
   assert.deepEqual(waits, []);
+});
+
+test('workspace links left pointing into the staging folder are pointed at the installed packages', t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'yunuspi-workspace-links-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const runtime = path.join(directory, 'runtime');
+  const write = (file, value) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(value)); };
+  write(path.join(runtime, 'package.json'), { workspaces: ['core/*', 'agent/npm'] });
+  write(path.join(runtime, 'core', 'ai', 'package.json'), { name: '@example/ai' });
+  write(path.join(runtime, 'core', 'tui', 'package.json'), { name: '@example/tui' });
+  write(path.join(runtime, 'agent', 'npm', 'package.json'), { name: 'example-npm' });
+  write(path.join(runtime, 'core', 'odd', 'package.json'), { name: '../escape' });
+  const modules = path.join(runtime, 'node_modules');
+  fs.mkdirSync(path.join(modules, '@example'), { recursive: true });
+  // What npm leaves behind on Windows after the staging folder is renamed: a link to a folder that is gone.
+  fs.symlinkSync(path.join(directory, 'gone-stage', 'runtime', 'core', 'ai'), path.join(modules, '@example', 'ai'), 'junction');
+  // A real copy under the package name stays as it is.
+  write(path.join(modules, '@example', 'tui', 'package.json'), { name: '@example/tui', copied: true });
+
+  assert.equal(repairWorkspaceLinks(directory), 2);
+  assert.equal(fs.realpathSync(path.join(modules, '@example', 'ai')), fs.realpathSync(path.join(runtime, 'core', 'ai')));
+  assert.equal(fs.realpathSync(path.join(modules, 'example-npm')), fs.realpathSync(path.join(runtime, 'agent', 'npm')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(modules, '@example', 'tui', 'package.json'), 'utf8')).copied, true);
+  assert.equal(fs.existsSync(path.join(runtime, 'escape')), false);
+  assert.equal(repairWorkspaceLinks(directory), 2, 'a second run gives the same links');
 });
