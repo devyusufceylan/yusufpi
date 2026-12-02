@@ -41,26 +41,3 @@ jobs:
       - name: Annotate Electron test failure
         if: ${{ failure() && steps.desktop-test.outcome == 'failure' }}
         run: node scripts/ci-failure-tail.mjs 'Exercise the real Electron and RPC lifecycle' "$RUNNER_TEMP/desktop-test.log"
-
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: '24'
-          cache: npm
-      - name: Smoke-test the Windows installer
-        id: install-smoke
-        shell: pwsh
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $false
-          node scripts/install-smoke.mjs --download-electron 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
-          exit $LASTEXITCODE
-      - name: Annotate Windows smoke failure
-        if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
-        shell: pwsh
-        run: node scripts/ci-failure-tail.mjs 'Smoke-test the Windows installer' (Join-Path $env:RUNNER_TEMP 'install-smoke.log')

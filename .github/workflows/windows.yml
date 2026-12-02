@@ -1,0 +1,90 @@
+name: Windows install and desktop
+# The Windows runner is several times slower than the Linux ones, so it runs when what it proves can change:
+# the installer, the launcher, the desktop or the command guard. A weekly run covers everything else.
+on:
+  push:
+    branches: [main, 'ci/**']
+    paths:
+      - 'scripts/install*.mjs'
+      - 'scripts/setup-desktop.mjs'
+      - 'scripts/desktop-boot-probe.mjs'
+      - 'scripts/lib/**'
+      - 'agent/scripts/**'
+      - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/managed-bash.ts'
+      - 'desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/windows.yml'
+  pull_request:
+    paths:
+      - 'scripts/install*.mjs'
+      - 'scripts/setup-desktop.mjs'
+      - 'scripts/desktop-boot-probe.mjs'
+      - 'scripts/lib/**'
+      - 'agent/scripts/**'
+      - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/managed-bash.ts'
+      - 'desktop/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/windows.yml'
+  schedule:
+    - cron: '23 4 * * 3'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Smoke-test the Windows installer
+        id: install-smoke
+        shell: pwsh
+        env:
+          YUNUSPI_SMOKE_STRICT: '1'
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          node scripts/install-smoke.mjs --download-electron 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
+          exit $LASTEXITCODE
+      - name: Annotate Windows smoke failure
+        if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
+        shell: pwsh
+        run: node scripts/ci-failure-tail.mjs 'Smoke-test the Windows installer' (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
+
+  windows-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:core
+      - run: npm run setup:desktop
+      - name: Probe the Windows desktop boot
+        id: desktop-boot
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          node scripts/desktop-boot-probe.mjs 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'desktop-boot.log')
+          exit $LASTEXITCODE
+      - name: Annotate Windows desktop boot failure
+        if: ${{ failure() && steps.desktop-boot.outcome == 'failure' }}
+        shell: pwsh
+        run: node scripts/ci-failure-tail.mjs 'Probe the Windows desktop boot' (Join-Path $env:RUNNER_TEMP 'desktop-boot.log')

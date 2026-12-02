@@ -40,4 +40,4 @@ Playwright needs a separate browser download and OS libraries. FFmpeg, LibreOffi
 
 ## Electron desktop
 
-The new graphical workspace is verified on Linux. WSL2 requires WSLg or another working graphical display for Electron; headless print/RPC mode remains available without one. On native Windows the desktop starts from `yunuspi`; a packaged installer is not provided. Native macOS has not been verified. The full Linux harness remains the supported target.
+The new graphical workspace is verified on Linux. WSL2 requires WSLg or another working graphical display for Electron; headless print/RPC mode remains available without one. On native Windows the desktop starts from `yunuspi`. CI opens its window on the Windows runner and checks that the first screen comes up without errors; the full desktop test runs on Linux. A packaged installer is not provided. Native macOS has not been verified. The full Linux harness remains the supported target.
