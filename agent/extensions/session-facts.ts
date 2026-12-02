@@ -443,7 +443,7 @@ const WORDING_SCALES: ReadonlyArray<[ExampleScale, RegExp]> = [
 	["polish", /\b(?:polish(?:ing)?(?! ?ed)\b|clean(?:ing)?[ -]?up|tidy(?:ing)?(?: up)?\b|cilala\w*|toparla\w*)/i],
 ];
 /** What a scale word has to be said about: a sentence that grades the backend sets no design scale. */
-const VISUAL_NOUN = /\b(?:ui|ux|design\w*|interface|look\w*|layout|page|site|website|app|screen|visual\w*|dashboard|theme|styl\w+|aesthetic\w*|colou?rs?|tasar[ıi]m\w*|aray[üu]z\w*|sayfa\w*|g[öo]r[üu]n[üu]m\w*)\b/i;
+const VISUAL_NOUN = /\b(?:ui|ux|design\w*|interface|look\w*|layout|page|site|website|app|screen|visual\w*|dashboard|theme|styl\w+|aesthetic\w*|colou?rs?|header|footer|sidebar|navbar|menu|hero|spacing|typography|fonts?|buttons?|icons?|tasar[ıi]m\w*|aray[üu]z\w*|sayfa\w*|g[öo]r[üu]n[üu]m\w*)\b/i;
 export function scaleFromWording(request: string): ExampleScale | undefined {
 	const sentences = request.slice(0, 3000).split(/[.!?\n]+/).filter((sentence) => VISUAL_NOUN.test(sentence));
 	return WORDING_SCALES.find(([, pattern]) => sentences.some((sentence) => pattern.test(sentence)))?.[0];
