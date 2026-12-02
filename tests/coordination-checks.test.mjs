@@ -14,9 +14,8 @@ import {SettingsManager} from '../core/coding-agent/src/core/settings-manager.js
 import {emitSessionShutdownEvent} from '../core/coding-agent/src/core/extensions/runner.js';
 
 const scratch=fs.mkdtempSync(path.join(os.tmpdir(),'coordination-checks-'));
-const oldHome=process.env.HOME;process.env.HOME=scratch;
 const {default:coordinate}=await import('../agent/extensions/siblings.ts');
-if(oldHome===undefined)delete process.env.HOME;else process.env.HOME=oldHome;
+const directory=path.join(scratch,'bridge');
 process.on('exit',()=>fs.rmSync(scratch,{recursive:true,force:true}));
 const quote=text=>"'"+text.replaceAll("'","'\\''")+"'";
 const command=code=>`${quote(process.execPath)} -e ${quote(code)}`;
@@ -24,7 +23,7 @@ const sha=text=>createHash('sha256').update(text).digest('hex');
 
 function fixture(cwd,id){
  const hooks=new Map(),tools=new Map(),entries=[],bus=new EventEmitter();
- coordinate({on:(name,fn)=>hooks.set(name,fn),registerTool:tool=>tools.set(tool.name,tool),sendMessage(){},appendEntry:(customType,data)=>entries.push({type:'custom',customType,data}),events:{on:(name,fn)=>{bus.on(name,fn);return()=>bus.off(name,fn);}}});
+ coordinate({on:(name,fn)=>hooks.set(name,fn),registerTool:tool=>tools.set(tool.name,tool),sendMessage(){},appendEntry:(customType,data)=>entries.push({type:'custom',customType,data}),events:{on:(name,fn)=>{bus.on(name,fn);return()=>bus.off(name,fn);}}},{directory});
  const ctx={cwd,sessionManager:{getSessionId:()=>id,getSessionFile:()=>undefined,getBranch:()=>entries}};
  const fire=(name,event={})=>hooks.get(name)?.(event,ctx);
  const invoke=(input)=>tools.get('session_coordinate').execute('coordinate',input,undefined,undefined,ctx);
@@ -140,7 +139,7 @@ test('check cwd aliases are canonical while changed execution directories remain
 test('real SDK prepares, runs normal native bash and publishes the canonical execution receipt',async()=>{
  const cwd=fs.mkdtempSync(path.join(scratch,'sdk-'));fs.writeFileSync(path.join(cwd,'source.js'),'export const value = 1;');
  const settingsManager=SettingsManager.inMemory({compaction:{enabled:false},retry:{enabled:false}});
- const loader=new DefaultResourceLoader({cwd,agentDir:cwd,settingsManager,noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,extensionFactories:[coordinate,pi=>pi.on('tool_call',event=>event.toolName==='bash'&&event.toolCallId==='call-3'?{block:true,reason:'Fixture native safety block'}:undefined)]});
+ const loader=new DefaultResourceLoader({cwd,agentDir:cwd,settingsManager,noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,extensionFactories:[pi=>coordinate(pi,{directory}),pi=>pi.on('tool_call',event=>event.toolName==='bash'&&event.toolCallId==='call-3'?{block:true,reason:'Fixture native safety block'}:undefined)]});
  let session;
  try{
   await loader.reload();assert.deepEqual(loader.getExtensions().errors,[]);

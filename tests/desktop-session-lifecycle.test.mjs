@@ -19,6 +19,46 @@ const sections = [
 // Run the desktop handlers without creating a window or importing login-shell credentials.
 const handlers = sections.map(([start, end]) => source.slice(source.indexOf(start), source.indexOf(end))).join('\n');
 
+test('a renderer crash reloads once and a second crash reports failed recovery', () => {
+  const pageURL = 'file:///fixture/desktop/renderer/index.html';
+  const loads = [], errors = [], logs = [];
+  let view;
+  class FakeWindow extends EventEmitter {
+    constructor() {
+      super();
+      view = this;
+      this.webContents = Object.assign(new EventEmitter(), {
+        setWindowOpenHandler() {},
+        session: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} },
+      });
+    }
+    isDestroyed() { return false; }
+    async loadURL(url) { loads.push(url); }
+  }
+  const start = source.indexOf('function createWindow(');
+  const end = source.indexOf('if (!app.requestSingleInstanceLock(', start);
+  runInNewContext(`${source.slice(start, end)}\ncreateWindow();`, {
+    window: null, BrowserWindow: FakeWindow, pageURL, path, directory: '/fixture/desktop',
+    store: { data: {} }, nativeTheme: {}, quitting: false, clearTimeout,
+    screen: { getPrimaryDisplay: () => ({ workArea: { width: 1440, height: 900 } }) },
+    dialog: { showErrorBox: (title, message) => errors.push({ title, message }) },
+    diagnostics: { write: kind => logs.push(kind) },
+  });
+  const crash = reason => view.webContents.emit('render-process-gone', {}, { reason, exitCode: 1 });
+  crash('clean-exit');
+  assert.deepEqual(loads, [pageURL]);
+  crash('crashed');
+  assert.deepEqual(loads, [pageURL, pageURL]);
+  assert.equal(errors.length, 0);
+  crash('crashed');
+  crash('crashed');
+  assert.deepEqual(loads, [pageURL, pageURL]);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].title, 'YunusPi window did not recover');
+  assert.match(errors[0].message, /Your sessions were not stopped/);
+  assert.equal(logs.filter(kind => kind === 'renderer-recovery-failed').length, 1);
+});
+
 function startupRenderer() {
   const app = readFileSync(new URL('../desktop/renderer/app.js', import.meta.url), 'utf8');
   const renderer = [['function clearHistoryReplay(', '// Under the transcript'], ['async function deliver(', '// The goal this session']]
@@ -135,8 +175,10 @@ function fixture({ holdPrompt = false } = {}) {
     workers, starting, closing, quitting: false, creationTail: Promise.resolve(), loginPath: Promise.resolve(),
     store: {
       session: () => session, project: () => project, transcriptDirectory: () => '/fixture/transcript',
+      snapshot: () => ({ sessions: [{ id: 'fixture', ...session }] }),
       data: { sessions: [{ id: 'fixture', projectId: 'project' }] },
       setDraft: (_id, draft) => { session.draft = draft; }, update: (_id, patch) => Object.assign(session, patch),
+      setTurnState: (_id, state) => { if (state === undefined) delete session.turnState; else session.turnState = state; },
       setProjectArchived: (_id, archived) => { project.archived = archived; if (archived) session.state = 'closed'; },
     },
     path, fs: { realpathSync: value => value, existsSync: () => true }, root: '/fixture', agentDir: '/fixture', process: { env: {}, on() {}, versions: {} },

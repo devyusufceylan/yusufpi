@@ -85,6 +85,8 @@
         <button id="jump-bottom" class="jump-bottom" aria-label="Jump to latest message" hidden><svg><use href="#i-down"/></svg><span>Latest</span></button>
         <div id="session-error" class="session-error" role="alert" hidden><span></span><button id="retry-session" class="quiet-button">Reconnect</button></div>
         <footer class="composer-zone">
+          <div id="interrupted-turn" class="session-error session-notice" role="status" hidden><span>The last turn was interrupted.</span><button id="continue-turn" type="button" class="quiet-button">Continue turn</button></div>
+          <p id="session-update" class="composer-caption" role="status" hidden></p>
           <button id="review-recovered" type="button" class="quiet-button" hidden>Recovered messages</button>
           <div id="attachment-list" class="attachments"></div>
           <div id="command-menu" class="command-menu" role="listbox" aria-label="Commands" hidden></div>

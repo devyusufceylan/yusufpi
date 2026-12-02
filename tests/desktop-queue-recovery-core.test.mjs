@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,7 @@ import { Agent } from '../core/agent/src/agent.js';
 import { AgentSession } from '../core/coding-agent/src/core/agent-session.js';
 import { desktopInputPayload } from '../core/coding-agent/src/core/desktop-queue-recovery.js';
 import { SessionManager } from '../core/coding-agent/src/core/session-manager.js';
+import { listRecoveredInput } from '../desktop/recovered-input.mjs';
 
 class QueueSession extends AgentSession {
   _installAgentToolHooks() {}
@@ -34,9 +35,14 @@ function fixture(t, inputHook) {
   session._isAgentRunActive = true;
   const root = join(dir, '.queue-recovery');
   async function queue(text, images, kind, id = randomUUID(), recovered = false) {
+    const before = new Set(existsSync(root) ? readdirSync(root) : []);
     const desktopInput = { ...desktopInputPayload(text, images), id, recovered };
     await session.prompt(text, { source: 'rpc', expandPromptTemplates: false, images, streamingBehavior: kind, desktopInput });
-    return { id, kind, text, images };
+    if (recovered) return { id, kind, text, images };
+    const published = readdirSync(root).filter(name => !before.has(name));
+    assert.equal(published.length, 1);
+    assert.notEqual(published[0], id);
+    return { id: published[0], kind, text, images };
   }
   const manifest = id => JSON.parse(readFileSync(join(root, id, 'manifest.json'), 'utf8'));
   const item = (batch, id) => JSON.parse(readFileSync(join(root, batch, id + '.json'), 'utf8'));
@@ -65,6 +71,32 @@ test('desktop recovery preserves original image-only and mixed messages from the
   assert.equal(f.agent.getQueuedMessages().steering.length, 1);
 });
 
+test('an acknowledged queue entry already exists on disk before an abrupt shutdown', async t => {
+  const f = fixture(t);
+  const entry = await f.queue('survive a crash', [image()], 'followUp');
+  assert.deepEqual(f.item(entry.id, entry.id), entry);
+});
+
+test('reopening recovers a saved queued message but not one the user cleared', async t => {
+  const f = fixture(t);
+  f.sessionManager.appendMessage({ role: 'assistant', content: [], stopReason: 'stop', timestamp: 1 });
+  const kept = await f.queue('save for recovery', [], 'steer');
+  const batch = randomUUID();
+  assert.deepEqual(f.session.recoverDesktopQueue(batch), { id: batch, count: 1 });
+  const discarded = await f.queue('discard this message', [], 'followUp');
+  assert.deepEqual(f.session.clearQueue(), { steering: [], followUp: [discarded.text] });
+
+  const reopened = SessionManager.open(f.sessionManager.getSessionFile());
+  const list = () => listRecoveredInput(reopened.getSessionDir(), reopened.getSessionId());
+  assert.deepEqual((await list()).map(entry => entry.id), [kept.id]);
+  assert.deepEqual(f.item(batch, kept.id), kept);
+
+  assert.equal(f.session.reserveDesktopInput(kept.id), 'missing');
+  await f.queue(kept.text, kept.images, kept.kind, kept.id, true);
+  assert.deepEqual(f.session.clearQueue(), { steering: [kept.text], followUp: [] });
+  assert.deepEqual(await list(), []);
+});
+
 test('recovery records larger than one RPC frame publish with a small receipt', async t => {
   const f = fixture(t);
   const samples = Array.from({ length: 3 }, () => image('A'.repeat(11200000)));
@@ -80,11 +112,12 @@ test('recovery records larger than one RPC frame publish with a small receipt', 
 test('desktop recovery refusal keeps the exact messages queued for a subsequent close', async t => {
   const f = fixture(t);
   const message = await f.queue('', [image()], 'followUp');
-  writeFileSync(f.root, 'not a directory', { mode: 0o600 });
   const id = randomUUID();
+  const blocked = join(f.root, id);
+  writeFileSync(blocked, 'not a directory', { mode: 0o600 });
   assert.throws(() => f.session.recoverDesktopQueue(id), /Unsafe desktop input recovery directory/);
   assert.equal(f.agent.getQueuedMessages().followUp.length, 1);
-  rmSync(f.root);
+  rmSync(blocked);
   assert.deepEqual(f.session.recoverDesktopQueue(id), { id, count: 1 });
   assert.deepEqual(f.item(id, message.id), message);
 });

@@ -622,16 +622,17 @@ export const HARNESS_CAPABILITIES: readonly HarnessCapability[] = Object.freeze(
 	capability({
 		id: "session-coordination",
 		group: "coordination",
-		summary: "Coordinate independent Pi sessions through checkout scope/check receipts and explicitly addressed asynchronous local peer messages across projects. Each session keeps its own goals, plans, observer and guardian state; peer advice carries no user authority.",
+		summary: "See peer activity in the same checkout, reserve paths, and check whether an addressed peer message was accepted across projects. Each session keeps its own goals and permissions.",
 		entrypoints: ["session_coordinate", "sibling-bridge", "todo-plan-changed", "session-peer-message"],
 		tools: ["session_coordinate"],
 		options: [
-			option("action", "Coordination operation.", ["status", "publish", "clear", "prepare_check", "send"]),
+			option("action", "Coordination operation.", ["status", "publish", "clear", "prepare_check", "send", "receipt", "claim", "release"]),
 			option("scope", "Default checkout discovery; all explicitly lists independent roots across projects.", ["checkout", "all"]),
 			option("to|recipientEpoch|message", "Send 1–2000 characters of untrusted peer advice to the full session ID and current epoch from status. Atomic inbox delivery is visible, does not wake idle inference, and never merges goals. Stale/absent recipients and full inboxes return errors."),
+			option("messageId", "Sender-only receipt lookup: queued, accepted, unconfirmed after recipient exit, or unknown after expiry."),
 			option("objective", "Bounded objective text, up to 240 characters."),
 			option("note", "Bounded handoff note, up to 500 characters."),
-			option("files", "Up to 32 absolute or cwd-resolved scopes; prepare_check requires 1–8 regular input files <=256 KiB each."),
+			option("files", "Claim 1–32 paths inside this physical checkout for 30 minutes; release selected paths or omit files to release all. prepare_check takes 1–8 regular input files <=256 KiB each."),
 			option("checkName|command", "Name and exact next authorized bash command to observe. This tool never executes it; freshness covers declared inputs only."),
 			option("PI_SIBLING_STALE_WRITES", "Disable stale-read write blocking when set to off."),
 			option("coordinationRoot", "Canonical same-checkout identity joins nested paths and symlink aliases."),
@@ -639,6 +640,7 @@ export const HARNESS_CAPABILITIES: readonly HarnessCapability[] = Object.freeze(
 		related: ["todo-planning", "background-tasks", "safety-bounds"],
 		sourceFiles: [
 			"agent/extensions/siblings.ts",
+			"agent/extensions/lib/sibling-state.ts",
 			"agent/extensions/rpiv-todo/state/plan.ts",
 		],
 		doc: "agent/public-template/docs/ACTION-PLANS.md",

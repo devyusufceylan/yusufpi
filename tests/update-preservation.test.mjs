@@ -31,6 +31,17 @@ function fixture(t, additions=[]){
   return {root,repo,target,write,update,backups,read:relative=>fs.readFileSync(path.join(target,relative),'utf8')};
 }
 
+test('update refusal describes each fake blocking process', t => {
+  const f = fixture(t);
+  f.write(f.repo, 'agent/scripts/lib/active-core-processes.mjs', `export function activePiProcesses() { return [{pid: 101, kind: 'desktop', cwd: '/work/desktop'}, {pid: 202, kind: 'terminal session', cwd: '/work/project'}]; }`);
+  const result = f.update();
+  const message = ['YunusPi core processes are active; installation was not replaced.', '  PID 101: desktop, working directory \"/work/desktop\"', '  PID 202: terminal session, working directory \"/work/project\"', 'Quit YunusPi desktop, or finish and close these sessions, then run the same command again.', 'Open sessions are saved: after the update the desktop reopens them, and a turn that was cut short offers Continue turn.'].join('\n');
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(message), result.stderr);
+  assert.equal(f.backups().length, 0);
+  console.log(message);
+});
+
 test('an update preserves local state and custom source while advancing untouched managed files',t=>{
   const f=fixture(t);
   const state=['settings.json','models.json','auth.json','sessions/synthetic.jsonl','memory/notes.md','local-models/synthetic/runtime.json','extensions/custom.ts','cache/synthetic.txt'];

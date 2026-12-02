@@ -1395,7 +1395,7 @@
     {
       "id": "session-coordination",
       "group": "coordination",
-      "summary": "Coordinate independent Pi sessions through checkout scope/check receipts and explicitly addressed asynchronous local peer messages across projects. Each session keeps its own goals, plans, observer and guardian state; peer advice carries no user authority.",
+      "summary": "See peer activity in the same checkout, reserve paths, and check whether an addressed peer message was accepted across projects. Each session keeps its own goals and permissions.",
       "entrypoints": [
         "session_coordinate",
         "sibling-bridge",
@@ -1413,7 +1413,10 @@
             "publish",
             "clear",
             "prepare_check",
-            "send"
+            "send",
+            "receipt",
+            "claim",
+            "release"
           ],
           "summary": "Coordination operation."
         },
@@ -1430,6 +1433,10 @@
           "summary": "Send 1–2000 characters of untrusted peer advice to the full session ID and current epoch from status. Atomic inbox delivery is visible, does not wake idle inference, and never merges goals. Stale/absent recipients and full inboxes return errors."
         },
         {
+          "name": "messageId",
+          "summary": "Sender-only receipt lookup: queued, accepted, unconfirmed after recipient exit, or unknown after expiry."
+        },
+        {
           "name": "objective",
           "summary": "Bounded objective text, up to 240 characters."
         },
@@ -1439,7 +1446,7 @@
         },
         {
           "name": "files",
-          "summary": "Up to 32 absolute or cwd-resolved scopes; prepare_check requires 1–8 regular input files <=256 KiB each."
+          "summary": "Claim 1–32 paths inside this physical checkout for 30 minutes; release selected paths or omit files to release all. prepare_check takes 1–8 regular input files <=256 KiB each."
         },
         {
           "name": "checkName|command",
@@ -1461,6 +1468,7 @@
       ],
       "sourceFiles": [
         "agent/extensions/siblings.ts",
+        "agent/extensions/lib/sibling-state.ts",
         "agent/extensions/rpiv-todo/state/plan.ts"
       ],
       "doc": "docs/ACTION-PLANS.md",
@@ -3482,7 +3490,7 @@
       {
         "name": "session_coordinate",
         "source": "agent/extensions/siblings.ts",
-        "line": 868,
+        "line": 981,
         "kind": "literal"
       },
       {
@@ -3846,7 +3854,7 @@
       {
         "name": "session_coordinate",
         "source": "agent/extensions/siblings.ts",
-        "line": 868,
+        "line": 981,
         "kind": "literal"
       },
       {
@@ -4139,7 +4147,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 685,
+      "sourceFiles": 686,
       "registrationSites": 64,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 81,
@@ -5006,6 +5014,10 @@
       },
       {
         "path": "agent/extensions/lib/shell-watch.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/sibling-state.ts",
         "exists": true
       },
       {

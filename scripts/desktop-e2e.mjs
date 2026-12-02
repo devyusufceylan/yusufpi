@@ -29,6 +29,12 @@ const attachGate = path.join(scratch, 'attach-gate'), attachHeld = path.join(scr
 for (const directory of [agentDir, alpha, beta, path.join(agentDir, 'extensions')]) fs.mkdirSync(directory, { recursive: true });
 fs.writeFileSync(path.join(alpha, 'sample.txt'), 'The desktop tool fixture is readable.\n');
 const requests = [];
+const crashToolPid = path.join(scratch, 'crash-tool.pid');
+let continuedHistory;
+const continuationPrompt = 'Continue the interrupted turn.';
+const providerText = message => typeof message?.content === 'string'
+  ? message.content
+  : (message?.content ?? []).map(part => part.text || '').join('');
 const recoveryImage = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0dUAAAAASUVORK5CYII=' };
 let recoveredImageRequests = 0;
 const queuedImages = [];
@@ -37,9 +43,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method !== 'POST') { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[]}'); return; }
   let body = ''; for await (const chunk of req) body += chunk;
   const input = JSON.parse(body), user = [...input.messages].reverse().find(m => m.role === 'user');
-  const prompt = typeof user?.content === 'string' ? user.content : (user?.content ?? []).map(p => p.text || '').join('');
+  const prompt = providerText(user);
   if (Array.isArray(user?.content) && user.content.some(part => part.image_url?.url?.endsWith(recoveryImage.data))) recoveredImageRequests++;
   requests.push(prompt);
+  if (prompt.includes(continuationPrompt)) continuedHistory = input.messages;
   const responseId = `synthetic-desktop-${requests.length}`;
   res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
   const chunk = delta => res.write(`data: ${JSON.stringify({ id: responseId, object: 'chat.completion.chunk', model: 'desktop-fixture', choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`);
@@ -100,6 +107,13 @@ fs.writeFileSync(path.join(agentDir, 'extensions/desktop-fixture.ts'), `import {
 import fs from 'node:fs';
 export default function(pi) {
   let job;
+  pi.on('tool_call', async (_event, ctx) => {
+    const marker = ${JSON.stringify(crashToolPid)};
+    if (!fs.existsSync(marker + '.arm') || fs.readFileSync(marker + '.arm', 'utf8') !== ctx.sessionManager.getSessionId()) return;
+    fs.unlinkSync(marker + '.arm');
+    fs.writeFileSync(marker, String(process.pid));
+    await new Promise(resolve => setTimeout(resolve, 15000));
+  });
   pi.on('message_start', async (event, ctx) => {
     const gate = ${JSON.stringify(attachGate)};
     if (event.message.role !== 'assistant' || !fs.existsSync(gate) ||
@@ -755,6 +769,54 @@ try {
   assert.equal(recoveredImageRequests, 1);
   assert.equal(await page.locator('#prompt').inputValue(), 'Independent unsent draft');
   check('queued image-only messages survive close and restart and are delivered once after review');
+
+  const crashed = await page.evaluate(projectId => window.yunuspi.createSession(projectId), pa.id);
+  await open(crashed.id);
+  fs.writeFileSync(crashToolPid + '.arm', crashed.id);
+  await send('TOOL crash recovery fixture');
+  await strictAssert.doesNotReject(async () => {
+    for (let count = 0; count < 200; count++) {
+      if (fs.existsSync(crashToolPid)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    throw Error('The crash fixture did not reach the tool hook.');
+  });
+  await page.evaluate(id => window.yunuspi.prompt(id, 'Keep this queued message', [], 'followUp'), crashed.id);
+  await page.locator('#prompt').fill('Keep this independent draft');
+  const workerPid = Number(fs.readFileSync(crashToolPid, 'utf8'));
+  strictAssert.equal(fs.readlinkSync(`/proc/${workerPid}/cwd`), alpha);
+  process.kill(workerPid, 'SIGKILL');
+  await page.getByText('The last turn was interrupted.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Recovered messages (1)' }).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
+  const recoveryScreenshot = path.join(output, 'desktop-interrupted-turn.png');
+  if (scheme) await page.emulateMedia({ colorScheme: scheme });
+  await page.locator('.composer-zone').screenshot({ path: recoveryScreenshot });
+  report.screenshots.push(recoveryScreenshot);
+  await page.getByRole('button', { name: 'Continue turn' }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('#messages .message.assistant')].some(node => node.textContent.includes('Continue the interrupted turn.')));
+  assert.ok(continuedHistory, 'the fixture provider received the continuation request');
+  assert.ok(continuedHistory.some(message => message.role === 'user' && providerText(message).includes('TOOL crash recovery fixture')), 'the provider received the original user message');
+  assert.ok(continuedHistory.some(message => message.role === 'tool' && message.tool_call_id === 'desktop-read' && providerText(message).includes('outcome is unknown')), 'the provider received an unknown result for the interrupted tool');
+  assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
+  check('SIGKILL during a tool keeps history, queue and draft, then continues with a valid tool pair');
+  await page.waitForFunction(() => document.getElementById('stop').hidden);
+  await electron.close(); electron = null;
+
+  // Simulate a previous build's workspace using only the isolated fixture.
+  const prior = '0.0.1';
+  const version = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8')).version;
+  new SessionStore(dataDir, { harnessVersion: prior });
+  electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
+  page = await electron.firstWindow();
+  if (scheme) await page.emulateMedia({ colorScheme: scheme });
+  await open(crashed.id);
+  await page.getByText(`YunusPi updated from ${prior} to ${version}.`, { exact: true }).waitFor();
+  assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
+  const versionScreenshot = path.join(output, 'desktop-updated-notice.png');
+  await page.locator('.composer-zone').screenshot({ path: versionScreenshot });
+  report.screenshots.push(versionScreenshot);
+  check('an older workspace reopens the session and displays the version change');
   await electron.close(); electron = null;
   report.requests = requests.length;
   if (softFailures.length) { report.softFailures = softFailures; process.exitCode = 1; }
@@ -772,5 +834,5 @@ try {
     if (Number.isInteger(pid) && owner === alpha) process.kill(pid, 'SIGTERM');
   } catch { /* The real session shutdown normally reaps the fixture first. */ }
   server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
-  fs.rmSync(scratch, { recursive: true, force: true });
+  fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 }

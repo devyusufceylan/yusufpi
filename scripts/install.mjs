@@ -228,8 +228,11 @@ function assertIdleCore() {
   if (!existing || process.platform !== 'linux') return;
   const installedCore = path.join(target, 'runtime/core/coding-agent');
   if (!fs.existsSync(installedCore)) return;
-  const active = activePiProcesses(installedCore);
-  if (active.length) throw Error(`YunusPi core processes are active (${active.join(', ')}); stop them before replacing this installation.`);
+  const active = activePiProcesses(installedCore, { details: true });
+  if (active.length) {
+    const lines = active.map(({ pid, kind, cwd }) => `  PID ${pid}: ${kind}${cwd ? `, working directory ${JSON.stringify(cwd)}` : ''}`);
+    throw Error(['YunusPi core processes are active; installation was not replaced.', ...lines, 'Quit YunusPi desktop, or finish and close these sessions, then run the same command again.', 'Open sessions are saved: after the update the desktop reopens them, and a turn that was cut short offers Continue turn.'].join('\n'));
+  }
 }
 assertIdleCore();
 // Stop replacements while a maintained launcher holds the installation's lease.

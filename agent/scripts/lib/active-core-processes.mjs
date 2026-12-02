@@ -5,7 +5,7 @@ const PROBE_FLAGS = new Set(['--version', '-v', '--help', '-h']);
 
 /** Direct CLI or desktop entrypoints do not necessarily hold the launcher's
  * flock. Keep this check shared by updates and installed-source verification. */
-export function activePiProcesses(core) {
+export function activePiProcesses(core, { details = false } = {}) {
   if (process.platform !== 'linux') throw Error('Cannot attest idle YunusPi processes on this platform');
   const canonicalCore = fs.realpathSync(core);
   const belongs = file => file === canonicalCore || file.startsWith(canonicalCore + path.sep);
@@ -18,6 +18,14 @@ export function activePiProcesses(core) {
   const electron = desktopEntries.size && fs.existsSync(electronFile) && fs.lstatSync(electronFile).isFile()
     ? fs.realpathSync(electronFile) : undefined;
   const found = [];
+  const add = (entry, kind) => {
+    const pid = Number(entry);
+    if (!details) { found.push(pid); return; }
+    let cwd;
+    try { cwd = fs.readlinkSync(`/proc/${entry}/cwd`); }
+    catch (error) { if (!['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) throw error; }
+    found.push({ pid, kind, cwd });
+  };
   for (const entry of fs.readdirSync('/proc')) {
     if (!/^\d+$/.test(entry) || Number(entry) === process.pid) continue;
     try {
@@ -25,7 +33,7 @@ export function activePiProcesses(core) {
       // installed executable still owns this runtime if the CLI parent dies.
       // Include its helpers too: they may still use this distribution's files.
       if (electron && fs.readlinkSync(`/proc/${entry}/exe`).replace(/ \(deleted\)$/, '') === electron) {
-        found.push(Number(entry)); continue;
+        add(entry, 'desktop'); continue;
       }
       const args = fs.readFileSync(`/proc/${entry}/cmdline`, 'utf8').split('\0').filter(Boolean);
       const applicationArg = args.findIndex((arg, index) => index > 0 && !arg.startsWith('-'));
@@ -49,7 +57,7 @@ export function activePiProcesses(core) {
       });
       // A bare version or help probe holds no session; a polling `yunuspi --version` must not block an update forever.
       const probe = !desktopEntry && coreArg >= 0 && args.length === coreArg + 2 && PROBE_FLAGS.has(args[coreArg + 1]);
-      if (coreArg >= 0 && !probe) found.push(Number(entry));
+      if (coreArg >= 0 && !probe) add(entry, desktopEntry ? 'desktop' : 'terminal session');
     } catch (error) {
       if (!['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error.code)) throw error;
     }

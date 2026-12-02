@@ -1,6 +1,6 @@
 import { uuidv7 } from "@yunuspi/ai/utils/uuid";
 import { randomUUID } from "crypto";
-import { appendFileSync, closeSync, constants, createReadStream, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, statSync, unlinkSync, watch, writeFileSync, } from "fs";
+import { appendFileSync, closeSync, constants, createReadStream, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, statSync, unlinkSync, watch, writeFileSync, writeSync, } from "fs";
 import { lstat, open, readdir, stat } from "fs/promises";
 import { basename, dirname, join, resolve } from "path";
 import { createInterface } from "readline";
@@ -276,7 +276,37 @@ export function buildSessionContext(entries, leafId, byId) {
 }
 function sessionContextFromPath(path) {
     const { thinkingLevel, model } = getSessionContextSettings(path);
-    const messages = contextEntriesFromPath(path).flatMap(sessionEntryToContextMessages);
+    const saved = contextEntriesFromPath(path).flatMap(sessionEntryToContextMessages);
+    const messages = [];
+    for (let i = 0; i < saved.length; i++) {
+        const message = saved[i];
+        if (message.role === "user" && Object.hasOwn(message, "desktopInputId")) {
+            const { desktopInputId, ...content } = message;
+            messages.push(content);
+        } else {
+            messages.push(message);
+        }
+        if (message.role !== "assistant" || message.stopReason === "aborted" || message.stopReason === "error" || !Array.isArray(message.content)) continue;
+        const calls = new Map();
+        for (const call of message.content) {
+            if (call?.type === "toolCall" && typeof call.id === "string" && call.id && typeof call.name === "string" && call.name && !calls.has(call.id)) calls.set(call.id, call);
+        }
+        if (!calls.size) continue;
+        const results = new Map();
+        const unrelated = [];
+        while (saved[i + 1]?.role === "toolResult") {
+            const result = saved[++i];
+            if (!calls.has(result.toolCallId)) unrelated.push(result);
+            else if (!results.has(result.toolCallId)) results.set(result.toolCallId, result);
+        }
+        // Repair each batch at its original position without rewriting the transcript.
+        for (const call of calls.values()) {
+            messages.push(results.get(call.id) ?? { role: "toolResult", toolCallId: call.id, toolName: call.name, isError: true,
+                content: [{ type: "text", text: "Interrupted before a tool result was saved. The outcome is unknown; check before retrying." }],
+                timestamp: Number.isFinite(message.timestamp) ? message.timestamp : 0 });
+        }
+        messages.push(...unrelated);
+    }
     return { messages, thinkingLevel, model };
 }
 /**
@@ -429,52 +459,80 @@ export function loadEntriesFromFile(filePath, options) {
     if (options?.readOnly) return loadEntriesUnlocked(resolvedFilePath, false);
     return withSessionWriteLock(resolvedFilePath, () => loadEntriesUnlocked(resolvedFilePath));
 }
+function quarantineSessionTail(filePath, source, start, end, buffer) {
+    const out = openSync(`${filePath}.incomplete-${randomUUID()}`, 'wx', 0o600);
+    try {
+        for (let position = start; position < end;) {
+            const count = readSync(source, buffer, 0, Math.min(buffer.length, end - position), position);
+            if (!count) throw sessionReadChanged();
+            for (let offset = 0; offset < count;) {
+                const written = writeSync(out, buffer, offset, count - offset);
+                if (!written) throw new Error('Could not save the incomplete transcript record.');
+                offset += written;
+            }
+            position += count;
+        }
+        fsyncSync(out);
+    } finally { closeSync(out); }
+    const directory = openSync(dirname(filePath), 'r');
+    try { fsyncSync(directory); } finally { closeSync(directory); }
+    // Keep the original prefix intact until the exact tail bytes are durable.
+    ftruncateSync(source, start);
+    fsyncSync(source);
+}
 function loadEntriesUnlocked(resolvedFilePath, repair = true, bounds, onInvalidRecord) {
     const entries = [];
-    let pending = "";
-    const fd = openSync(resolvedFilePath, bounds ? constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK : "r");
+    const fd = openSync(resolvedFilePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
-        if (bounds) verifySessionReadStat(fstatSync(fd, { bigint: true }), bounds.expected);
+        const opened = fstatSync(fd, { bigint: true });
+        if (bounds) verifySessionReadStat(opened, bounds.expected);
+        if (!opened.isFile()) throw new Error('The transcript is not a regular file.');
         const end = bounds ? Number(bounds.expected.size) : Infinity;
-        let loaded = 0;
+        let loaded = 0, lastBoundary = 0;
         const buffer = Buffer.allocUnsafe(Math.min(SESSION_READ_BUFFER_SIZE, end));
         const acceptLine = line => {
             const entry = parseSessionEntryLine(line, onInvalidRecord);
             if (!entry) return;
             if (bounds && entries.length >= bounds.maxRecords) {
-                throw new SessionReadBoundsError("SESSION_READ_RECORD_LIMIT", "The transcript exceeds the parsed record limit for this read.");
+                throw new SessionReadBoundsError('SESSION_READ_RECORD_LIMIT', 'The transcript exceeds the parsed record limit for this read.');
             }
             entries.push(entry);
         };
         const reader = createSessionLineReader(acceptLine);
         while (loaded < end) {
             const bytesRead = readSync(fd, buffer, 0, Math.min(buffer.length, end - loaded), null);
-            if (bytesRead === 0)
-                break;
+            if (!bytesRead) break;
+            const chunk = buffer.subarray(0, bytesRead), newline = chunk.lastIndexOf(10);
+            if (newline !== -1) lastBoundary = loaded + newline + 1;
             loaded += bytesRead;
-            reader.append(buffer.subarray(0, bytesRead));
+            reader.append(chunk);
         }
-        pending = reader.finish();
+        const pending = reader.finish(), previousCount = entries.length;
         acceptLine(pending);
         if (bounds) {
             if (loaded !== end) throw sessionReadChanged();
             verifySessionReadStat(fstatSync(fd, { bigint: true }), bounds.expected);
             verifySessionReadStat(lstatSync(resolvedFilePath, { bigint: true }), bounds.expected);
         }
-    }
-    finally {
-        closeSync(fd);
-    }
-    // Validate session header before repairing the file.
-    if (entries.length === 0)
+        const header = entries[0];
+        if (header?.type !== 'session' || typeof header.id !== 'string') return [];
+        if (header.version !== undefined) {
+            if (!Number.isSafeInteger(header.version) || header.version < 1) throw new Error('Invalid session format version.');
+            if (header.version > CURRENT_SESSION_VERSION) throw new Error(`This transcript uses session format ${header.version}. Update YunusPi to open it (this build supports ${CURRENT_SESSION_VERSION}).`);
+        }
+        if (repair && loaded > lastBoundary) {
+            const writable = openSync(resolvedFilePath, constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+            try {
+                verifySessionReadStat(fstatSync(writable, { bigint: true }), opened);
+                if (entries.length > previousCount || !pending.trim()) {
+                    if (!writeSync(writable, Buffer.from([10]), 0, 1, loaded)) throw new Error('Could not finish the transcript record.');
+                    fsyncSync(writable);
+                } else quarantineSessionTail(resolvedFilePath, writable, lastBoundary, loaded, buffer);
+            } finally { closeSync(writable); }
+        }
         return entries;
-    const header = entries[0];
-    if (header.type !== "session" || typeof header.id !== "string") {
-        return [];
     }
-    if (pending && repair)
-        appendFileSync(resolvedFilePath, "\n");
-    return entries;
+    finally { closeSync(fd); }
 }
 /**
  * Inspect a physical line while searching for the first parsed session entry.

@@ -4,6 +4,9 @@ import { randomUUID } from 'node:crypto';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const STATES = new Set(['open', 'closed', 'archived']);
+const TURN_STATES = new Set(['running', 'interrupted']);
+const validVersion = value => typeof value === 'string' && value.length <= 80 && /^[0-9]+[.][0-9]+[.][0-9]+(?:[-+][A-Za-z0-9.+-]+)?$/.test(value);
+const validTransition = value => record(value) && validVersion(value.from) && validVersion(value.to) && value.from !== value.to;
 const THINKING_LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const DELETING = /^\.deleting-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/;
 const label = (value, fallback) => typeof value === 'string' ? value.trim().slice(0, 120) || fallback : fallback;
@@ -27,6 +30,9 @@ function validWorkspace(saved) {
       || typeof session.title !== 'string' || session.title.length > 120
       || typeof session.draft !== 'string' || session.draft.length > 100_000
       || !Number.isFinite(session.createdAt) || !Number.isFinite(session.updatedAt)
+      || session.turnState !== undefined && !TURN_STATES.has(session.turnState)
+      || session.harnessVersion !== undefined && !validVersion(session.harnessVersion)
+      || session.versionTransition !== undefined && !validTransition(session.versionTransition)
       || session.model !== undefined && !validModel(session.model)
       || session.thinkingLevel !== undefined && !THINKING_LEVELS.has(session.thinkingLevel)) return false;
     sessionIds.add(session.id);
@@ -38,7 +44,9 @@ function validWorkspace(saved) {
 // One desktop instance owns this small index. Core JSONL remains the transcript
 // authority; project memories and their vector index stay owned by the harness.
 export class SessionStore {
-  constructor(directory, { onSaveError = () => {} } = {}) {
+  constructor(directory, { onSaveError = () => {}, harnessVersion } = {}) {
+    if (harnessVersion !== undefined && !validVersion(harnessVersion)) throw Error('Invalid harness version.');
+    this.harnessVersion = harnessVersion;
     this.onSaveError = onSaveError;
     this.dirtyDrafts = new Set();
     this.directory = path.resolve(directory);
@@ -50,11 +58,21 @@ export class SessionStore {
       try {
         if (!fs.lstatSync(this.file).isFile() || fs.lstatSync(this.file).isSymbolicLink()) throw Error('Unsafe workspace index.');
         const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+        if (Number.isSafeInteger(saved?.version) && saved.version > 1) throw Error(`This workspace uses format ${saved.version}. Update YunusPi to reopen it.`);
         if (!validWorkspace(saved)) throw Error('Invalid workspace records.');
         this.data = saved;
-      } catch (cause) { throw Error('The desktop workspace index is invalid. Your transcripts were retained.', { cause }); }
+      } catch (cause) { throw Error(`The desktop workspace index is invalid. Your transcripts were retained. ${cause.message}`, { cause }); }
     }
     this.recoverDeletions();
+    // No worker survives a restart, so a turn still recorded as running was cut short.
+    if (this.data.sessions.some(s => s.turnState === 'running' || harnessVersion && s.state === 'open' && (s.harnessVersion !== harnessVersion || s.versionTransition !== undefined))) {
+      this.commit(() => {
+        for (const session of this.data.sessions) {
+          if (session.turnState === 'running') session.turnState = 'interrupted';
+          if (session.state === 'open') this.recordVersion(session);
+        }
+      });
+    }
   }
 
   // Build changes in a candidate snapshot. A rejected patch or failed save must
@@ -81,6 +99,7 @@ export class SessionStore {
       temporaryExists = false;
       clearTimeout(this.draftTimer);
       this.draftTimer = undefined;
+      this.draftDirtySince = undefined;
       this.dirtyDrafts.clear();
     } finally {
       if (descriptor !== undefined) fs.closeSync(descriptor);
@@ -90,6 +109,8 @@ export class SessionStore {
 
   // Typing updates the live draft immediately, but coalesces disk writes. Other
   // successful mutations save staged drafts too; quit must flush before closing.
+  // The wait restarts on each keystroke yet never passes two seconds from the
+  // first unsaved edit, so a crash during steady typing loses little.
   setDraft(id, draft) {
     if (typeof draft !== 'string' || draft.length > 100_000) throw Error('Draft is too large.');
     const session = this.session(id);
@@ -99,11 +120,13 @@ export class SessionStore {
       this.dirtyDrafts.add(id);
     }
     if (this.dirtyDrafts.size) {
+      const now = Date.now();
+      this.draftDirtySince ??= now;
       clearTimeout(this.draftTimer);
       this.draftTimer = setTimeout(() => {
         this.draftTimer = undefined;
         try { this.flush(); } catch (error) { this.onSaveError(error); }
-      }, 300);
+      }, Math.max(0, Math.min(300, this.draftDirtySince + 2000 - now)));
       this.draftTimer.unref();
     }
     return session;
@@ -138,6 +161,7 @@ export class SessionStore {
     if (this.data.sessions.length >= 2000) throw Error('The workspace contains 2,000 sessions. Delete unneeded sessions first.');
     const now = Date.now();
     const session = { id: randomUUID(), projectId, title: 'New session', state: 'open', createdAt: now, updatedAt: now, draft: '' };
+    this.recordVersion(session);
     return this.commit(() => { this.data.sessions.push(session); this.data.activeId = session.id; return session; });
   }
   update(id, patch) {
@@ -168,12 +192,28 @@ export class SessionStore {
       return session;
     });
   }
+  recordVersion(session) {
+    if (!this.harnessVersion) return;
+    if (this.harnessVersion === session.harnessVersion) { delete session.versionTransition; return; }
+    if (session.harnessVersion) session.versionTransition = { from: session.harnessVersion, to: this.harnessVersion };
+    session.harnessVersion = this.harnessVersion;
+  }
+  setTurnState(id, state) {
+    if (state !== undefined && !TURN_STATES.has(state)) throw Error('Invalid turn state.');
+    const current = this.session(id);
+    if (current.turnState === state && (state !== 'running' || current.versionTransition === undefined)) return;
+    this.commit(() => {
+      const session = this.session(id);
+      if (state === undefined) delete session.turnState; else session.turnState = state;
+      if (state === 'running') delete session.versionTransition;
+    });
+  }
   activate(id) {
     const session = this.session(id);
     if (session.state === 'archived') throw Error('Restore this session before opening it.');
     if (this.project(session.projectId).archived) throw Error('Restore this project before opening its sessions.');
     if (session.state === 'open' && this.data.activeId === id) return session;
-    return this.commit(() => { const opened = this.session(id); opened.state = 'open'; this.data.activeId = id; return opened; });
+    return this.commit(() => { const opened = this.session(id); opened.state = 'open'; this.recordVersion(opened); this.data.activeId = id; return opened; });
   }
   // An archived project leaves the sidebar with all its sessions; each session
   // keeps its own state, so restoring the project brings back exactly what was

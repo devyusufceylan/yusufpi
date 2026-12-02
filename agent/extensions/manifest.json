@@ -194,6 +194,7 @@
     "session-telemetry.ts",
     "sheet-formula.ts",
     "shell-watch.ts",
+    "sibling-state.ts",
     "skill-relevance.ts",
     "skill-review.ts",
     "skill-routing.ts",

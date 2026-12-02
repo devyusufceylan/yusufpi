@@ -181,7 +181,7 @@ Send and read email through AgentMail (outreach and inbox triage) with an enviro
 
 #### session-coordination
 
-Coordinate independent Pi sessions through checkout scope/check receipts and explicitly addressed asynchronous local peer messages across projects. Each session keeps its own goals, plans, observer and guardian state; peer advice carries no user authority.
+See peer activity in the same checkout, reserve paths, and check whether an addressed peer message was accepted across projects. Each session keeps its own goals and permissions.
 
 **Entrypoints:** `session_coordinate`, `sibling-bridge`, `todo-plan-changed`, `session-peer-message`
 
@@ -189,19 +189,20 @@ Coordinate independent Pi sessions through checkout scope/check receipts and exp
 
 **Options:**
 
-- `action`: Coordination operation. Values: `status`, `publish`, `clear`, `prepare_check`, `send`.
+- `action`: Coordination operation. Values: `status`, `publish`, `clear`, `prepare_check`, `send`, `receipt`, `claim`, `release`.
 - `scope`: Default checkout discovery; all explicitly lists independent roots across projects. Values: `checkout`, `all`.
 - `to|recipientEpoch|message`: Send 1–2000 characters of untrusted peer advice to the full session ID and current epoch from status. Atomic inbox delivery is visible, does not wake idle inference, and never merges goals. Stale/absent recipients and full inboxes return errors.
+- `messageId`: Sender-only receipt lookup: queued, accepted, unconfirmed after recipient exit, or unknown after expiry.
 - `objective`: Bounded objective text, up to 240 characters.
 - `note`: Bounded handoff note, up to 500 characters.
-- `files`: Up to 32 absolute or cwd-resolved scopes; prepare_check requires 1–8 regular input files <=256 KiB each.
+- `files`: Claim 1–32 paths inside this physical checkout for 30 minutes; release selected paths or omit files to release all. prepare_check takes 1–8 regular input files <=256 KiB each.
 - `checkName|command`: Name and exact next authorized bash command to observe. This tool never executes it; freshness covers declared inputs only.
 - `PI_SIBLING_STALE_WRITES`: Disable stale-read write blocking when set to off.
 - `coordinationRoot`: Canonical same-checkout identity joins nested paths and symlink aliases.
 
 **Related records:** `todo-planning`, `background-tasks`, `safety-bounds`
 
-**Source:** [`agent/extensions/siblings.ts`](../agent/extensions/siblings.ts), [`agent/extensions/rpiv-todo/state/plan.ts`](../agent/extensions/rpiv-todo/state/plan.ts)
+**Source:** [`agent/extensions/siblings.ts`](../agent/extensions/siblings.ts), [`agent/extensions/lib/sibling-state.ts`](../agent/extensions/lib/sibling-state.ts), [`agent/extensions/rpiv-todo/state/plan.ts`](../agent/extensions/rpiv-todo/state/plan.ts)
 
 **Documentation:** [`docs/ACTION-PLANS.md`](ACTION-PLANS.md)
 
@@ -1156,7 +1157,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `sandbox_run` — [`agent/extensions/sandbox.ts`](../agent/extensions/sandbox.ts) (line 59; literal)
 - `scratchpad` — [`agent/extensions/pi-memory/index.ts`](../agent/extensions/pi-memory/index.ts) (line 2261; literal)
 - `seo_toolkit` — [`agent/extensions/pi-web-access/seo-toolkit.ts`](../agent/extensions/pi-web-access/seo-toolkit.ts) (line 45; literal)
-- `session_coordinate` — [`agent/extensions/siblings.ts`](../agent/extensions/siblings.ts) (line 868; literal)
+- `session_coordinate` — [`agent/extensions/siblings.ts`](../agent/extensions/siblings.ts) (line 981; literal)
 - `session_self` — [`agent/extensions/session-signals.ts`](../agent/extensions/session-signals.ts) (line 1864; literal)
 - `session_stop` — [`agent/extensions/checkpoints.ts`](../agent/extensions/checkpoints.ts) (line 388; literal)
 - `skill_review` — [`agent/extensions/lib/skill-review.ts`](../agent/extensions/lib/skill-review.ts) (line 94; literal)
@@ -1561,6 +1562,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/lib/session-telemetry.ts`](../agent/extensions/lib/session-telemetry.ts)
 - [`agent/extensions/lib/sheet-formula.ts`](../agent/extensions/lib/sheet-formula.ts)
 - [`agent/extensions/lib/shell-watch.ts`](../agent/extensions/lib/shell-watch.ts)
+- [`agent/extensions/lib/sibling-state.ts`](../agent/extensions/lib/sibling-state.ts)
 - [`agent/extensions/lib/skill-relevance.ts`](../agent/extensions/lib/skill-relevance.ts)
 - [`agent/extensions/lib/skill-review.ts`](../agent/extensions/lib/skill-review.ts)
 - [`agent/extensions/lib/skill-routing.ts`](../agent/extensions/lib/skill-routing.ts)

@@ -567,6 +567,21 @@
 
 .session-error button { flex: none; font-size: var(--t-xs); }
 
+/* A turn cut short is a state with one action, so it takes the sheet's own
+   ink and leaves red to real errors. */
+.session-error.session-notice {
+  align-items: center;
+  /* Inside the dock, which already carries the gutter. */
+  margin: 0 0 var(--s-2);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.session-notice .quiet-button {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .attachments {
   display: flex;
   gap: var(--s-2);

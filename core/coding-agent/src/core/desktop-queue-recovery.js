@@ -133,9 +133,19 @@ export function desktopInputDelivered(manager, id) {
     return Boolean(marker);
 }
 
-export function markDesktopInputDelivered(manager, id) {
+export function markDesktopInputDelivered(manager, id, { removeBatch = false } = {}) {
     checkId(id);
     const root = recoveryRoot(manager, true);
+    if (removeBatch) {
+        const batch = privateDirectory(join(root, id), false);
+        if (batch) {
+            const retired = join(root, `.delivered-${id}`);
+            renameSync(batch, retired);
+            syncDirectory(root);
+            rmSync(retired, { recursive: true });
+        }
+        return;
+    }
     const dir = privateDirectory(join(root, ".delivered"), true);
     const marker = join(dir, id);
     try { writeFileSync(marker, "", { flag: "wx", mode: 0o600, flush: true }); }

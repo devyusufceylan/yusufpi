@@ -55,6 +55,14 @@ Global harness credentials, tools, skills and existing state remain in `~/.pi/ag
 
 Quit the desktop before a state-preserving harness update. The installer rejects active desktop/core owners, backs up the prior installation, and records managed GUI source hashes alongside agent/core hashes. Updates remain blocked while a process uses the installed Electron runtime, including after a launcher crash. GUI data lives outside the runtime and survives replacement. See [publishing](PUBLISHING.md) for release identity and rollback.
 
+### After a crash or an update
+
+The desktop reopens the sessions that were open. If a turn was running when the app or its worker stopped, it is marked "The last turn was interrupted." Select **Continue turn** to continue with the saved context. Queued messages and the draft are kept. A tool call whose result was never recorded is closed as "outcome unknown" and is not run again by itself.
+
+If the last line of a transcript was cut off, the transcript loads up to that line and the cut bytes are kept in a private side file next to it. After an update, the session shows "YunusPi updated from X to Y." An older build refuses a session file from a newer YunusPi with a clear message.
+
+If the window's renderer stops, the window reloads once and reattaches to the running sessions. A second failure shows "YunusPi window did not recover."
+
 ## Verification
 
 `npm run test:desktop` runs real Electron and the owned RPC core against an isolated loopback provider: simultaneous sessions, project separation, drafts, tools, dialogs, history paging, scrolling, window sizes, appearance, archive/restore, shutdown and renderer isolation. It does not spend provider credits or certify live-provider inference. Unit checks cover failed saves, crash recovery, framing, cancellation, update ownership, preview budgets and concurrent project-memory writers. Public CI verifies Linux; native Windows/macOS desktop support is not claimed.

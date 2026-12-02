@@ -63,6 +63,13 @@ const text = (value, max = 100_000) => {
   return value;
 };
 const idle = worker => { if (worker.busy) throw Error('Stop the current turn before changing this session.'); };
+function saveTurnState(id, state) {
+  try { store.setTurnState(id, state); }
+  catch (error) {
+    diagnostics.write('turn-state-save', error);
+    send({ type: 'failure', message: 'Turn recovery state could not be saved. Check workspace storage.' });
+  }
+}
 const accountingEntries = new Set(['auxiliary-model-usage-v1', 'subagent-cost-v1', 'subagent-lifecycle-v1', 'jev-usage-v1', 'span-usage-v1']);
 function refreshWorkerStats(id, worker) {
   worker.statsDirty = true;
@@ -255,6 +262,9 @@ async function workerFor(id) {
         if (event.type === 'thinking_level_changed' && typeof event.level === 'string') {
           try { store.update(id, { thinkingLevel: event.level }); } catch { /* a stale cache is recoverable next start */ }
         }
+        if (event.type === 'agent_start' || event.type === 'agent_end' && !event.willRetry) {
+          saveTurnState(id, event.type === 'agent_start' ? 'running' : event.aborted ? 'interrupted' : undefined);
+        }
         send({ type: 'agent', sessionId: id, event, sequence });
         if (event.type === 'agent_start' || event.type === 'agent_end') publish();
         // Detached work and helpers can settle after the final turn, while the
@@ -266,7 +276,11 @@ async function workerFor(id) {
       worker.on('stopped', result => {
         if (workers.get(id) !== worker) return;
         workers.delete(id);
-        if (!result.expected) send({ type: 'failure', sessionId: id, message: result.message || 'Agent stopped unexpectedly. Reopen the session to reconnect.' });
+        if (store.snapshot().sessions.some(session => session.id === id && session.turnState === 'running')) saveTurnState(id, 'interrupted');
+        if (!result.expected) {
+          diagnostics.write('worker-stopped', `${id}: ${result.signal ?? result.code ?? 'unknown'}`);
+          send({ type: 'failure', sessionId: id, message: result.message || 'Agent stopped unexpectedly. Reopen the session to reconnect.' });
+        }
         publish();
       });
       publish();
@@ -441,6 +455,23 @@ async function dispatch(action, input = {}) {
       }
       publish(); return result;
     }
+    case 'continueTurn': {
+      const id = input.id;
+      if (store.session(id).turnState !== 'interrupted') throw Error('There is no interrupted turn to continue.');
+      const worker = await workerFor(id);
+      idle(worker);
+      if (closing.has(id) || quitting || workers.get(id) !== worker || worker.stopping) throw Error('Session is closing.');
+      // The worker may have started while this call waited; the state is claimed
+      // before the prompt leaves so a second press cannot send it twice.
+      if (store.session(id).turnState !== 'interrupted') throw Error('There is no interrupted turn to continue.');
+      saveTurnState(id, 'running');
+      try {
+        return await worker.request('prompt', { message: 'Continue the interrupted turn. Check whether unfinished tools took effect before repeating them.' });
+      } catch (error) {
+        if (!worker.busy) saveTurnState(id, 'interrupted');
+        throw error;
+      }
+    }
     case 'abort': return (await workerFor(input.id)).request('abort', {}, 20_000);
     case 'models': {
       const worker = await workerFor(input.id);
@@ -559,9 +590,35 @@ function createWindow() {
   if (Number.isFinite(saved.x) && Number.isFinite(saved.y) && screen.getAllDisplays().some(d => saved.x >= d.workArea.x && saved.y >= d.workArea.y && saved.x + 160 < d.workArea.x + d.workArea.width && saved.y + 80 < d.workArea.y + d.workArea.height)) Object.assign(bounds, { x: saved.x, y: saved.y });
   window = new BrowserWindow({ ...bounds, minWidth: 560, minHeight: 420, title: 'YunusPi', icon: path.join(directory, 'renderer/assets/app-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191f' : '#f8f9fc', autoHideMenuBar: true, show: false, webPreferences: { preload: path.join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  window.on('unresponsive', () => diagnostics.write('window-unresponsive', 'The window stopped answering.'));
-  window.on('responsive', () => diagnostics.write('window-responsive', 'The window answers again.'));
-  window.webContents.on('render-process-gone', (_event, details) => diagnostics.write('render-process-gone', `${details.reason}, exit code ${details.exitCode}`));
+  const view = window;
+  let hangTimer, recovered = false, reported = false;
+  const recoveryFailed = () => {
+    if (reported || quitting || view.isDestroyed()) return;
+    reported = true;
+    diagnostics.write('renderer-recovery-failed', 'Automatic reload exhausted.');
+    dialog.showErrorBox('YunusPi window did not recover', 'Your sessions were not stopped. If the window stays blank or frozen, restart YunusPi to reopen them.');
+  };
+  view.on('unresponsive', () => {
+    diagnostics.write('window-unresponsive', 'The window stopped answering.');
+    if (hangTimer || reported || quitting) return;
+    hangTimer = setTimeout(() => {
+      hangTimer = undefined;
+      if (view.isDestroyed() || quitting) return;
+      if (recovered) recoveryFailed();
+      else view.webContents.forcefullyCrashRenderer();
+    }, 4000);
+  });
+  const clearHang = () => { clearTimeout(hangTimer); hangTimer = undefined; };
+  view.on('responsive', () => { clearHang(); diagnostics.write('window-responsive', 'The window answers again.'); });
+  view.once('closed', clearHang);
+  view.webContents.on('render-process-gone', (_event, details) => {
+    clearHang();
+    diagnostics.write('render-process-gone', `${details.reason}, exit code ${details.exitCode}`);
+    if (quitting || view.isDestroyed() || details.reason === 'clean-exit') return;
+    if (recovered) { recoveryFailed(); return; }
+    recovered = true;
+    void view.loadURL(pageURL).catch(error => { diagnostics.write('renderer-reload', error); recoveryFailed(); });
+  });
   window.webContents.on('did-fail-load', (_event, code, description, url, mainFrame) => { if (mainFrame && code !== -3) diagnostics.write('did-fail-load', `${code} ${description} ${url}`); });
   window.webContents.on('preload-error', (_event, file, error) => diagnostics.write('preload-error', `${file}: ${error?.message ?? error}`));
   window.webContents.on('console-message', details => { if (details.level === 'error') diagnostics.write('renderer-error', `${details.message} (${details.sourceId}:${details.lineNumber})`); });
@@ -599,7 +656,10 @@ else {
   void app.whenReady().then(async () => {
   try {
     diagnostics.write('start', `YunusPi ${app.getVersion()}, Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, Node ${process.versions.node}, ${process.platform} ${process.arch}`);
-    store = new SessionStore(app.getPath('userData'), { onSaveError: error => send({ type: 'failure', message: `Draft could not be saved: ${error.message}` }) });
+    store = new SessionStore(app.getPath('userData'), { harnessVersion: productVersion, onSaveError: error => {
+      diagnostics.write('draft-save', error);
+      send({ type: 'failure', message: `Draft could not be saved: ${error.message}` });
+    } });
     if (process.env.YUNUSPI_INITIAL_PROMPT) {
       const project = store.addProject(process.env.YUNUSPI_OPEN_PROJECT || os.homedir());
       const session = store.create(project.id); store.update(session.id, { draft: process.env.YUNUSPI_INITIAL_PROMPT.slice(0, 100_000) });

@@ -97,6 +97,8 @@ observer controls (`PI_NEEDLE`, `PI_NEEDLE_SHADOW`,
 
 Review the new source revision and security changes first. Stop Pi, keep a private backup, then use the explicit backup installation workflow above. Reconfigure your own credentials locally; never merge an old private tree into a source checkout. If installation fails before activation, the previous target remains; if activation fails after its rename, the installer attempts to restore it and reports failure. To roll back an activated install, stop Pi, move the new directory aside and rename the preserved backup to `~/.pi/agent`. The owned core is inside the agent directory and rolls back with it. Upstream Pi releases have no effect. An explicit reviewed-source update preserving private state and compatible local customizations is available as `yunuspi update --source /path/to/reviewed/yunuspi`; normal Pi commands such as `pi update --models` and `pi update --extensions` continue to the owned core. See [the update policy](CORE-UPDATES.md).
 
+If an update is refused, the message lists the blocking desktop and terminal processes, including their working directories when available. Open sessions are saved and the desktop reopens them after the update.
+
 ## Desktop launch
 
 Open YunusPi from the Linux application launcher, or run `yunuspi --gui`. Normal interactive launches use the desktop. Headless automation uses `--print` or `--mode rpc`. The app reuses the installed harness and existing credentials; its project/session index and desktop transcripts live separately in the user-data folder. See [the desktop guide](DESKTOP.md). Offline desktop setup requires the matching Electron distribution in the source checkout, prepared once with `npm run setup:desktop`.

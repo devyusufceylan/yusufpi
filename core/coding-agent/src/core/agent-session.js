@@ -48,8 +48,7 @@ const DESKTOP_QUEUED_INPUT = Symbol("Desktop queued input");
 function tagDesktopInput(message, input) {
     if (input) {
         Object.defineProperty(message, DESKTOP_QUEUED_INPUT, { value: input });
-        // Only an explicit resend needs a durable deduplication identity.
-        if (input.recovered) message.desktopInputId = input.id;
+        // Correlation IDs belong to RPC events, not model messages.
     }
     return message;
 }
@@ -546,17 +545,16 @@ export class AgentSession {
                 event.message.role === "assistant" ||
                 event.message.role === "toolResult") {
                 // Regular LLM message - persist as SessionMessageEntry
-                const recoveredId = event.message.role === "user" && input?.recovered ? input.id : undefined;
+                const recoveredId = event.message.role === 'user' ? input?.recoveryId ?? (input?.recovered ? input.id : undefined) : undefined;
                 if (isDesktopInputId(recoveredId)) {
-                    // An extension may replace the message content during message_end.
-                    event.message.desktopInputId = recoveredId;
-                    this.sessionManager.appendMessage(event.message, { durable: true });
+                    // Keep the durable receipt on the transcript copy, not the live model message.
+                    this.sessionManager.appendMessage({ ...event.message, desktopInputId: recoveredId }, { durable: true });
                     this._desktopInputInFlight?.delete(recoveredId);
                     // The transcript is authoritative if the optional fast marker fails.
-                    try { markDesktopInputDelivered(this.sessionManager, recoveredId); } catch { /* rebuild on retry */ }
+                    try { markDesktopInputDelivered(this.sessionManager, recoveredId, { removeBatch: !input.recovered }); } catch { /* transcript remains authoritative on retry */ }
                     this._emit({ type: "desktop_input_delivered", recoveryMessageId: recoveredId });
                 }
-                else this.sessionManager.appendMessage(event.message);
+                else this.sessionManager.appendMessage(event.message, { durable: process.env.PI_DESKTOP_SESSION === '1' });
             }
             // Other message types (bashExecution, compactionSummary, branchSummary) are persisted elsewhere
             // Track assistant message for auto-compaction (checked on agent_end)
@@ -1382,7 +1380,17 @@ export class AgentSession {
     /**
      * Internal: Queue a steering message (already expanded, no extension command check).
      */
+    _saveQueuedDesktopInput(input, kind) {
+        if (!input) return input;
+        if (input.recovered) return { ...input, recoveryId: input.id };
+        const recoveryId = randomUUID();
+        const { text, images } = input;
+        writeDesktopQueueRecovery(this.sessionManager, recoveryId, [{ id: recoveryId, kind, text, images }]);
+        (this._desktopInputInFlight ??= new Set()).add(recoveryId);
+        return { ...input, recoveryId };
+    }
     async _queueSteer(text, images, requestMeta, interrupt, desktopInput) {
+        desktopInput = this._saveQueuedDesktopInput(desktopInput, 'steer');
         this._steeringMessages.push(text);
         this._emitQueueUpdate();
         const content = [{ type: "text", text }];
@@ -1399,6 +1407,7 @@ export class AgentSession {
      * Internal: Queue a follow-up message (already expanded, no extension command check).
      */
     async _queueFollowUp(text, images, requestMeta, desktopInput) {
+        desktopInput = this._saveQueuedDesktopInput(desktopInput, 'followUp');
         this._followUpMessages.push(text);
         this._emitQueueUpdate();
         const content = [{ type: "text", text }];
@@ -1582,9 +1591,18 @@ export class AgentSession {
      */
     clearQueue(options) {
         if (options?.abortPendingInput) this._abortPendingInputPreflights();
+        return this._clearQueuedMessages(false);
+    }
+    _clearQueuedMessages(preserveRecovery) {
         if (this._desktopInputInFlight?.size) {
             const { steering, followUp } = this.agent.getQueuedMessages();
-            for (const message of [...steering, ...followUp]) this._desktopInputInFlight.delete(message.desktopInputId);
+            const inputs = [...steering, ...followUp].map(message => message[DESKTOP_QUEUED_INPUT]).filter(input => input?.recoveryId);
+            if (!preserveRecovery) {
+                for (const input of inputs) {
+                    markDesktopInputDelivered(this.sessionManager, input.recoveryId, { removeBatch: !input.recovered });
+                }
+            }
+            for (const input of inputs) this.releaseDesktopInput(input.recoveryId);
         }
         const steering = [...this._steeringMessages];
         const followUp = [...this._followUpMessages];
@@ -1625,14 +1643,14 @@ export class AgentSession {
         for (const [kind, messages] of [["steer", steering], ["followUp", followUp]]) {
             for (const message of messages) {
                 const input = message[DESKTOP_QUEUED_INPUT];
-                if (input && message.role === "user") records.push({ id: input.id, kind, text: input.text, images: input.images });
+                if (input?.recoveryId && message.role === "user") records.push({ id: input.recoveryId, kind, text: input.text, images: input.images });
             }
         }
         // No yield separates the queue snapshot, durable publish and clear.
         // In particular, a selected but unconsumed turn cannot start here.
         const receipt = writeDesktopQueueRecovery(this.sessionManager, id, records);
         if (!receipt.count) this._emptyDesktopQueueRecoveryId = id;
-        this.clearQueue();
+        this._clearQueuedMessages(true);
         this.abortRetry();
         this.agent.abort();
         return receipt;

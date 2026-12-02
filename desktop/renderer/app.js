@@ -191,7 +191,11 @@ function renderChrome() {
   renderGoal();
   renderTurnStatus();
   const error = state?.error || '';
-  $('session-error').hidden = !error; $('session-error').querySelector('span').textContent = strip(error);
+  $('session-error').hidden = !error || session?.turnState === 'interrupted'; $('session-error').querySelector('span').textContent = strip(error);
+  $('interrupted-turn').hidden = session?.turnState !== 'interrupted' || busy || opening;
+  const update = session?.versionTransition;
+  $('session-update').hidden = !update;
+  $('session-update').textContent = update ? `YunusPi updated from ${update.from} to ${update.to}.` : '';
   const peers = project ? workspace.runtime.filter(r => r.id !== activeId && workspace.sessions.find(s => s.id === r.id)?.projectId === project.id) : [];
   $('peer-indicator').hidden = !peers.length; $('peer-indicator').querySelector('span').textContent = `${peers.length + 1} sessions`;
   $('peer-indicator').title = 'Same-project sessions share coordination notices and project memory.';
@@ -1445,7 +1449,12 @@ api.onEvent(value => {
     case 'failure': if (value.sessionId) {
       for (let index = extensionQueue.length - 1; index >= 0; index--) if (extensionQueue[index].sessionId === value.sessionId) extensionQueue.splice(index, 1);
       if (modalOwner?.sessionId === value.sessionId) closeModal(false);
-      const state = conversationOf(value.sessionId); state.error = safeError(value.message); state.busy = false; if (value.sessionId === activeId) renderChrome(); renderSidebar();
+      const state = conversationOf(value.sessionId); state.error = safeError(value.message); state.busy = false;
+      if (value.sessionId === activeId) {
+        renderChrome();
+        void refreshRecoveredInput(value.sessionId).catch(error => toast(safeError(error), 'error'));
+      }
+      renderSidebar();
     } else toast(value.message); break;
     case 'shortcut': tryAction(() => handleShortcut(value.action)); break;
     case 'open-session': tryAction(() => openSession(value.sessionId)); break;
@@ -1494,6 +1503,15 @@ $('model-button').onclick = () => tryAction(showModels);
 $('thinking-button').onclick = () => tryAction(showThinking);
 $('attach').onclick = () => { const id = activeId; if (!id) return; tryAction(async () => { const images = await api.chooseImages(); const next = [...(attachments.get(id) || []), ...images]; if (next.length > 6) throw Error('Attach at most six images.'); attachments.set(id, next); if (activeId === id) { renderAttachments(); renderChrome(); } }); };
 $('retry-session').onclick = () => { if (activeId) tryAction(() => openSession(activeId)); };
+$('continue-turn').onclick = () => {
+  if (!activeId) return;
+  const id = activeId, button = $('continue-turn');
+  button.disabled = true;
+  void tryAction(async () => {
+    await api.continueTurn(id);
+    if (activeId === id) await openSession(id, true);
+  }).finally(() => { button.disabled = false; });
+};
 $('review-recovered').onclick = () => { if (activeId) void showRecoveredInput(activeId); };
 $('conversation').addEventListener('scroll', () => {
   if (!activeId) return;

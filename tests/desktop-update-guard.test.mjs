@@ -38,6 +38,9 @@ test('updates detect idle desktop entrypoints without confusing other installati
     try {
       await new Promise((resolve, reject) => { child.stdout.once('data', resolve); child.once('error', reject); child.once('exit', code => reject(Error(`Fixture exited ${code}`))); });
       assert.equal(activePiProcesses(core).includes(child.pid), active);
+      const detail = activePiProcesses(core, { details: true }).find(item => item.pid === child.pid);
+      if (active) assert.deepEqual(detail, { pid: child.pid, kind: args.includes(cli) ? 'terminal session' : 'desktop', cwd: runtime });
+      else assert.equal(detail, undefined);
     } finally { child.kill(); await exited; }
   });
 });

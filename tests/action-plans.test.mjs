@@ -83,12 +83,11 @@ test('local selection protects evidence and supports meaningful free-route conte
 });
 
 test('active plans share scopes and stale direct writes require a fresh read',async()=>{
- const previous=process.env.HOME,root=fs.mkdtempSync(path.join(os.tmpdir(),'action-plan-peers-'));
- process.env.HOME=root;
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'action-plan-peers-'));
  const {default:coordinate}=await import(pathToFileURL(path.join(agent,'extensions/siblings.ts')).href);
  const bus=new EventEmitter(), opened=[];
  function session(id){
-  const hooks={},tools={};coordinate({on(n,f){hooks[n]=f},registerTool(t){tools[t.name]=t},sendMessage(){},events:{on(n,f){bus.on(n,f);return ()=>bus.off(n,f)}}});
+  const hooks={},tools={};coordinate({on(n,f){hooks[n]=f},registerTool(t){tools[t.name]=t},sendMessage(){},events:{on(n,f){bus.on(n,f);return ()=>bus.off(n,f)}}},{directory:path.join(root,'bridge')});
   const ctx={cwd:root,sessionManager:{getSessionId:()=>id,getBranch:()=>[]}};
   const self={hooks,ctx,call:(n,e={})=>hooks[n]?.(e,ctx),status:async()=>(await tools.session_coordinate.execute('status',{},undefined,undefined,ctx)).details};opened.push(self);return self;
  }
@@ -110,7 +109,7 @@ test('active plans share scopes and stale direct writes require a fresh read',as
   const partial={...read,input:{path:'source.txt',limit:1}};await b.call('tool_call',partial);await b.call('tool_result',partial);assert.equal((await b.call('tool_call',write)).block,true,'whole-file writes need an untruncated full read');
   await b.call('tool_call',read);await b.call('tool_result',read);assert.notEqual((await b.call('tool_call',write))?.block,true);
   bus.emit('todo-plan-changed',{sessionId:'alpha',cwd:root,tasks:tasks.map(t=>({...t,status:'completed'}))});assert.deepEqual((await b.status()).peers[0].coordination.plan.files,[]);
- }finally{for(const s of opened)await s.call('session_shutdown');if(previous===undefined)delete process.env.HOME;else process.env.HOME=previous;fs.rmSync(root,{recursive:true,force:true});}
+ }finally{for(const s of opened)await s.call('session_shutdown');fs.rmSync(root,{recursive:true,force:true});}
 });
 
 test('single-mutation actions carrying operations apply as an atomic batch',()=>{
