@@ -20,7 +20,7 @@ Research, code and ML · [Media creation](docs/MEDIA-CREATION.md) · [Public-sit
 
 Pi 0.85.1 is the historical origin; YunusPi Core starts its own lineage at 0.1.0. Installation builds repository-owned source, and updates accept only explicitly selected YunusPi source. Use `yunuspi --core-info` to inspect the active identity. [Core ownership](docs/CORE-OWNERSHIP.md) · [Manual upstream ports](UPSTREAM-PORTING.md)
 
-Sessions combine one independent observer, project memory, local inference and bounded subagents. Design, browser, media and coding tools share evidence and lifecycle controls; the capability index exposes their entry points when needed. [What changed](CHANGELOG.md) · [Intelligence architecture](docs/MICRO-INTELLIGENCE.md) · [Session observer](docs/SESSION-OBSERVER.md) · [Session coordination](docs/ACTION-PLANS.md) · [Adaptive execution](docs/ADAPTIVE-EXECUTION.md) · [Competence control](docs/COMPETENCE-CONTROL.md) · [Development pipelines](docs/TASK-PIPELINES.md)
+Sessions combine one independent observer, project memory, local inference and bounded subagents. Design, browser, media and coding tools share evidence and lifecycle controls; the capability index exposes their entry points when needed. [What changed](CHANGELOG.md) · [Intelligence architecture](docs/MICRO-INTELLIGENCE.md) · [Session observer](docs/SESSION-OBSERVER.md) · [Sessions and recovery](docs/SESSIONS-AND-RECOVERY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Session coordination](docs/ACTION-PLANS.md) · [Adaptive execution](docs/ADAPTIVE-EXECUTION.md) · [Competence control](docs/COMPETENCE-CONTROL.md) · [Development pipelines](docs/TASK-PIPELINES.md)
 
 
 ## How a session works

@@ -1,6 +1,6 @@
 # Session recovery and project tests
 
-The main session's recovery hook resumes the pending inference continuation. Completed tool results stay in the conversation; recovery does not restart the task or replay tool executions.
+The main session's recovery hook resumes the pending inference continuation. Completed tool results stay in the conversation; recovery does not restart the task or replay tool executions. See [sessions and recovery](SESSIONS-AND-RECOVERY.md) for where sessions live, the storage markers and what an unfinished tool call means after a crash.
 
 ## Project test lifecycle
 
