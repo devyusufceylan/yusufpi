@@ -5,6 +5,7 @@ import strictAssert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import http from 'node:http';
 import { spawn } from 'node:child_process';
 import { _electron } from 'playwright';
@@ -216,9 +217,32 @@ const check = (name, detail) => {
   const failed = softFailures.length > softSeen; softSeen = softFailures.length;
   report.checks.push({ name, detail, ...(failed ? { failed } : {}) }); console.log(`${failed ? 'FAIL' : 'PASS'} ${name}`);
 };
+// Electron's own stdout and stderr (Chromium reports GPU and compositor failures there) go to the test log.
+const forwardElectronLogs = app => {
+  for (const name of ['stdout', 'stderr']) readline.createInterface({ input: app.process()[name] }).on('line', line => console.log(`[electron ${name}] ${line}`));
+};
+// A bare "Unable to capture screenshot" says nothing about the window it was taken from, so a failed capture
+// prints the window, display and page state on one line and then fails the run as before.
+const screenshotWithState = async file => {
+  try { await page.screenshot({ path: file }); }
+  catch (error) {
+    const native = await electron.evaluate(({ BrowserWindow, screen }) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      return window ? { visible: window.isVisible(), minimized: window.isMinimized(), bounds: window.getBounds(), contentBounds: window.getContentBounds(), screen: screen.getPrimaryDisplay().size } : { window: null };
+    }).catch(failure => ({ error: failure.message }));
+    const web = await page.evaluate(() => ({
+      innerWidth, innerHeight, devicePixelRatio, visibility: document.visibilityState,
+      scrollWidth: document.documentElement.scrollWidth, scrollHeight: document.documentElement.scrollHeight,
+      dark: matchMedia('(prefers-color-scheme: dark)').matches,
+    })).catch(failure => ({ error: failure.message }));
+    console.log(`SCREENSHOT-STATE ${JSON.stringify({ file: path.basename(file), native, web })}`);
+    throw error;
+  }
+};
 const started = performance.now();
 try {
   electron = await _electron.launch({ args: [path.join(repo, 'desktop/main.mjs')], env, timeout: 30_000 });
+  forwardElectronLogs(electron);
   page = await electron.firstWindow();
   // YUNUSPI_E2E_SCHEME=light|dark holds one colour scheme for the whole run, so every screenshot can be taken in both.
   if (scheme) await page.emulateMedia({ colorScheme: scheme });
@@ -262,7 +286,7 @@ try {
   await page.waitForSelector('#welcome h1'); report.bootMs = Math.round(performance.now() - started);
   await page.waitForFunction(() => !document.getElementById('prompt').disabled, { timeout: 60_000 }); report.readyMs = Math.round(performance.now() - started);
   assert.equal(await page.locator('#welcome .suggestions button').first().getAttribute('data-suggest'), 'goal');
-  await page.screenshot({ path: path.join(output, 'desktop-welcome.png') }); report.screenshots.push('desktop-welcome.png');
+  await screenshotWithState(path.join(output, 'desktop-welcome.png')); report.screenshots.push('desktop-welcome.png');
   const opened = await viewport();
   await resizeViewport(560, 640);
   const narrow = await page.evaluate(() => ({ width: innerWidth, overflow: document.documentElement.scrollWidth - innerWidth, right: Math.max(...[...document.querySelectorAll('#welcome .suggestions button')].map(node => node.getBoundingClientRect().right)) }));
