@@ -27,6 +27,177 @@ const require = createRequire(new URL("../npm/package.json", import.meta.url));
 const { chromium } = require("playwright");
 export const BROWSER_REQUEST_MAX_BYTES = 192 * 1024;
 const fault = (message) => new RequestFault(message);
+
+// Snapshot collects visible controls only. Keep this selector aligned with
+// collectBrowserTargets for hidden find results and the lightweight change count.
+const BROWSER_INTERACTIVE_SELECTOR = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[role="button"],[role="link"],[role="checkbox"],[role="radio"],[role="switch"],[role="tab"],[role="menuitem"],[role="combobox"],[role="textbox"],[role="slider"],[contenteditable=""],[contenteditable="true"],[tabindex]:not([tabindex="-1"])';
+
+function findTargetInfo(el, row) {
+  const attr = key => el.getAttribute(key)?.slice(0, 400);
+  const clean = value => String(value ?? '').slice(0, 400).replace(/\s+/g, ' ').trim();
+  const tag = el.localName;
+  const type = tag === 'input' ? el.type : '';
+  const text = !el.matches('input,textarea,select,[contenteditable]') ? clean(row ? el.innerText : el.textContent) : '';
+  const labelled = (attr('aria-labelledby') ?? '').split(/\s+/).filter(Boolean)
+    .map(id => clean(el.getRootNode().getElementById?.(id)?.textContent)).filter(Boolean).join(' ');
+  const labels = Array.from(el.labels ?? []).slice(0, 10).map(label => clean(label.textContent)).join(' ');
+  const alt = attr('alt') || (['a', 'button'].includes(tag) ? el.querySelector('img[alt]')?.getAttribute('alt') : '');
+  const name = clean(labelled || attr('aria-label') || row?.name || labels || text || alt ||
+    (['button', 'submit', 'reset'].includes(type) ? el.value : '') || attr('placeholder') || attr('title'));
+  const native = { a: 'link', button: 'button', summary: 'button', textarea: 'textbox', select: el.multiple || el.size > 1 ? 'listbox' : 'combobox' };
+  const inputRole = { button: 'button', submit: 'button', reset: 'button', image: 'button', checkbox: 'checkbox', radio: 'radio', range: 'slider', number: 'spinbutton', search: 'searchbox' };
+  const role = attr('role')?.trim().split(/\s+/)[0] || (Object.hasOwn(native, tag) ? native[tag] : null) || (tag === 'input'
+    ? (inputRole[type] || (['text', 'email', 'tel', 'url'].includes(type) ? 'textbox' : null)) : null);
+  const field = ['textbox', 'searchbox', 'spinbutton', 'combobox', 'listbox'].includes(role) || type === 'password' ? 'field' : '';
+  return { tag, name, role, fields: [name, text, attr('placeholder'), attr('aria-label'), attr('title'), alt, attr('name'), attr('id'), role, tag, type, field] };
+}
+
+const collectFindTargets = new Function('root', 'options', `
+  const collect = ${collectBrowserTargets};
+  const info = ${findTargetInfo};
+  const fold = value => String(value ?? '').slice(0, 400).toLocaleLowerCase().normalize('NFD').replace(/\\p{M}/gu, '').replace(/ı/g, 'i');
+  const words = value => fold(value).match(/[\\p{L}\\p{N}]+/gu) ?? [];
+  const phrase = value => words(value).join(' ');
+  const terms = [...new Set(words(options.query))];
+  const search = phrase(options.query);
+  const roleFilter = fold(options.role).trim();
+  const visible = collect(root, { limit: 4000 });
+  const matches = [], closest = [];
+  const consider = (el, row) => {
+    const { tag, name, role, fields } = info(el, row);
+    if (roleFilter && fold(role) !== roleFilter) return;
+    const searchable = fields.map(phrase);
+    const shared = terms.filter(term => searchable.some(field => field.includes(term))).length;
+    const named = phrase(name);
+    const descriptors = [...words(role), ...words(tag)];
+    const core = words(options.query).filter(word => !descriptors.includes(word)).join(' ');
+    const rank = named && (named === search || named === core) ? 3 :
+      named && (named.startsWith(search) || core && named.startsWith(core)) ? 2 :
+      named && (named.includes(search) || core && named.includes(core)) ? 1 : 0;
+    const disabled = row?.disabled ?? (el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true');
+    const item = { el, row, tag, name, role, disabled, shared, rank };
+    if (shared === terms.length) matches.push(item);
+    if (name) closest.push(item);
+  };
+  visible.rows.forEach((row, index) => consider(visible.elements[index], row));
+  if (!matches.length) {
+    const visibleNodes = new Set(visible.elements);
+    const scopes = [root];
+    let visited = 0;
+    for (const scope of scopes) {
+      const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT);
+      for (let el = walker.currentNode; el && visited < 4000; el = walker.nextNode()) {
+        visited++;
+        if (el.shadowRoot) scopes.push(el.shadowRoot);
+        if (el.matches?.(${JSON.stringify(BROWSER_INTERACTIVE_SELECTOR)}) && !visibleNodes.has(el)) consider(el);
+      }
+      if (visited >= 4000) break;
+    }
+  }
+  const ranked = matches.sort((a, b) => Number(a.disabled) - Number(b.disabled) || b.rank - a.rank).slice(0, options.limit);
+  const short = value => Array.from(value).slice(0, 80).join('');
+  const names = ranked.length ? [] : [...new Set(closest.sort((a, b) => b.shared - a.shared || Number(!a.row) - Number(!b.row) || Number(a.disabled) - Number(b.disabled)).map(item => short(item.name)))].slice(0, 3);
+  return { elements: ranked.map(item => item.el), names, rows: ranked.map(({ el, row, tag, role, name, disabled }) => ({
+    ...(row ?? { tag, name, role: el.getAttribute('role'), disabled, inViewport: false, bounds: { x: 0, y: 0, width: 0, height: 0 } }),
+    find: { name: short(name), role, visible: !!row, enabled: !disabled },
+  })) };
+`);
+
+const validateBrowserTarget = new Function('el', 'expected', `
+  const collect = ${collectBrowserTargets};
+  if (!el.isConnected) return false;
+  const row = expected.hidden ? { ...(${findTargetInfo})(el), role: el.getAttribute('role') } : collect(el, { limit: 1 }).rows[0];
+  return !!row && row.tag === expected.tag && row.name === expected.name && row.role === expected.role;
+`);
+const CHANGE_ACTIONS = new Set(['click', 'fill', 'press', 'select', 'check', 'upload']);
+
+const collectChangeState = new Function('controls', `
+  const info = ${findTargetInfo};
+  const clean = text => String(text ?? '').slice(0, 400).replace(/\\s+/g, ' ').trim().slice(0, 80).toWellFormed();
+  const visible = el => el.getClientRects().length && !el.closest('[hidden],[inert],[aria-hidden="true"]') && getComputedStyle(el).visibility === 'visible';
+  const scopes = [document];
+  const dialogs = [], notices = [];
+  let interactive = 0, visited = 0;
+  for (const scope of scopes) {
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_ELEMENT);
+    for (let el = walker.nextNode(); el && visited < 4000; el = walker.nextNode()) {
+      visited++;
+      if (el.shadowRoot) scopes.push(el.shadowRoot);
+      const control = el.matches(${JSON.stringify(BROWSER_INTERACTIVE_SELECTOR)});
+      const dialog = el.matches('dialog[open],[role="dialog"],[role="alertdialog"]');
+      const notice = el.matches('output,[role="alert"],[role="status"],[aria-live]:not([aria-live="off"])');
+      if (!(control || dialog || notice) || !visible(el)) continue;
+      if (control) interactive++;
+      if (dialog && dialogs.length < 12) dialogs.push(clean(info(el).name) || 'unnamed');
+      if (notice && notices.length < 12) {
+        const text = clean(el.innerText ?? el.textContent);
+        if (text) notices.push(text);
+      }
+    }
+    if (visited >= 4000) break;
+  }
+  let focused = document.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  const focus = focused && !focused.matches('html,body') ? info(focused) : null;
+  const state = el => {
+    if (!el?.isConnected) return null;
+    if (el.matches('label') && el.control) el = el.control;
+    if (el.matches('input[type=checkbox],input[type=radio]')) return { checked: el.checked };
+    if (el.hasAttribute('aria-checked')) return { checked: el.getAttribute('aria-checked') };
+    if (el.matches('input[type=file]')) return { files: Array.from(el.files ?? []).slice(0, 5).map(file => [file.name.slice(0, 256), file.size, file.lastModified]) };
+    if (el.matches('input[type=password],input[autocomplete~=one-time-code],input[autocomplete~=cc-number],input[autocomplete~=cc-csc]')) return null;
+    const value = el.matches('input:not([type=hidden]),textarea,select') ? el.value : el.isContentEditable ? el.textContent : undefined;
+    if (typeof value !== 'string') return null;
+    let signature = value.length;
+    for (let i = 0; i < Math.min(value.length, 8000); i++) signature = Math.imul(signature ^ value.charCodeAt(i), 16777619);
+    return { value: value.slice(0, 80), signature };
+  };
+  return { documentTime: performance.timeOrigin, title: clean(document.title),
+    focus: focus ? clean(focus.name || focus.role || focus.tag) : '', dialogs, notices,
+    interactive: visited < 4000 ? interactive : null, states: controls.map(target => {
+      if (target === null) return { ...state(focused), focused: true };
+      return state(target.nodeType ? target : document.elementFromPoint(target.x, target.y));
+    }) };
+`);
+
+function browserUrlChange(before, after) {
+  if (before === after || before.split('#', 1)[0] === after.split('#', 1)[0]) return;
+  const from = new URL(before), to = new URL(after);
+  const sameOrigin = from.origin !== 'null' && from.origin === to.origin;
+  const format = url => {
+    if (!sameOrigin) return safeBrowserUrl(url.href).slice(0, 100);
+    for (const key of url.searchParams.keys()) {
+      if (/token|secret|password|passwd|credential|session|auth|code|key/i.test(key)) url.searchParams.set(key, '[redacted]');
+    }
+    return (url.pathname + url.search).slice(0, 100);
+  };
+  return `url: ${format(from)} → ${format(to)}`;
+}
+
+function summarizeChange(before, after, events) {
+  const text = value => diagnosticText(value, 80).toWellFormed();
+  const parts = [...events];
+  const count = (values, value) => values.filter(item => item === value).length;
+  const added = (from, to) => to.find(value => count(to, value) > count(from, value));
+  const opened = added(before.dialogs, after.dialogs), closed = added(after.dialogs, before.dialogs);
+  if (opened) parts.push(`dialog opened: ${text(opened)}`);
+  if (closed) parts.push(`dialog closed: ${text(closed)}`);
+  const notice = added(before.notices, after.notices);
+  if (notice) parts.push(`new alert/status: ${text(notice)}`);
+  if (before.title !== after.title) parts.push(`title: ${text(before.title) || '(empty)'} → ${text(after.title) || '(empty)'}`);
+  for (let i = 0; i < before.states.length; i++) {
+    const old = before.states[i], next = after.states[i];
+    if (!old || !next || old.focused && before.focus !== after.focus) continue;
+    if (next.checked !== undefined && old.checked !== next.checked) parts.push(`checked: ${next.checked}`);
+    if (next.value !== undefined && (old.value !== next.value || old.signature !== next.signature)) parts.push(`value: ${JSON.stringify(text(next.value))}`);
+    if (next.files && JSON.stringify(old.files) !== JSON.stringify(next.files)) parts.push(`files selected: ${next.files.length}`);
+  }
+  if (before.focus !== after.focus) parts.push(`focus: ${text(after.focus) || 'none'}`);
+  if (before.interactive != null && after.interactive != null && Math.abs(after.interactive - before.interactive) > before.interactive * 0.2)
+    parts.push(`visible controls: ${before.interactive} → ${after.interactive}`);
+  return [...new Set(parts)].join('; ').slice(0, 240).toWellFormed() || 'nothing observable';
+}
+
 /** Pages in the workspace open at this origin, answered from the files themselves, so a
  * local page needs no server. `.localhost` keeps the secure context a dev server has. */
 export const WORKSPACE_ORIGIN = "http://workspace.localhost";
@@ -336,14 +507,23 @@ export async function runBrowserSession(input, output) {
         waitKind,
         uploadDispatched = false,
         stage = "validation";
+      const probeHandles = [];
       try {
         const request = JSON.parse(line);
         id = request.id;
         ({ action, kind: waitKind } = request);
         const p = request;
         if (p.files !== undefined && action !== "upload") throw fault("files is only valid for upload");
-        // A caller-supplied predicate can have effects just like evaluate.
-        lease.consume(action === 'verify' && p.kind === 'function' ? 'evaluate' : action);
+        if (action === "find") {
+          if (typeof p.query !== "string" || !/[\p{L}\p{N}]/u.test(p.query) || [...p.query].length > 200)
+            throw fault("find requires query with words, 1–200 characters");
+          if (p.limit !== undefined && (!Number.isInteger(p.limit) || p.limit < 1 || p.limit > 10))
+            throw fault("find limit must be an integer from 1 to 10");
+          if (p.role !== undefined && (typeof p.role !== "string" || !p.role.trim() || p.role.length > 50))
+            throw fault("find role must be a nonempty ARIA role");
+        }
+        // Find is a snapshot-class read; caller-supplied predicates count like evaluate.
+        lease.consume(action === 'find' ? 'snapshot' : action === 'verify' && p.kind === 'function' ? 'evaluate' : action);
         armExpiry();
         const timeout = p.timeoutMs ?? 5000;
         if (!Number.isInteger(timeout) || timeout < 100 || timeout > 15000)
@@ -563,8 +743,7 @@ export async function runBrowserSession(input, output) {
           if (q.ref || Number.isInteger(q.marker)) {
             const tab = activeTab();
             const target = q.ref ? tab.refs.get(q.ref) ?? remapRetired(tab, q.ref) : tab.markers.get(q.marker);
-            const validate = new Function("el", "expected", `const collect = ${collectBrowserTargets.toString()}; if (!el.isConnected) return false; const row = collect(el, { limit: 1 }).rows[0]; return !!row && row.tag === expected.tag && row.name === expected.name && row.role === expected.role;`);
-            if (!target || !await target.handle.evaluate(validate, target.identity).catch(() => false))
+            if (!target || !await target.handle.evaluate(validateBrowserTarget, target.identity).catch(() => false))
               throw fault("Stale browser reference; capture snapshot or markers again");
             if (q.frame ?? p.frame) throw fault("References already identify their frame; omit frame");
             return target.handle;
@@ -624,29 +803,72 @@ export async function runBrowserSession(input, output) {
         const targets = async (markers = false) => {
           const tab = activeTab();
           const store = markers ? tab.markers : tab.refs;
+          const finding = action === "find";
           const root = action === "snapshot" && hasLocatorTarget() ? await locate() : surface.locator(":root");
-          const set = await root.evaluateHandle(collectBrowserTargets, { limit: MARKER_LIMIT, viewportOnly: markers });
-          const old = [...store.values()];
-          if (!markers) { // remember what each ref meant, for the stale-reference recovery above
-            const where = safeBrowserUrl(tab.page.url());
-            for (const [ref, row] of store) tab.retired.set(ref, { identity: row.identity, url: where });
-            while (tab.retired.size > 400) tab.retired.delete(tab.retired.keys().next().value);
-          }
-          store.clear();
-          await Promise.all(old.map(({ handle }) => handle.dispose().catch(() => {})));
-          const elements = await set.getProperty("elements");
+          const set = finding
+            ? await root.evaluateHandle(collectFindTargets, { query: p.query, role: p.role, limit: p.limit ?? 5 }, { timeout })
+            : await root.evaluateHandle(collectBrowserTargets, { limit: MARKER_LIMIT, viewportOnly: markers });
           try {
-            const data = await set.evaluate(({ rows, truncated, visited }) => ({ rows, truncated, visited }));
-            const handles = await elements.getProperties();
-            const rows = data.rows.map((row, index) => {
-              const ref = markers ? index + 1 : `ref-${++refSequence}`;
-              store.set(ref, { handle: handles.get(String(index)).asElement(), identity: { tag: row.tag, name: row.name, role: row.role } });
-              const { bounds, inViewport, role, disabled, ...compact } = row;
-              return { [markers ? "id" : "ref"]: ref, ...compact, ...(role ? { role } : {}), ...(disabled ? { disabled: true } : {}), ...(markers ? { bounds } : inViewport ? {} : { inViewport: false }) };
-            });
-            return { rows, truncated: data.truncated, visited: data.visited };
-          } finally { await elements.dispose(); await set.dispose(); }
+            const { rows: collected, ...meta } = await set.evaluate(({ rows, truncated, visited, names }) => ({ rows, truncated, visited, names }));
+            if (finding && !collected.length) return { rows: [], ...meta };
+            const elements = await set.getProperty("elements");
+            try {
+              const handles = await elements.getProperties();
+              const old = [...store.values()];
+              if (!markers) { // remember what each ref meant, for the stale-reference recovery above
+                const where = safeBrowserUrl(tab.page.url());
+                for (const [ref, row] of store) tab.retired.set(ref, { identity: row.identity, url: where });
+                while (tab.retired.size > 400) tab.retired.delete(tab.retired.keys().next().value);
+              }
+              store.clear();
+              const rows = collected.map((row, index) => {
+                const ref = markers ? index + 1 : `ref-${++refSequence}`;
+                const { bounds, inViewport, role, disabled, find, ...compact } = row;
+                store.set(ref, { handle: handles.get(String(index)).asElement(), identity: { tag: row.tag, name: row.name, role, ...(find && !find.visible ? { hidden: true } : {}) } });
+                if (find) return { ref, tag: row.tag, ...find, bounds, inViewport };
+                return { [markers ? "id" : "ref"]: ref, ...compact, ...(role ? { role } : {}), ...(disabled ? { disabled: true } : {}), ...(markers ? { bounds } : inViewport ? {} : { inViewport: false }) };
+              });
+              await Promise.all(old.map(({ handle }) => handle.dispose().catch(() => {})));
+              return { rows, ...meta };
+            } finally { await elements.dispose(); }
+          } finally { await set.dispose(); }
         };
+        let beforeChange;
+        const prepareChange = async (steps) => {
+          const sourcePage = page, sourceTab = activeTab();
+          const defaultFrame = surface === page ? page.mainFrame() : surface;
+          const candidates = await Promise.all(steps.filter(q => CHANGE_ACTIONS.has(q?.action)).map(async (q) => {
+            try {
+              if (q.ref || Number.isInteger(q.marker)) {
+                const handle = (q.ref ? sourceTab.refs.get(q.ref) : sourceTab.markers.get(q.marker))?.handle;
+                if (handle) return { target: handle, frame: await handle.ownerFrame() };
+              } else if (hasLocatorTarget(q)) {
+                const handle = await (await locate(q)).elementHandle({ timeout: 200 });
+                probeHandles.push(handle);
+                return { target: handle, frame: defaultFrame };
+              } else if (q.action === 'press') return { target: null, frame: defaultFrame };
+              else if (q.action === 'click' && Number.isInteger(q.x) && Number.isInteger(q.y))
+                return { target: { x: q.x, y: q.y }, frame: defaultFrame };
+            } catch { /* A probe never blocks the real action from resolving its target. */ }
+          }));
+          const frame = candidates[0]?.frame ?? defaultFrame;
+          const controls = [...new Set(candidates.filter(candidate => candidate?.frame === frame).map(candidate => candidate.target))];
+          return { sourcePage, sourceTab, frame, controls, url: frame.url(), pageUrl: sourcePage.url(), tabSequence,
+            downloads: sourceTab.logs.summary().counts['download-cancelled'] ?? 0,
+            state: await frame.evaluate(collectChangeState, controls) };
+        };
+        const changeAfter = (before, after) => {
+          const { sourcePage, sourceTab, frame } = before;
+          const url = browserUrlChange(before.pageUrl, sourcePage.url()) ?? browserUrlChange(before.url, frame.url());
+          // Navigation can destroy both the target handles and the old document.
+          if (!after || before.state.documentTime !== after.documentTime) return url;
+          const events = url ? [url] : [];
+          if (tabSequence > before.tabSequence) events.push('popup tab opened');
+          if ((sourceTab.logs.summary().counts['download-cancelled'] ?? 0) > before.downloads) events.push('download started (cancelled)');
+          return summarizeChange(before.state, after, events);
+        };
+        let changeStarted = CHANGE_ACTIONS.has(action);
+        if (changeStarted) beforeChange = await prepareChange([p]).catch(() => undefined);
         let result;
         stage = action;
         if (action === "open" && p.url === undefined) {
@@ -829,6 +1051,12 @@ export async function runBrowserSession(input, output) {
             const markup = el.outerHTML;
             return { html: markup.slice(0, maxChars), truncated: markup.length > maxChars, chars: markup.length };
           }, maxChars);
+        } else if (action === "find") {
+          const { rows, names } = await targets();
+          result = { matches: rows };
+          if (!rows.length) result.message = names.length
+            ? `Nothing matched; closest names: ${names.map(name => JSON.stringify(name)).join(", ")}.`
+            : "Nothing matched; no nearby named controls.";
         } else if (action === "read") {
           const maxChars = p.maxChars ?? 8000, offset = p.offset ?? 0;
           if (!Number.isInteger(maxChars) || maxChars < 100 || maxChars > 64000 || !Number.isInteger(offset) || offset < 0)
@@ -916,6 +1144,10 @@ export async function runBrowserSession(input, output) {
             lease.consume(stepAction === "verify" && s.kind === "function" ? "evaluate" : stepAction);
             const stepTimeout = s.timeoutMs ?? timeout;
             stage = `batch:${stepAction}`;
+            if (!changeStarted && CHANGE_ACTIONS.has(stepAction)) {
+              changeStarted = true;
+              beforeChange = await prepareChange(p.steps.slice(i)).catch(() => undefined);
+            }
             if (stepAction === "navigate") {
               await goTo(page, s.url, { waitUntil: "domcontentloaded", timeout: 15000 });
               record("navigation", { url: safeBrowserUrl(page.url()) });
@@ -1039,6 +1271,7 @@ export async function runBrowserSession(input, output) {
             if (noise.findings.length || noise.truncated) result.noise = noise;
           } catch { result.noise = {status:'unavailable',findings:[],scope:'DOM noise inspection did not complete; no clean-page claim.'}; }
         }
+        const afterChange = beforeChange && await beforeChange.frame.evaluate(collectChangeState, beforeChange.controls).catch(() => undefined);
         if (result.pageState) {
           stage = "observation";
           const captured = await targets();
@@ -1046,6 +1279,12 @@ export async function runBrowserSession(input, output) {
           result.targetsTruncated = captured.truncated;
           result.humanHelp = await surface.locator(":root").evaluate(browserHumanHelp).catch(() => null);
           result.tabs = tabList();
+        }
+        if (beforeChange) {
+          try {
+            const changed = changeAfter(beforeChange, afterChange);
+            if (changed !== undefined) result.changed = changed;
+          } catch { /* Only the supplemental observation is unavailable. */ }
         }
         if (action === "renew") {
           // Renew only after a successful observation, without navigation or replay.
@@ -1097,6 +1336,8 @@ export async function runBrowserSession(input, output) {
             },
           }) + "\n",
         );
+      } finally {
+        await Promise.all(probeHandles.map(handle => handle.dispose().catch(() => {})));
       }
     }
   } finally {
