@@ -453,6 +453,7 @@ export class AgentSession {
     }
     // The last completed assistant response and its request route drive post-run recovery.
     _lastAssistantResponse = undefined;
+    _journaledToolResults = new WeakSet();
     /** Exact message identity owns its durable-acceptance callback across queues. */
     _customMessageAcceptances = new WeakMap();
     _customMessageDeliveryChecks = new WeakMap();
@@ -487,6 +488,15 @@ export class AgentSession {
     }
     /** Internal handler for agent events - shared by subscribe and reconnect */
     _handleAgentEvent = async (event, signal) => {
+        if (event.type === "tool_run_begin") {
+            this.sessionManager.appendCustomEntry("tool-start-v1", { toolCallId: event.toolCallId });
+            return;
+        }
+        if (event.type === "tool_result_ready") {
+            this.sessionManager.appendMessage(event.message, { durable: process.env.PI_DESKTOP_SESSION === '1' });
+            this._journaledToolResults.add(event.message);
+            return;
+        }
         const input = (event.type === "message_start" || event.type === "message_end") && event.message.role === "user"
             ? event.message[DESKTOP_QUEUED_INPUT]
             : undefined;
@@ -554,7 +564,7 @@ export class AgentSession {
                     try { markDesktopInputDelivered(this.sessionManager, recoveredId, { removeBatch: !input.recovered }); } catch { /* transcript remains authoritative on retry */ }
                     this._emit({ type: "desktop_input_delivered", recoveryMessageId: recoveredId });
                 }
-                else this.sessionManager.appendMessage(event.message, { durable: process.env.PI_DESKTOP_SESSION === '1' });
+                else if (!this._journaledToolResults.has(event.message)) this.sessionManager.appendMessage(event.message, { durable: process.env.PI_DESKTOP_SESSION === '1' });
             }
             // Other message types (bashExecution, compactionSummary, branchSummary) are persisted elsewhere
             // Track assistant message for auto-compaction (checked on agent_end)

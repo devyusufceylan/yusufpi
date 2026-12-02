@@ -412,6 +412,8 @@ async function executeToolCallsParallel(currentContext, assistantMessage, toolCa
                 isError: preparation.isError,
             };
             await emitToolExecutionEnd(finalized, emit);
+            finalized.message = createToolResultMessage(finalized);
+            await emit({ type: "tool_result_ready", message: finalized.message });
             finalizedCalls.push(finalized);
             if (signal?.aborted) {
                 break;
@@ -426,10 +428,14 @@ async function executeToolCallsParallel(currentContext, assistantMessage, toolCa
                     isError: true,
                 };
                 await emitToolExecutionEnd(finalized, emit);
+                finalized.message = createToolResultMessage(finalized);
+                await emit({ type: "tool_result_ready", message: finalized.message });
                 return finalized;
             }
             const finalized = await executeOrDeferToolCall(currentContext, assistantMessage, preparation, config, signal, emit);
             await emitToolExecutionEnd(finalized, emit);
+            finalized.message = createToolResultMessage(finalized);
+            await emit({ type: "tool_result_ready", message: finalized.message });
             return finalized;
         });
         if (signal?.aborted) {
@@ -439,7 +445,7 @@ async function executeToolCallsParallel(currentContext, assistantMessage, toolCa
     const orderedFinalizedCalls = await Promise.all(finalizedCalls.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(entry))));
     const messages = [];
     for (const finalized of orderedFinalizedCalls) {
-        const toolResultMessage = createToolResultMessage(finalized);
+        const toolResultMessage = finalized.message;
         await emitToolResultMessage(toolResultMessage, emit);
         messages.push(toolResultMessage);
     }
@@ -545,6 +551,7 @@ async function executeOrDeferToolCall(currentContext, assistantMessage, preparat
 async function executePreparedToolCall(prepared, signal, emit) {
     const updateEvents = [];
     let acceptingUpdates = true;
+    await emit({ type: "tool_run_begin", toolCallId: prepared.toolCall.id, toolName: prepared.toolCall.name });
     try {
         const result = await prepared.tool.execute(prepared.toolCall.id, prepared.args, signal, (partialResult) => {
             if (!acceptingUpdates)

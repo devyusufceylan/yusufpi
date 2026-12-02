@@ -421,6 +421,15 @@ export type AgentEvent = {
     /** In-memory metadata for a response produced by the provider stream. */
     providerRequest?: AgentProviderRequest;
 } | {
+    /** Internal persistence event emitted immediately before execution. */
+    type: "tool_run_begin";
+    toolCallId: string;
+    toolName: string;
+} | {
+    /** Internal persistence event for a finalized parallel tool result. */
+    type: "tool_result_ready";
+    message: ToolResultMessage;
+} | {
     type: "tool_execution_start";
     toolCallId: string;
     toolName: string;

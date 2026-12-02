@@ -276,7 +276,9 @@ export function buildSessionContext(entries, leafId, byId) {
 }
 function sessionContextFromPath(path) {
     const { thinkingLevel, model } = getSessionContextSettings(path);
-    const saved = contextEntriesFromPath(path).flatMap(sessionEntryToContextMessages);
+    const contextEntries = contextEntriesFromPath(path);
+    const started = new Set(contextEntries.filter(entry => entry.type === "custom" && entry.customType === "tool-start-v1" && typeof entry.data?.toolCallId === "string").map(entry => entry.data.toolCallId));
+    const saved = contextEntries.flatMap(sessionEntryToContextMessages);
     const messages = [];
     for (let i = 0; i < saved.length; i++) {
         const message = saved[i];
@@ -294,15 +296,21 @@ function sessionContextFromPath(path) {
         if (!calls.size) continue;
         const results = new Map();
         const unrelated = [];
-        while (saved[i + 1]?.role === "toolResult") {
+        while (saved[i + 1] && saved[i + 1].role !== "assistant" && saved[i + 1].role !== "user") {
             const result = saved[++i];
-            if (!calls.has(result.toolCallId)) unrelated.push(result);
+            if (result.role !== "toolResult" || !calls.has(result.toolCallId)) unrelated.push(result);
             else if (!results.has(result.toolCallId)) results.set(result.toolCallId, result);
         }
+        const batchStarted = [...calls.keys()].some(id => started.has(id));
         // Repair each batch at its original position without rewriting the transcript.
         for (const call of calls.values()) {
+            const text = started.has(call.id)
+                ? "This call started and the session stopped before its result was saved. It may have taken effect. Check the real state (the file, the process, the remote side) before you run it again."
+                : batchStarted
+                    ? "The session stopped before this call started. Nothing was run. Call it again if it is still needed."
+                    : "Interrupted before a tool result was saved. The outcome is unknown; check before retrying.";
             messages.push(results.get(call.id) ?? { role: "toolResult", toolCallId: call.id, toolName: call.name, isError: true,
-                content: [{ type: "text", text: "Interrupted before a tool result was saved. The outcome is unknown; check before retrying." }],
+                content: [{ type: "text", text }],
                 timestamp: Number.isFinite(message.timestamp) ? message.timestamp : 0 });
         }
         messages.push(...unrelated);
@@ -1186,8 +1194,8 @@ export class SessionManager {
                 return { before, after, line: accountingOwner ? line : undefined };
             });
         }
-        const hasAssistant = this.fileEntries.some((e) => e.type === "message" && e.message.role === "assistant");
-        if (!hasAssistant)
+        const hasConversation = this.fileEntries.some((e) => e.type === "message" && (e.message.role === "user" || e.message.role === "assistant"));
+        if (!hasConversation)
             return;
         this.flush();
     }
@@ -1725,13 +1733,8 @@ export class SessionManager {
             this.sessionId = newSessionId;
             this.sessionFile = newSessionFile;
             this._buildIndex();
-            // Only write the file now if it contains an assistant message.
-            // Otherwise defer to _persist(), which creates the file on the
-            // first assistant response, matching the newSession() contract
-            // and avoiding the duplicate-header bug when _persist()'s
-            // no-assistant guard later resets flushed to false.
-            const hasAssistant = this.fileEntries.some((e) => e.type === "message" && e.message.role === "assistant");
-            if (hasAssistant || accountingEntries.length > 0) {
+            const hasConversation = this.fileEntries.some((e) => e.type === "message" && (e.message.role === "user" || e.message.role === "assistant"));
+            if (hasConversation || accountingEntries.length > 0) {
                 const written = this._rewriteFile();
                 this.flushed = true;
                 if (written) this._trackWrittenAccountingView(written);
