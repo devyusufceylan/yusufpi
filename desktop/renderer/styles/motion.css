@@ -1,0 +1,244 @@
+.working-mark[data-variant] {
+  position: relative;
+  width: 20px;
+  transition: opacity calc(var(--dur) / 2) linear;
+}
+
+.working-mark[data-motion-fading] { opacity: 0; }
+
+.working-mark[data-variant]:where(:not([data-variant="crumbs"])) > i {
+  position: absolute;
+  background: none;
+  transform: none;
+  animation: none;
+}
+
+/* Three separately cut wedges, each with a crust edge and blackberry filling. */
+.working-mark[data-variant="eaten"] > i {
+  inset: -2px 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  --wedge-angle: 0deg;
+  --wedge-ink: var(--crust);
+  background: conic-gradient(transparent 2deg, var(--wedge-ink) 3deg 115deg, transparent 116deg);
+  transform: rotate(var(--wedge-angle));
+  animation: motion-eat 3s linear infinite;
+}
+
+.working-mark[data-variant="eaten"] > i::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: conic-gradient(transparent 4deg, var(--accent) 5deg 113deg, transparent 114deg);
+}
+
+.working-mark[data-variant="eaten"] > i:nth-child(2) { --wedge-angle: 120deg; animation-delay: .45s; }
+.working-mark[data-variant="eaten"] > i:nth-child(3) { --wedge-angle: 240deg; animation-delay: .9s; }
+
+@keyframes motion-eat {
+  0%, 24%, 86%, 100% { opacity: 1; transform: rotate(var(--wedge-angle)); }
+  29%, 82% { opacity: 0; transform: rotate(var(--wedge-angle)) scale(.75); }
+}
+
+.working-mark[data-variant="pin"]::after,
+.working-mark[data-variant="steam"]::after {
+  content: '';
+  position: absolute;
+  inset: auto 2px -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--crust);
+}
+
+.working-mark[data-variant="pin"] > i {
+  top: 1px;
+  left: 5px;
+  width: 10px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--crust);
+  animation: motion-roll 1.8s var(--ease) infinite;
+}
+
+.working-mark[data-variant="pin"] > i:nth-child(n+2) {
+  top: 3px;
+  left: 2px;
+  width: 4px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.working-mark[data-variant="pin"] > i:nth-child(3) { left: 14px; }
+
+@keyframes motion-roll {
+  0%, 100% { transform: translateX(-2px); }
+  48%, 60% { transform: translateX(2px); }
+}
+
+.working-mark[data-variant="pi"] > i { display: none; }
+
+.working-mark[data-variant="pi"] > i:first-child {
+  display: block;
+  inset: -2px 0;
+  width: auto;
+  height: 16px;
+  overflow: hidden;
+  color: var(--crust);
+  text-align: center;
+  font: 600 15px/16px var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  animation: motion-digit-flip .32s ease-in-out infinite;
+}
+
+.working-mark[data-variant="pi"] > i:first-child::before {
+  content: 'π\a 3\a .\a 1\a 4\a 1\a 5\a 9\a 2\a 6\a 5\a …';
+  display: block;
+  white-space: pre;
+  animation: motion-digits 3.84s steps(12, end) infinite;
+}
+
+@keyframes motion-digits { to { transform: translateY(-192px); } }
+@keyframes motion-digit-flip {
+  0%, 100% { transform: scaleY(.16); }
+  24%, 76% { transform: scaleY(1); }
+}
+
+.working-mark[data-variant="tail"] > i { display: none; }
+
+.working-mark[data-variant="tail"] > i:first-child {
+  display: block;
+  left: 1px;
+  top: -1px;
+  width: 15px;
+  height: 13px;
+  border: 2px solid var(--rat);
+  border-top-color: transparent;
+  border-left-color: transparent;
+  border-radius: 45% 56% 63% 47%;
+  transform-origin: 14% 88%;
+  animation: motion-tail 1.8s ease-in-out infinite;
+}
+
+.working-mark[data-variant="tail"] > i:first-child::after {
+  content: '';
+  position: absolute;
+  right: -3px;
+  top: -3px;
+  width: 8px;
+  height: 7px;
+  border: 1.5px solid var(--rat);
+  border-right-color: transparent;
+  border-radius: 58%;
+  transform: rotate(32deg);
+}
+
+@keyframes motion-tail {
+  0%, 100% { transform: rotate(-12deg); }
+  48% { transform: rotate(14deg); }
+}
+
+.working-mark[data-variant="steam"] > i {
+  left: 3px;
+  bottom: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 55%;
+  border-left: 1.5px solid var(--crust);
+  animation: motion-steam 1.5s var(--ease) -.55s infinite;
+}
+
+.working-mark[data-variant="steam"] > i::before {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  top: -4px;
+  left: -4px;
+  border-radius: 55%;
+  border-right: 1.5px solid var(--crust);
+}
+
+.working-mark[data-variant="steam"] > i:nth-child(2) { left: 9px; animation-delay: -.75s; }
+.working-mark[data-variant="steam"] > i:nth-child(3) { left: 15px; animation-delay: -.95s; }
+
+.working-mark[data-variant="steam"]::after { bottom: 0; }
+
+@keyframes motion-steam {
+  0% { opacity: .45; transform: translateY(1px) scale(.82); }
+  28%, 72% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-3px) scale(1.06); }
+}
+
+.confetti[data-flourish="confetti"] i { background: var(--color); }
+
+.confetti[data-flourish="crumbs"] i {
+  width: 5px;
+  height: 5px;
+  border-radius: 0;
+  background: var(--crust);
+  animation: motion-crumb-fall 660ms var(--ease) forwards;
+}
+
+.confetti[data-flourish="crumbs"] i:nth-child(3n) { width: 3px; height: 3px; }
+
+@keyframes motion-crumb-fall {
+  0% { opacity: 1; transform: rotate(45deg); }
+  100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--spin)); }
+}
+
+.confetti[data-flourish="slices"] i {
+  width: 32px;
+  height: 32px;
+  top: -16px;
+  left: -16px;
+  border-radius: 50%;
+  background: conic-gradient(from -30deg, var(--crust) 2deg 58deg, transparent 59deg);
+  animation: motion-slice-flight 880ms var(--ease) forwards;
+}
+
+.confetti[data-flourish="slices"] i::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: conic-gradient(from -30deg, transparent 3deg, var(--accent) 4deg 56deg, transparent 57deg);
+}
+
+@keyframes motion-slice-flight {
+  0% { opacity: 1; transform: rotate(var(--spin)); }
+  42% { opacity: 1; transform: translate(var(--x), var(--y)) rotate(var(--spin)); }
+  100% { opacity: 0; transform: translate(var(--x), calc(var(--y) + 28px)) rotate(calc(var(--spin) + 18deg)); }
+}
+
+.motion-ask-rise::before { animation: motion-ask-rise var(--dur-slow) var(--ease) backwards; }
+.motion-ask-stamp::before { animation: motion-ask-stamp var(--dur-slow) var(--ease) backwards; }
+.motion-ask-turn::before { animation: motion-ask-turn var(--dur-slow) var(--ease) backwards; }
+
+@keyframes motion-ask-rise { from { transform: translateY(8px); } }
+@keyframes motion-ask-stamp { from { transform: scale(1.25); } }
+@keyframes motion-ask-turn { from { opacity: 0; transform: rotate(-12deg); } }
+
+.hero-rat:where([data-idle="float"]) { animation-name: ratFloat; }
+.hero-rat:where([data-idle="nibble"]) { animation: motion-rat-nibble 4s var(--ease) infinite; }
+.hero-rat:where([data-idle="hop"]) { animation: motion-rat-hop 5s var(--ease) infinite; }
+
+@keyframes motion-rat-nibble {
+  0%, 81%, 100% { transform: none; }
+  85%, 92% { transform: translate(1px, 2px) rotate(2deg); }
+  89%, 96% { transform: rotate(-.8deg); }
+}
+
+@keyframes motion-rat-hop {
+  0%, 84%, 100% { transform: none; }
+  87% { transform: scale(1.02, .98); }
+  92% { transform: translateY(-6px) scale(.99, 1.01); }
+  97% { transform: scale(1.01, .99); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-mark[data-motion-fading] { opacity: 1; }
+  .working-mark[data-variant="steam"] > i { opacity: 1; }
+  .working-mark[data-variant="pi"] > i:first-child::before { content: 'π'; }
+}

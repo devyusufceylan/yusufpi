@@ -18,7 +18,7 @@ import { killTrackedDetachedChildren } from "../../utils/shell.js";
 import { theme } from "../interactive/theme/theme.js";
 import { toJsonEvent } from "../json-event.js";
 import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.js";
-import { createDesktopStreamingPreview, desktopEvent, desktopMessage, desktopSessionHistory } from "./desktop-projection.js";
+import { createDesktopEventProjector, createDesktopStreamingPreview, desktopMessage, desktopSessionHistory } from "./desktop-projection.js";
 /**
  * Run in RPC mode.
  * Listens for JSON commands on stdin, outputs events and responses on stdout.
@@ -29,8 +29,9 @@ export async function runRpcMode(runtimeHost) {
     let unsubscribe;
     let unsubscribeBackpressure;
     const desktopStreamingPreview = process.env.PI_DESKTOP_SESSION === '1' ? createDesktopStreamingPreview() : undefined;
+    const projectEvent = desktopStreamingPreview ? createDesktopEventProjector() : undefined;
     const output = (obj) => {
-        const value = desktopStreamingPreview ? desktopEvent(obj) : obj;
+        const value = projectEvent ? projectEvent(obj) : obj;
         if (value === undefined) return;
         writeRawStdout(serializeJsonLine(value));
         desktopStreamingPreview?.observe(value);

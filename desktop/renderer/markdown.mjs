@@ -1,4 +1,7 @@
 import { marked } from '../../node_modules/marked/lib/marked.esm.js';
+import { closingStatus } from './closing-status.mjs';
+
+const STATUS_ICON = { done: 'check', wait: 'pulse', turn: 'chat' };
 
 export function icon(name, className = '') {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -24,7 +27,13 @@ export function markdown(text, openLink) {
       switch (token.type) {
         case 'space': continue;
         case 'heading': node = element(`h${Math.min(4, token.depth)}`); render(token.tokens, node); break;
-        case 'paragraph': node = element('p'); render(token.tokens, node); break;
+        case 'paragraph': {
+          node = element('p'); render(token.tokens, node);
+          // A paragraph that is one bold sentence and reads as a closing status becomes the banner.
+          const only = token.tokens?.length === 1 && token.tokens[0].type === 'strong' ? closingStatus(node.textContent) : null;
+          if (only) { node.className = 'closing-status'; node.dataset.status = only; node.prepend(icon(STATUS_ICON[only])); }
+          break;
+        }
         case 'text':
           if (token.tokens) { render(token.tokens, parent); continue; }
           node = document.createTextNode(decodeText(token.text)); break;
@@ -65,6 +74,8 @@ export function markdown(text, openLink) {
     }
   };
   try { render(marked.lexer(text, { gfm: true }), fragment); }
+  // Only the last paragraph of an answer can be its closing status.
+  for (const node of fragment.querySelectorAll('.closing-status')) if (node !== fragment.lastElementChild) { node.removeAttribute('class'); delete node.dataset.status; node.querySelector(':scope > svg')?.remove(); }
   catch { fragment.append(document.createTextNode(text)); }
   return fragment;
 }

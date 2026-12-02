@@ -1,0 +1,75 @@
+[data-lane="1"] { --lane: var(--lane-1); }
+[data-lane="2"] { --lane: var(--lane-2); }
+[data-lane="3"] { --lane: var(--lane-3); }
+[data-lane="4"] { --lane: var(--lane-4); }
+[data-lane="5"] { --lane: var(--lane-5); }
+[data-lane="6"] { --lane: var(--lane-6); }
+
+.lane-chip, .activity-row > .lane-chip {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: var(--r-s);
+  background: var(--lane);
+  color: var(--bg);
+  font: 600 11px/1 'IBM Plex Sans', sans-serif;
+}
+
+.work-agents {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  color: var(--muted);
+}
+
+.tool-card.lane-card {
+  margin: var(--s-1) var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--bg);
+  container-type: inline-size;
+}
+
+.tool-card.lane-card[data-lane] {
+  border-color: color-mix(in oklch, var(--lane) 22%, var(--line));
+  background: color-mix(in oklch, var(--lane) 6%, var(--bg));
+}
+
+.tool-card.lane-card > summary {
+  grid-template-columns: minmax(0, 1fr) var(--s-3);
+  padding: var(--s-1) var(--s-2);
+  border-radius: inherit;
+}
+
+.tool-card.lane-card > summary::after { grid-area: 1 / 2; }
+
+.lane-rows { display: grid; gap: var(--s-1); min-width: 0; }
+
+.lane-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) fit-content(48%);
+  align-items: start;
+  gap: 0 var(--s-2);
+  min-width: 0;
+  padding: var(--s-1);
+  border-radius: var(--r-s);
+}
+
+.lane-card[data-multiple] .lane-row + .lane-row { border-block-start: 1px solid var(--line); }
+.lane-row[data-state="error"] { background: var(--danger-soft); }
+.lane-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); overflow-wrap: anywhere; }
+.lane-name > b { color: var(--ink); font-weight: 600; }
+.lane-model, .lane-task, .lane-state { color: var(--muted); font-size: var(--t-xs); min-width: 0; }
+.lane-task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.lane-state { display: flex; align-items: center; justify-self: end; gap: var(--s-1); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lane-state > .mark { --mark-accent: var(--lane); }
+.lane-row[data-state="done"] .lane-state { color: var(--faint); }
+.lane-row[data-state="error"] .lane-state { color: var(--danger); }
+
+@container (max-width: 520px) {
+  .lane-row { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--s-1); }
+  .lane-state { grid-column: 2; justify-self: start; }
+}

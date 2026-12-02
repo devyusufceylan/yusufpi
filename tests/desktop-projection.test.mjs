@@ -99,7 +99,12 @@ test('single multi-part message previews have a global byte bound including imag
 
 test('desktop live events drop redundant full-history/tool-update payloads but retain final results', () => {
   assert.deepEqual(desktopEvent({ type: 'agent_end', messages: ['huge'] }), { type: 'agent_end' });
-  assert.equal(desktopEvent({ type: 'tool_execution_update', partialResult: 'huge' }), undefined);
+  assert.equal(desktopEvent({ type: 'tool_execution_update', toolName: 'read', toolCallId: 'call', partialResult: { details: { progress: [{ agent: 'scout' }] } } }), undefined);
+  const partial = { details: { progress: [{ agent: 'scout', index: 0, status: 'running', toolCount: 1, currentTool: 'read', currentPath: '/workspace/src/main.mjs', task: 'private task' }] } };
+  assert.deepEqual(desktopEvent({ type: 'tool_execution_update', toolName: 'subagent', toolCallId: 'scout-run', partialResult: partial }), {
+    type: 'tool_execution_update', toolName: 'subagent', toolCallId: 'scout-run',
+    lanes: [{ index: 0, agent: 'scout', state: 'running', tool: 'read', toolDetail: '/workspace/src/main.mjs', steps: 1 }],
+  });
   const event = desktopEvent({ type: 'tool_execution_end', toolCallId: 'call', toolName: 'read', isError: false, result: { content: [{ type: 'text', text: 'successful file read' }], details: { privateLargeResult: 'not needed for preview' } } });
   assert.equal(event.result.content[0].text, 'successful file read');
   assert.equal(event.result.details, undefined);

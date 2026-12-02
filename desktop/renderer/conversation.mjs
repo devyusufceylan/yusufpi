@@ -1,67 +1,14 @@
+import { listArg, squeeze, toolFiles, toolKind } from '../../core/coding-agent/src/modes/rpc/desktop-tool-line.js';
+export { shortPath, toolKind, toolLine } from '../../core/coding-agent/src/modes/rpc/desktop-tool-line.js';
+
 export const messageText = message => typeof message?.content === 'string' ? message.content : (message?.content ?? []).filter(c => c?.type === 'text').map(c => c.text).join('\n');
 export const imageParts = message => Array.isArray(message?.content) ? message.content.filter(c => c?.type === 'image' && typeof c.data === 'string' && /^image\/(png|jpeg|webp|gif)$/.test(c.mimeType)) : [];
 export const sameNotice = (a, b) => a.replace(/\d+(?:\.\d+)?/g, '#') === b.replace(/\d+(?:\.\d+)?/g, '#');
 const key = () => globalThis.crypto.randomUUID();
 
-// What a tool call is for, read from its name. The first match wins, so `web_search` is a web step.
-const TOOL_KINDS = [
-  ['command', /^(?:bash|bg_run|bg_wait|shell|terminal|process)$/],
-  ['read', /^read(?:_|$)/],
-  ['edit', /^(?:edit|multi_?edit|write|apply_patch|patch)$/],
-  ['agent', /^subagent/],
-  ['plan', /^(?:goal|todo|checkpoint)$/],
-  ['memory', /memory|recall|remember/],
-  ['web', /web|fetch|browser|ui_explore|visual_review|github/],
-  ['search', /grep|glob|find|search|^ls$|navigation/],
-];
 const KIND_ICON = { command: 'terminal', read: 'file', edit: 'code', agent: 'people', plan: 'target', memory: 'memory', web: 'compass', search: 'search', other: 'tune' };
-export const toolKind = name => TOOL_KINDS.find(([, pattern]) => pattern.test(String(name ?? '')))?.[0] ?? 'other';
 export const toolIcon = name => KIND_ICON[toolKind(name)];
 export const kindIcon = kind => KIND_ICON[kind] ?? KIND_ICON.other;
-
-const firstLine = value => String(value ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? '';
-const squeeze = (value, limit = 140) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > limit ? `${text.slice(0, limit - 1)}…` : text; };
-const pretty = name => { const words = String(name || 'tool').replace(/[_-]+/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
-/** Arguments reach the desktop as text: a list is its JSON, and one cut short by the preview limit reads as no list. */
-const listArg = value => {
-  if (Array.isArray(value)) return value;
-  if (typeof value !== 'string' || !value.trimStart().startsWith('[')) return [];
-  try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
-};
-const toolPath = args => args.path || args.file || args.file_path || args.filePath || '';
-/** The files a read or an edit touched, so a summary can count files and not calls. */
-const toolFiles = tool => {
-  const args = tool?.args && typeof tool.args === 'object' ? tool.args : {};
-  const many = listArg(args.files).map(file => typeof file === 'string' ? file : file?.path).filter(Boolean);
-  return many.length ? many : toolPath(args) ? [String(toolPath(args))] : [];
-};
-
-const RUNNING = { Ran: 'Running', Read: 'Reading', Edited: 'Editing', Wrote: 'Writing', Searched: 'Searching', Listed: 'Listing', Started: 'Starting' };
-/** One line for a tool call in the words a person would use: what was done (`verb`) to what (`detail`).
- * A call still running is said in the present: `Running npm test`. */
-export function toolLine(tool) {
-  const line = describeTool(tool);
-  return tool?.status === 'running' && RUNNING[line.verb] ? { ...line, verb: RUNNING[line.verb] } : line;
-}
-function describeTool(tool) {
-  const args = tool?.args && typeof tool.args === 'object' ? tool.args : {}, name = String(tool?.name || 'tool'), kind = toolKind(name);
-  const text = value => squeeze(firstLine(value)), path = toolPath(args);
-  if (name === 'bash') return { kind, verb: 'Ran', detail: text(args.command), code: true };
-  if (name === 'bg_run') return { kind, verb: 'Started', detail: text(args.command || args.name), code: true };
-  if (kind === 'read') return { kind, verb: 'Read', detail: squeeze(toolFiles(tool).join(', ')) || text(args.symbol || args.name), code: true };
-  if (kind === 'edit') return { kind, verb: name === 'write' ? 'Wrote' : 'Edited', detail: text(path), code: true };
-  if (name === 'ls') return { kind, verb: 'Listed', detail: text(path || '.'), code: true };
-  if (kind === 'search') return { kind, verb: 'Searched', detail: squeeze([text(args.pattern || args.query || args.name), path ? `in ${text(path)}` : ''].filter(Boolean).join(' ')), code: true };
-  if (kind === 'agent') {
-    const tasks = listArg(args.tasks), chain = listArg(args.chain), agents = list => list.map(step => step?.agent).filter(Boolean);
-    if (tasks.length) return { kind, verb: `${tasks.length} agents at once`, detail: squeeze(agents(tasks).join(', ')) };
-    if (chain.length) return { kind, verb: `${chain.length} agents in turn`, detail: squeeze(agents(chain).join(' → ')) };
-    if (args.agent && args.task) return { kind, verb: pretty(args.agent), detail: text(args.task) };
-    return { kind, verb: 'Subagents', detail: squeeze([args.action, args.agent].filter(Boolean).join(' · ')) };
-  }
-  const target = path || args.url || args.query || args.pattern || args.command || args.name || args.task || args.prompt || args.message || args.taskId || '';
-  return { kind, verb: pretty(name), detail: squeeze([args.action, target && target !== args.action ? text(target) : ''].filter(Boolean).join(' · ')), code: kind === 'command' };
-}
 
 /** The line of a failed call's output that says what went wrong: the first that names a failure, else the first line. */
 export function toolTrouble(tool) {
@@ -87,15 +34,6 @@ export function duration(ms) {
   return `${Math.floor(seconds / 3600)}h ${String(Math.floor((seconds % 3600) / 60)).padStart(2, '0')}m`;
 }
 
-/** A long file path as its last two parts behind an ellipsis, so a step row shows the file and its folder. */
-export function shortPath(path, limit = 44) {
-  const text = String(path ?? '');
-  if (text.length <= limit) return text;
-  const parts = text.split('/').filter(Boolean);
-  const tail = parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : text;
-  return tail.length <= limit ? tail : `…${tail.slice(-(limit - 1))}`;
-}
-
 /** How long ago something happened, in the shortest words: `now`, `5 min ago`, `3 h ago`, `2 d ago`, then the date. */
 export function since(at, now = Date.now()) {
   if (!Number.isFinite(at)) return '';
@@ -108,6 +46,24 @@ export function since(at, now = Date.now()) {
 }
 
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export function toolLanes(tool) {
+  if (toolKind(tool.name) !== 'agent' || tool.args?.action) return [];
+  const args = tool.args ?? {}, parallel = listArg(args.tasks), chain = listArg(args.chain);
+  const entries = parallel.length ? parallel : chain.length ? chain : [args];
+  const requested = entries.slice(0, 12).flatMap((step, index) => {
+    const role = typeof (step?.role ?? args.role) === 'string' ? (step?.role ?? args.role).trim() : '';
+    const agent = typeof step?.agent === 'string' ? step.agent.trim() : '';
+    const task = typeof (step?.task ?? args.commonTask) === 'string' ? (step?.task ?? args.commonTask).trim().slice(0, 4000) : '';
+    if (!agent && !(task && tool.name === 'subagent')) return [];
+    const state = tool.status === 'error' ? 'error' : tool.lanes?.length === 0 ? 'queued' : tool.status === 'done' ? 'done'
+      : tool.startedAt && (!chain.length || index === 0) ? 'running' : 'queued';
+    return [{ index, agent: (agent || role || 'Subagent').slice(0, 120), ...(role && { role: role.slice(0, 120) }), state, steps: 0, task }];
+  });
+  if (!tool.lanes?.length) return requested;
+  const byIndex = new Map(requested.map(lane => [lane.index, lane]));
+  for (const lane of tool.lanes) byIndex.set(lane.index, { ...byIndex.get(lane.index), ...lane });
+  return [...byIndex.values()].sort((a, b) => a.index - b.index).slice(0, 12);
+}
 /** What a block of work came to: how many steps of each kind, how it ended and how long it took. */
 export function workSummary(steps, live = false) {
   const tools = steps.filter(step => step.kind === 'tool'), counts = {}, files = { read: new Set(), edit: new Set() };
@@ -131,7 +87,13 @@ export function workSummary(steps, live = false) {
   const last = tools.at(-1), failed = tools.filter(tool => tool.status === 'error').length;
   // A turn that is over cannot still be running a tool: that call was cut off.
   const state = live ? 'live' : tools.some(tool => tool.status === 'running') ? 'stopped' : last?.status === 'error' ? 'failed' : 'done';
-  return { tools: tools.length, failed, state, phrase: parts.map(part => part.text).join(', '), parts, ms: times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined, last };
+  const agents = new Map();
+  for (const tool of tools) for (const { agent, role } of toolLanes(tool)) {
+    const key = agent.toLowerCase();
+    if (!agents.has(key)) agents.set(key, { agent, role });
+  }
+  return { tools: tools.length, failed, state, phrase: parts.map(part => part.text).join(', '), parts, ms: times.length > 1 ? Math.max(...times) - Math.min(...times) : undefined, last,
+    agents: [...agents.values()].slice(0, 4), moreAgents: Math.max(0, agents.size - 4) };
 }
 
 /**
@@ -230,6 +192,7 @@ export function prependConversation(state, messages) {
     existing.name = tool.name || existing.name;
     existing.args = Object.keys(tool.args || {}).length ? tool.args : existing.args;
     if (existing.status === 'running' && tool.status !== 'running') { existing.status = tool.status; existing.output = tool.output; existing.images = tool.images; }
+    if (tool.lanes && (!existing.lanes || existing.status !== 'running')) existing.lanes = tool.lanes;
     existing.revision++; earlier.messages[index] = existing; merged.add(tool.callId);
   }
   state.messages = [...earlier.messages, ...state.messages.filter(m => m.kind !== 'tool' || !merged.has(m.callId))];
@@ -261,6 +224,7 @@ function appendMessage(state, message) {
   if (!message) return;
   if (message.role === 'toolResult') {
     const tool = ensureTool(state, message.toolCallId, message.toolName);
+    if (Array.isArray(message.lanes)) tool.lanes = message.lanes;
     tool.status = message.isError ? 'error' : 'done'; tool.output = messageText(message).slice(0, 16000); tool.images = imageParts(message); tool.revision++;
     if (Number.isFinite(message.timestamp)) tool.at ??= message.timestamp;
     return;
@@ -325,8 +289,16 @@ export function applyAgentEvent(state, event) {
       tool.name = event.toolName; tool.args = event.args; tool.startedAt = Date.now(); tool.revision++;
       break;
     }
+    case 'tool_execution_update': {
+      if (toolKind(event.toolName) !== 'agent' || !Array.isArray(event.lanes)) break;
+      const tool = ensureTool(state, event.toolCallId, event.toolName);
+      if (tool.status === 'running') { tool.lanes = event.lanes; tool.revision++; }
+      break;
+    }
     case 'tool_execution_end': {
       const tool = ensureTool(state, event.toolCallId, event.toolName);
+      if (Array.isArray(event.lanes)) tool.lanes = event.lanes;
+      else if (tool.lanes) tool.lanes = tool.lanes.map(lane => ['queued', 'running'].includes(lane.state) ? { ...lane, state: event.isError ? 'error' : 'done' } : lane);
       tool.status = event.isError ? 'error' : 'done'; tool.output = messageText(event.result).slice(0, 16000); tool.images = imageParts(event.result); tool.revision++;
       tool.at = Date.now();
       break;

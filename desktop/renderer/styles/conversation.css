@@ -201,8 +201,8 @@
 }
 
 .assistant-label img {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 20px;
   object-fit: contain;
 }
 
@@ -523,4 +523,42 @@
   .messages > .message.assistant {
     padding-left: 0;
   }
+}
+
+/* Closing status: the bold line an answer ends with. Green = you may close, crust = the rat is
+   still at work, blackberry = it is waiting for you. The icon and the words carry it too. */
+.message.assistant p.closing-status {
+  --status: var(--success);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  width: fit-content;
+  max-width: 100%;
+  margin-block: var(--s-4) var(--s-2);
+  padding: 10px 14px;
+  border: 1px solid color-mix(in oklch, var(--status) 48%, var(--bg));
+  border-radius: var(--r-m);
+  background: color-mix(in oklch, var(--status) 17%, var(--bg));
+  color: color-mix(in oklch, var(--status) 90%, var(--ink));
+  font-size: var(--t-l);
+  line-height: 1.45;
+}
+
+.message.assistant p.closing-status[data-status="wait"] {
+  --status: var(--crust);
+}
+
+.message.assistant p.closing-status[data-status="turn"] {
+  --status: var(--accent);
+}
+
+.closing-status > svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  stroke-width: 2.25;
+}
+
+.closing-status > strong {
+  font-weight: 700;
 }

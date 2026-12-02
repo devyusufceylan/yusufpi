@@ -1,4 +1,62 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { shortPath, toolKind, toolLine } from './desktop-tool-line.js';
+
+const MAX_LANES = 12;
+const isSubagent = name => typeof name === 'string' && name.startsWith('subagent');
+const laneText = value => typeof value === 'string' ? value.trim().slice(0, 120) || undefined : undefined;
+const laneNumber = value => Number.isFinite(value) && value >= 0 ? value : undefined;
+
+function projectLanes(details, final, isError) {
+    const children = new Map();
+    const add = (row, position, field) => {
+        if (!row || typeof row !== 'object') return;
+        const index = Number.isSafeInteger(row.index) && row.index >= 0 ? row.index : position;
+        if (!children.has(index)) children.set(index, {});
+        children.get(index)[field] = row;
+    };
+    if (Array.isArray(details?.results)) details.results.slice(0, MAX_LANES).forEach((row, i) => add(row, i, 'result'));
+    if (Array.isArray(details?.progress)) details.progress.slice(0, MAX_LANES).forEach((row, i) => add(row, i, 'progress'));
+    const lanes = [];
+    for (const [index, { result, progress = result?.progress }] of [...children].sort(([a], [b]) => a - b)) {
+        const agent = laneText(result?.agent) ?? laneText(progress?.agent);
+        if (!agent) continue;
+        const status = final ? result?.status ?? progress?.status : progress?.status ?? result?.status;
+        const failed = ['failed', 'stopped', 'paused'].includes(status) || result?.timedOut || result?.stopped || (final && (Number.isFinite(result?.exitCode) ? result.exitCode !== 0 : isError));
+        const state = failed ? 'error' : status === 'detached' || result?.detached ? 'queued'
+            : final || status === 'completed' ? 'done' : status === 'pending' ? 'queued' : 'running';
+        const tool = state === 'running' || state === 'error' ? laneText(progress?.failedTool ?? progress?.currentTool) : undefined;
+        const kind = toolKind(tool);
+        const path = typeof progress?.currentPath === 'string' ? shortPath(progress.currentPath) : undefined;
+        const command = kind === 'command' && typeof progress?.currentToolArgs === 'string' ? progress.currentToolArgs.slice(0, 120) : undefined;
+        const toolDetail = tool && (path || command) ? laneText(toolLine({ name: tool, args: { path, command } }).detail) : undefined;
+        const role = laneText(result?.role), model = laneText(progress?.model) ?? laneText(result?.model);
+        const usage = result?.usage;
+        const tokens = laneNumber(progress?.tokens) ?? laneNumber(usage?.input + usage?.output);
+        const cost = laneNumber(usage?.cost), ms = laneNumber(progress?.durationMs);
+        const steps = laneNumber(progress?.toolCount) ?? (Array.isArray(result?.toolCalls) ? result.toolCalls.length : 0);
+        lanes.push({ index, agent, ...(role && { role }), ...(model && { model }), state,
+            ...(tool && { tool }), ...(toolDetail && { toolDetail }), steps,
+            ...(tokens !== undefined && { tokens }), ...(cost !== undefined && { cost }), ...(ms !== undefined && { ms }) });
+        if (lanes.length >= MAX_LANES) break;
+    }
+    // Async launch receipts finish the parent tool, not the children.
+    return lanes.length || final && typeof details?.asyncId === 'string' ? lanes : undefined;
+}
+
+export function createDesktopEventProjector(now = Date.now) {
+    const lastUpdate = new Map();
+    return event => {
+        if (event.type === 'agent_start' || event.type === 'agent_end') lastUpdate.clear();
+        if (event.type === 'tool_execution_end') lastUpdate.delete(event.toolCallId);
+        if (event.type !== 'tool_execution_update') return desktopEvent(event);
+        if (!isSubagent(event.toolName) || typeof event.toolCallId !== 'string') return undefined;
+        const time = now(), last = lastUpdate.get(event.toolCallId);
+        if (last !== undefined && time - last < 300) return undefined;
+        const projected = desktopEvent(event);
+        if (projected) lastUpdate.set(event.toolCallId, time);
+        return projected;
+    };
+}
 
 // Desktop previews never alter the authoritative messages sent to the model or
 // saved in JSONL. Keep wire records bounded, including image-heavy history.
@@ -51,6 +109,10 @@ export function desktopMessage(message, budget = { remaining: 8 * 1024 * 1024 })
     }
     const details = activityDetails(message.customType, message.details);
     if (details) preview.details = details;
+    if (message.role === 'toolResult' && isSubagent(message.toolName)) {
+        const lanes = projectLanes(message.details, true, message.isError);
+        if (lanes) preview.lanes = lanes;
+    }
     if (typeof message.content === 'string') preview.content = clip(message.content, 32_000);
     else {
     let remaining = Math.min(budget.remaining, 4 * 1024 * 1024);
@@ -66,7 +128,7 @@ export function desktopMessage(message, budget = { remaining: 8 * 1024 * 1024 })
             }
         }
         else if (part.type === 'thinking') projected = { type: 'thinking', thinking: clip(part.thinking, THINKING_PREVIEW_CHARACTERS) };
-        else if (part.type === 'toolCall') projected = { type: 'toolCall', id: part.id, name: part.name, arguments: desktopArguments(part.arguments) };
+        else if (part.type === 'toolCall') projected = { type: 'toolCall', id: part.id, name: part.name, arguments: desktopArguments(part.arguments, part.name) };
         else projected = { type: 'text', text: clip(part.text ?? '', message.role === 'toolResult' ? 16_000 : ASSISTANT_TEXT_PREVIEW_CHARACTERS) };
         let bytes = Buffer.byteLength(JSON.stringify(projected));
         if (bytes > remaining) {
@@ -80,10 +142,16 @@ export function desktopMessage(message, budget = { remaining: 8 * 1024 * 1024 })
     }
     return preview;
 }
-export function desktopArguments(args) {
+export function desktopArguments(args, toolName) {
     if (!args || typeof args !== 'object') return {};
     const preview = {};
     for (const [key, value] of Object.entries(args).slice(0, 24)) {
+        if (isSubagent(toolName) && (key === 'tasks' || key === 'chain') && Array.isArray(value)) {
+            preview[key] = value.slice(0, MAX_LANES).map(step => ({
+                agent: laneText(step?.agent), role: laneText(step?.role), task: typeof step?.task === 'string' ? step.task.slice(0, 400) : undefined,
+            }));
+            continue;
+        }
         const text = typeof value === 'string' ? value : JSON.stringify(value);
         preview[key] = clip(text, 4000);
     }
@@ -134,7 +202,11 @@ export function desktopSessionHistory(manager, { limit = 80, before, anchor } = 
     return { ...page, anchor: page.hasMore ? historyAnchor(cache.scope, records[page.before]) : undefined, goal: before === undefined ? goal : undefined };
 }
 export function desktopEvent(event) {
-    if (event.type === 'tool_execution_update') return undefined;
+    if (event.type === 'tool_execution_update') {
+        if (!isSubagent(event.toolName) || typeof event.toolCallId !== 'string') return undefined;
+        const lanes = projectLanes(event.partialResult?.details, false, false);
+        return lanes ? { type: event.type, toolCallId: event.toolCallId, toolName: event.toolName, lanes } : undefined;
+    }
     // Execution end already carries the provisional result. The final message
     // end can change it through extensions, so that event still goes out.
     if (event.type === 'message_start' && event.message?.role === 'toolResult') return undefined;
@@ -148,11 +220,12 @@ export function desktopEvent(event) {
             : event.message;
         return { ...event, message: desktopMessage(message) };
     }
-    if (event.type === 'tool_execution_start') return { ...event, args: desktopArguments(event.args) };
+    if (event.type === 'tool_execution_start') return { ...event, args: desktopArguments(event.args, event.toolName) };
     if (event.type === 'tool_execution_end') {
         const budget = { remaining: PENDING_TOOL_PREVIEW_BYTES };
         const result = desktopMessage({ ...event.result, role: 'toolResult' }, budget);
-        const projected = { ...event, result };
+        const lanes = isSubagent(event.toolName) ? projectLanes(event.result?.details, true, event.isError) : undefined;
+        const projected = { ...event, result, ...(lanes && { lanes }) };
         // Reuse the byte count from projection. The observer receives this same
         // object after publication, and serialization leaves the symbol out.
         const bytes = typeof result.content === 'string' ? Buffer.byteLength(JSON.stringify(result.content))
@@ -206,7 +279,7 @@ export function createDesktopStreamingPreview() {
                 while (pendingTools.size >= PENDING_TOOL_PREVIEW_COUNT || pendingToolBytes + bytes > PENDING_TOOL_PREVIEW_BYTES) {
                     forgetTool(pendingTools.keys().next().value);
                 }
-                const message = { role: 'toolResult', toolCallId, toolName, isError: Boolean(event.isError), timestamp: Date.now(), content };
+                const message = { role: 'toolResult', toolCallId, toolName, isError: Boolean(event.isError), timestamp: Date.now(), content, ...(event.lanes && { lanes: event.lanes }) };
                 pendingTools.set(toolCallId, { message, bytes });
                 pendingToolBytes += bytes;
                 return;
