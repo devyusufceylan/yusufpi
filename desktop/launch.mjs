@@ -46,16 +46,16 @@ export function electronSandboxArgs(electronPath) {
 export function workerCommand({ agentDir, node, args, platform = process.platform, exists = fs.existsSync }) {
   if (platform !== 'linux') {
     // No flock outside Linux: the Node launcher holds the session lease instead of the bash one.
-    const launcher = (platform === 'win32' ? path.win32 : path).join(agentDir, 'scripts', 'pi-launch.mjs');
+    const launcher = (platform === 'win32' ? path.win32 : path.posix).join(agentDir, 'scripts', 'pi-launch.mjs');
     return exists(launcher) ? { command: node, args: [launcher, ...args] } : { command: node, args };
   }
-  const launcher = path.join(agentDir, 'scripts/pi-launch.sh');
+  const launcher = path.posix.join(agentDir, 'scripts/pi-launch.sh');
   return exists(launcher) ? { command: '/bin/bash', args: [launcher, node, ...args] } : { command: node, args };
 }
 
 /** The install's launcher, which child sessions (subagents) start through PI_SUBAGENT_PI_BINARY. */
 export function installedLauncher(agentDir, platform = process.platform) {
-  return platform === 'win32' ? path.win32.join(agentDir, 'bin', 'yunuspi.cmd') : path.join(agentDir, 'bin/yunuspi');
+  return platform === 'win32' ? path.win32.join(agentDir, 'bin', 'yunuspi.cmd') : path.posix.join(agentDir, 'bin/yunuspi');
 }
 
 export function launchDesktop(args = []) {
