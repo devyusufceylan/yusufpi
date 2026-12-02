@@ -9,6 +9,7 @@ import { modelsAreEqual } from "@yunuspi/ai";
 import { setCapabilityOverrides } from "@yunuspi/tui";
 import chalk from "chalk";
 import { normalizeSessionName, parseArgs, printHelp } from "./cli/args.js";
+import { emptyLaunchHint } from "./cli/empty-launch.js";
 import { checkProviderAuth, createAuthCheckModelRuntime, getProviderCredential, } from "./cli/auth-check.js";
 import { AuthCommandError, getAuthCommandName, getAuthCommandUsage, isAuthCommandHelp, parseAuthCommand, printAuthCommandHelp, validateAuthCommandArgs, } from "./cli/auth-command.js";
 import { resolveCredentialForPrint } from "./cli/credential-print.js";
@@ -816,6 +817,11 @@ export async function main(args, options) {
         await interactiveMode.run();
     }
     else {
+        const hint = emptyLaunchHint({ appMode, hasPrompt: initialMessage !== undefined || parsed.messages.length > 0, stdinIsTTY: process.stdin.isTTY === true });
+        if (hint) {
+            console.error(hint);
+            process.exit(2);
+        }
         printTimings();
         const { runPrintMode } = await import('./modes/print-mode.js');
         const exitCode = await runPrintMode(runtime, {
