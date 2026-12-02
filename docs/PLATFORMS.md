@@ -2,13 +2,20 @@
 
 The complete harness targets Linux with Bash and GNU utilities. The portable installer uses Node.js, relative dependency links, and atomic installation. This does not make every extension or background service portable.
 
-| Host | Recommended environment | Status |
-| --- | --- | --- |
-| Linux | Ubuntu 24.04 or later, Node.js 24+ | Primary implementation; focused automated tests run on Linux |
-| Windows 11 | WSL2 Ubuntu, Node installed inside Ubuntu | Linux compatibility route; no native Windows validation |
-| macOS Intel or Apple Silicon | Ubuntu Linux virtual machine matching the host CPU | Linux compatibility route; no macOS VM hardware validation |
-| Windows 10 or 11, native | Git for Windows and Node.js 24+ | Install, launch and a keyless agent run are checked on the Windows runner in CI; commands run without the Linux sandbox |
-| Native macOS | Optional development experimentation | Not full parity: `/proc`, GNU `flock`, systemd and some command flags are Linux-specific |
+Three words are kept apart on this page. **Implemented** means the code path exists. **Built** means the owned core and the dependencies build on that system in CI. **Runtime-tested** means the installed harness was started there and did real work in CI.
+
+| System | Implemented | Built | Runtime-tested in CI |
+| --- | --- | --- | --- |
+| Linux x86_64 (Ubuntu 24.04 or later) | Yes, the full harness | Yes | Yes: the whole test suite, the installer smoke run and the desktop end-to-end run |
+| Windows 10 or 11, x64 | Yes, without a command sandbox | Yes | Platform tests, install, launch, a keyless agent run that uses the shell and read tools, and a desktop window that boots |
+| Windows 11 on Arm (arm64) | Yes, the same code as x64 | Yes | Platform tests, install, launch, the keyless agent run, and a check that the installed Electron is the arm64 build. The desktop window is not booted there |
+| macOS on Intel (x86_64) | Yes, with a Seatbelt write guard | Yes | Platform tests including the write guard on a real Mac, install, launch, the keyless agent run, the native Electron check and a desktop window that boots |
+| macOS on Apple Silicon (arm64) | Yes, the same code as Intel | Yes | The same checks as Intel, on an Apple Silicon runner |
+| Linux arm64 | Not checked | No | No |
+
+No platform has been tested with a paid model in CI: the agent run uses a local keyless fixture model. Windows and macOS are checked on GitHub's hosted runners only (`windows-latest`, `windows-11-arm`, `macos-15-intel`, `macos-15`), not on older releases of either system. Nothing is signed or notarized, and there is no installer package or `.app` bundle: every platform installs from a source checkout with Node.js, and the desktop runs the Electron build that npm downloads for the machine's architecture.
+
+WSL2 on Windows and an Ubuntu virtual machine on a Mac remain the way to get the complete Linux harness, sandbox included, on those machines.
 
 ## Native Windows
 
@@ -27,6 +34,19 @@ What differs from Linux:
 In an administrator PowerShell window, run `wsl --install -d Ubuntu`, reboot if requested, then open Ubuntu and create your Linux user. Run every command in INSTALL.md inside Ubuntu. Clone into `~/src/yunuspi` inside the Linux filesystem; avoid `/mnt/c` for the working harness, dependency installation and session files. Install Node inside WSL rather than reusing a Windows executable. Windows credentials and Linux credentials are separate; configure keys inside Ubuntu.
 
 Interactive usage does not require systemd. The optional `sandbox_run` capability requires a running systemd user manager and delegated cgroup v2 memory, PIDs and CPU controllers; WSL2 must have systemd enabled for it. Optional Linux user services require a WSL installation with systemd enabled. The public installer does not install services, enable boot tasks or change system settings. Closing or shutting down WSL stops its processes.
+
+## Native macOS
+
+Install Node.js 24 or later (for example with Homebrew) and follow the Linux lines in [INSTALL.md](INSTALL.md). The installer writes `yunuspi` and `pi` launchers that start sessions through Node, and the desktop uses Electron's native build for Intel or Apple Silicon.
+
+What differs from Linux:
+
+- **A write guard, not a sandbox.** Commands run under the system's Seatbelt (`sandbox-exec`) with a profile that denies writing, linking and removing inside the harness folder and the other protected folders. Reading, the network and every other folder stay open, as on Linux. Linux adds a private process namespace and ends a command when its parent dies; macOS does not. If `sandbox-exec` is missing, guarded commands are refused.
+- **Linux-only tools.** `sandbox_run` and desktop control (`computer_use`) need Linux and say so when called. The pinned portable Blender is a Linux build: install Blender yourself and set `YUNUSPI_BLENDER`.
+- **No app bundle.** The desktop starts from the command line with `yunuspi --gui`. It has no Dock icon of its own, no signature and no notarization, so Gatekeeper may ask about Electron on first start.
+- **No background services.** The cleanup timer and the other systemd units are Linux-only.
+
+`yunuspi doctor` reports the isolation state and the optional programs with their `brew` lines.
 
 ## macOS with a Linux VM
 

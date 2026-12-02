@@ -1,6 +1,6 @@
 # Install a public release
 
-Use Linux, Windows 10 or 11 (natively, or with WSL2 Ubuntu), or an Ubuntu VM on macOS; see [platform details](PLATFORMS.md). This source distribution owns the YunusPi core and its maintained extensions. Pi 0.85.1 is the historical fork origin; upstream releases never control installation or updates. Quit the desktop and stop all workers before replacing an installation.
+Use Linux, Windows 10 or 11 (natively, or with WSL2 Ubuntu), or macOS on Intel or Apple Silicon (natively, or with an Ubuntu VM); see [what is tested on each system](PLATFORMS.md). This source distribution owns the YunusPi core and its maintained extensions. Pi 0.85.1 is the historical fork origin; upstream releases never control installation or updates. Quit the desktop and stop all workers before replacing an installation.
 
 ## Prerequisites
 

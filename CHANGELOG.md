@@ -4,6 +4,8 @@
 - `pyright` and `markdownlint` run in the background on Markdown and Python edits and report at the end of the turn; the turn waits up to eight seconds. `PI_LENS_SLOW_RUNNERS=blocking` waits for them inside the edit result.
 - The desktop dock has one status line for what is happening now: thinking, writing, running a tool, waiting for you, retrying with a countdown and the attempt number, making room in context, or paused. A finished turn reads Done, Stopped, Interrupted or Failed; Stopped and Interrupted used to look the same, and a worker failure stays visible beside an interrupted turn. Each running tool shows a live timer.
 - An estimated cost keeps its `~` and says "estimated" in its tooltip; a measured one does not. A model change recorded by the session, for example with `/model`, leaves a one-line notice in the conversation. Looping animations stop while the window is hidden, and the one-second timer runs only while something is live.
+- YunusPi installs and runs natively on macOS, on Intel and on Apple Silicon: a Node launcher, a Seatbelt guard that keeps commands from writing into the harness folder, browser sessions, and `yunuspi doctor` with Homebrew lines. Both architectures are checked on GitHub's Mac runners. Nothing is signed or notarized and there is no app bundle.
+- Windows on Arm is checked in CI beside x64. The desktop no longer builds a broken worker path on Windows, and a stale catalog lock is recovered on systems without `flock`.
 - Every CI job that keeps a log prints its last lines when a step fails. The desktop job caches the Electron distribution by its locked version. Job timeouts are shorter.
 
 ## 0.63.0 — A map of YunusPi inside the desktop, a new rat, and worker lanes

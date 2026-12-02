@@ -8,7 +8,7 @@ Keep credentials and deployment/account examples generic. Provider names and pub
 
 Preserve the user's live credentials when preparing public source changes.
 
-State tested platform support accurately. Linux is the full target; Windows 10 and 11 install natively and also support WSL2, and macOS can use a Linux VM. Do not claim full desktop parity or successful model inference from static checks or catalog presence.
+State tested platform support accurately. Linux is the full target; Windows 10 and 11 and macOS (Intel and Apple Silicon) install natively with the limits listed in docs/PLATFORMS.md, and WSL2 or a Linux VM gives them the full harness. Do not claim full desktop parity or successful model inference from static checks or catalog presence.
 
 Before a substantial task phase, match the next decision to available tools and read the clearly applicable `SKILL.md`. Open a linked example when it helps and adapt it to the task. Read the current source before editing, including changes from concurrent writers. Use focused checks that exercise the changed behavior. User instructions, tool contracts and safety boundaries take precedence over guides.
 
