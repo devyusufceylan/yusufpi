@@ -1,3 +1,9 @@
+## Unreleased
+
+- A tool call writes a start marker before it runs, and each result in a parallel batch is saved as soon as that tool finishes. A turn that stops part way through is rebuilt from those records: a call that started may have taken effect and needs a check, a call that never started can be retried, and an older session without markers reports an unknown outcome. The first prompt is saved when it is sent.
+- `pyright` and `markdownlint` run in the background on Markdown and Python edits and report at the end of the turn; the turn waits up to eight seconds. `PI_LENS_SLOW_RUNNERS=blocking` waits for them inside the edit result.
+- Every CI job that keeps a log prints its last lines when a step fails. The desktop job caches the Electron distribution by its locked version. Job timeouts are shorter.
+
 ## 0.63.0 — A map of YunusPi inside the desktop, a new rat, and worker lanes
 
 - The desktop has an Architecture view, "How YunusPi works": the agent loop as a pie with every extension on its crust, a twelve-step walk through one request, the desktop and command-line front ends layered over the core packages, and the processes with the Linux and Windows differences. Open it from the sidebar, with `Ctrl+Shift+A` or with `/architecture`.

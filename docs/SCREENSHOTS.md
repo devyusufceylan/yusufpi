@@ -6,6 +6,7 @@ These images were generated specifically for this public repository from synthet
 | --- | --- |
 | `metrics-demo.png` | Native `buildSessionReport` and `createMetricsPanel` output, rendered as terminal text in Chromium. Synthetic rate-limit failures, one timed-out child, and repeated source-inspection results. The image labels itself as a demonstration. |
 | `graph-demo.png` | The actual local project-intelligence browser viewer, seeded with a synthetic storefront dependency graph. |
+| `architecture.png` | The desktop Architecture view with no extension selected: the agent loop drawn as a pie, its extensions on the crust and the unselected map. |
 
 The capture implementation is [scripts/capture-demos.mjs](../scripts/capture-demos.mjs). It uses an installed harness with Playwright and Chromium, creates a temporary graph database, captures the views, and stops the demo server. It never opens a live session or project store.
 
