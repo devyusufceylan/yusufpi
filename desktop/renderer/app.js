@@ -41,7 +41,9 @@ const costText = stats => {
   const label = /^\$~?-/.test(rawLabel) || Number(stats.cost) < 0 || Number(stats.cost?.total) < 0 || Number(stats.totalCost) < 0 ? '$0.00' : rawLabel;
   if (label.startsWith('sub')) return `subscription${label.includes('+?') ? ', some cost unknown' : ''}`;
   if (label === '$?') return 'cost unknown';
-  return `${label.replace(' (sub)', ' incl. subscription').replace('+?', ' + unknown')} total`;
+  // "$~0.002000" reads as "~$0.0020": the tilde leads, and the figure keeps at most four decimals.
+  const figure = label.replace(/^\$(~?)(\d+)\.(\d+)/, (_, tilde, whole, decimals) => `${tilde}$${decimals.length > 4 ? Number(`${whole}.${decimals}`).toFixed(4) : `${whole}.${decimals}`}`);
+  return `${figure.replace(' (sub)', ' incl. subscription').replace('+?', ' + unknown')} total`;
 };
 const tryAction = task => Promise.resolve().then(task).catch(error => toast(safeError(error), 'error'));
 const warming = new Set();
@@ -198,14 +200,17 @@ function renderChrome() {
   $('thinking-button').dataset.steps = String(THINKING_STEPS[thinking] ?? (thinking && thinking !== 'off' ? 2 : 0));
   $('thinking-button').title = thinking ? `Thinking level: ${thinking}. Choose another` : 'Thinking level';
   $('thinking-button').classList.toggle('enabled', Boolean(thinking && thinking !== 'off'));
+  // The chip beside the title takes its word from the dock's status line: a turn that waits for the person or
+  // for a retry is not "Working".
+  renderTurnLine();
   const status = state?.error ? 'error' : busy ? 'working' : opening ? 'connecting' : runtime ? 'ready' : '';
+  const asking = turnLine?.kind === 'waiting', retrying = busy && turnLine?.kind === 'retrying';
   $('connection').dataset.status = status;
-  $('connection').querySelector('i').dataset.mark = { error: 'attention', working: 'running', connecting: 'running', ready: 'ready' }[status] || 'closed';
-  $('connection').querySelector('span').textContent = { error: 'Needs attention', working: 'Working', connecting: 'Connecting…', ready: 'Ready' }[status] || 'Local workspace';
+  $('connection').querySelector('i').dataset.mark = asking ? 'ready' : { error: 'attention', working: 'running', connecting: 'running', ready: 'ready' }[status] || 'closed';
+  $('connection').querySelector('span').textContent = asking ? 'Waiting for you' : retrying ? 'Retrying' : { error: 'Needs attention', working: 'Working', connecting: 'Connecting…', ready: 'Ready' }[status] || 'Local workspace';
   const turnStatus = $('turn-status');
   turnStatus.hidden = !busy;
   motion.setWorking(turnStatus, busy ? `${activeId}:${state?.turnStarted ?? ''}` : null);
-  renderTurnLine();
   motion.watchWelcome($('welcome'));
   renderGoal();
   const error = state?.error || '';
@@ -344,7 +349,7 @@ function drawTurnLine() {
   $('turn-line').dataset.kind = line?.kind ?? '';
   $('turn-mark').dataset.state = line?.kind ?? '';
   $('turn-text').textContent = line?.text ?? '';
-  $('turn-detail').textContent = line?.detail ? `· ${line.detail}` : '';
+  $('turn-detail').textContent = line?.detail ?? '';
   $('continue-turn').hidden = !line?.action;
   $('turn-line-body').removeAttribute('data-fading');
   paintTurnLine();
@@ -835,7 +840,7 @@ async function updateLens() {
 function closeModal(cancelled = true) {
   clearTimeout(modalTimer); modalTimer = null;
   const cancel = modalCancel; modalCancel = null; modalOwner = null; modelsRefresh = null;
-  renderTurnLine();
+  renderChrome();
   $('dialog').classList.remove('wide', 'settings');
   if ($('dialog').open) $('dialog').close();
   $('dialog-content').replaceChildren();
@@ -1457,7 +1462,7 @@ function showNextExtension() {
     }
   }, () => respond({ cancelled: true }));
   modalOwner = { sessionId, requestId: event.id };
-  renderTurnLine();
+  renderChrome();
   if (event.timeout) modalTimer = setTimeout(() => { if (modalOwner?.requestId === event.id && $('dialog').open) closeModal(); }, Math.min(event.timeout, 2_147_483_647));
 }
 function extensionRequest(sessionId, event, sequence) {
@@ -1476,7 +1481,7 @@ function extensionRequest(sessionId, event, sequence) {
   }
   if (event.method === 'setStatus') {
     if (event.statusText) view.widgets.set(event.statusKey, event.statusText); else view.widgets.delete(event.statusKey);
-    if (event.statusKey === 'goal' && sessionId === activeId) renderGoal();
+    if (event.statusKey === 'goal' && sessionId === activeId) { renderGoal(); renderTurnLine(); }
     return;
   }
   if (event.method === 'set_editor_text') { setEditorDraft(sessionId, event.text || ''); return; }

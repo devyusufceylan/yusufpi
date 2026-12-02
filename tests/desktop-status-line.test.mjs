@@ -58,6 +58,11 @@ test('a turn that ended is Done, Stopped or Failed, and a stored interruption ke
   assert.equal(line(idle, { session: { turnState: 'interrupted' }, opening: true }).text, 'Resuming');
   assert.equal(line(idle), null);
   assert.equal(line(idle, { goalPaused: true }).text, 'Paused');
+  const finished = createConversation(); finished.ended = 'done'; finished.turnStarted = 1; finished.turnEnded = 2;
+  assert.equal(line(finished).text, 'Done');
+  assert.equal(line(finished, { goalPaused: true }).text, 'Paused', 'a paused goal ranks above Done');
+  finished.ended = 'stopped';
+  assert.equal(line(finished, { goalPaused: true }).text, 'Paused', 'and above Stopped');
 });
 
 test('a provider error is cut to the few words that say why', () => {

@@ -46,10 +46,10 @@ export function describeTurn({ state, session, busy = false, opening = false, wa
     if (reason === 'failed') return { kind: 'failed', text: 'Failed', detail: shortReason(detail), action: true };
     return { kind: 'interrupted', text: 'Interrupted', action: true };
   }
+  if (goalPaused) return { kind: 'paused', text: 'Paused' };
   if (state?.ended === 'failed') return { kind: 'failed', text: 'Failed', detail: shortReason(state.error) };
   if (state?.ended === 'stopped') return { kind: 'stopped', text: 'Stopped' };
   if (state?.ended === 'done') return { kind: 'done', text: 'Done', took: state.turnEnded - state.turnStarted };
-  if (goalPaused) return { kind: 'paused', text: 'Paused' };
   return null;
 }
 

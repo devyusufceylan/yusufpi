@@ -786,6 +786,9 @@
   text-overflow: ellipsis;
 }
 
+/* The dot sits one flex gap from the words on both sides. */
+.turn-detail::before { content: "·"; margin-right: var(--s-2); }
+
 .turn-line .quiet-button {
   flex: none;
   color: var(--accent);
