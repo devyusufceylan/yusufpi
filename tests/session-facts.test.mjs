@@ -659,3 +659,28 @@ test('without a ChatGPT login the line stays quiet even when the team names a su
 	assert.doesNotMatch(first.message.content, /GPT quota/);
 	assert.equal(requests.length, 0);
 });
+
+test('a demand steered into a running run gets its guides once, and only the ones not named yet', async (t) => {
+	const skills = [
+		{ name: 'motion-graphics-production', description: 'Produce timed motion graphics for video, including title sequences, kinetic typography and explainers.', filePath: '/fixture/skills/motion-graphics-production/SKILL.md' },
+		{ name: 'database-migration', description: 'Plan schema migrations for a relational database, with rollback and backfill steps.', filePath: '/fixture/skills/database-migration/SKILL.md' },
+	];
+	const f = fixture(t, { entries: [assistantEntry()] });
+	registerSessionFacts(f.pi);
+	await f.emit('input', { type: 'input', text: 'Plan the database schema migration with a rollback.', source: 'interactive' });
+	const [reply] = await f.emit('before_agent_start', { type: 'before_agent_start', prompt: 'Plan the database schema migration with a rollback.', systemPrompt: 'BASE', systemPromptOptions: { skills } });
+	assert.match(reply.message.content, /database-migration/);
+	const steer = async (text) => {
+		const before = f.sent.length;
+		await f.emit('input', { type: 'input', text, source: 'interactive', streamingBehavior: 'steer' });
+		return f.sent.slice(before);
+	};
+	const added = await steer('also make a motion graphics video with kinetic typography for the launch');
+	assert.equal(added.length, 1);
+	assert.deepEqual({ customType: added[0].message.customType, display: added[0].message.display, options: added[0].options }, { customType: 'session-steer-guides', display: false, options: { deliverAs: 'steer' } });
+	assert.match(added[0].message.content, /^Guides that match what the user just added .*motion-graphics-production: .*\(\/fixture\/skills\/motion-graphics-production\/SKILL\.md\)$/);
+	assert.doesNotMatch(added[0].message.content, /database-migration/);
+	assert.equal((await steer('and the motion graphics video needs kinetic typography in the intro too')).length, 0, 'a guide is named once');
+	assert.equal((await steer('also the database schema migration needs a backfill')).length, 0, 'the guide the run started with is not repeated');
+	assert.equal((await steer('ok thanks')).length, 0, 'a steer with no subject sends nothing');
+});

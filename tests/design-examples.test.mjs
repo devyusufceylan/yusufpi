@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 process.env.PI_JEV = 'off';
 const root = path.resolve(import.meta.dirname, '..');
 const {
-  designExamplesLineFor, designScaleMemory, exampleCandidates, uncommonReferencesFor, pickExampleLine, DESIGN_EXAMPLES_TIMEOUT_MS,
+  designExamplesLineFor, designScaleMemory, exampleCandidates, uncommonReferencesFor, pickExampleLine, scaleFromWording, steerNoteText, DESIGN_EXAMPLES_TIMEOUT_MS,
 } = await import(pathToFileURL(path.join(root, 'agent/extensions/session-facts.ts')).href);
 
 const skills = (names) => ({
@@ -221,4 +221,33 @@ test('a goal kickoff gets examples only when the goal itself is visual work', as
   const line = await designExamplesLineFor({ ...installed, prompt: kickoff('redesign the landing page') }, judge);
   assert.match(line, /^Examples for this request: /);
   assert.equal(calls, 1);
+});
+
+test('the wording sets the scale when the judge gives none', async () => {
+  assert.equal(scaleFromWording('completely renovate the UI of the dashboard'), 'redesign');
+  assert.equal(scaleFromWording('Redesign the settings page'), 'redesign');
+  assert.equal(scaleFromWording('make the landing page much better'), 'redesign');
+  assert.equal(scaleFromWording('ana sayfayı baştan tasarla'), 'redesign');
+  assert.equal(scaleFromWording('improve the pricing page'), 'improve');
+  assert.equal(scaleFromWording('polish the header and clean up the spacing'), 'polish');
+  assert.equal(scaleFromWording('completely fix the footer link'), undefined, 'a fix is not a redesign because it is complete');
+  assert.equal(scaleFromWording(VISUAL), undefined);
+  assert.equal(scaleFromWording('The sync is slow. Make the backend much better. Then fix the header of the page.'), undefined, 'the scale word has to be about the design');
+  assert.equal(scaleFromWording('fix all bugs, look at the UI UX make it stunning, a polished result'), 'redesign');
+  assert.equal(scaleFromWording('a polished pricing page'), undefined, 'an adjective is not an instruction');
+
+  const REDESIGN = 'Completely redesign the landing page of the bakery site';
+  const offline = async () => ({ ok: false, skipped: 'timeout' });
+  const line = await designExamplesLineFor({ ...installed, prompt: REDESIGN }, offline);
+  assert.match(line, /Change scale the request implies: redesign/, 'a silent judge does not turn a redesign into the default');
+  assert.match(line, /The safe, familiar page is the failure here/);
+
+  const judged = await pickExampleLine(exampleCandidates(installed, 'Improve the landing page of the bakery site'), 'Improve the landing page of the bakery site', offline);
+  assert.match(judged, /Change scale the request implies: improve/);
+});
+
+test('the steer note names guides and a raised scale, and is empty with neither', () => {
+  assert.equal(steerNoteText([]), '');
+  assert.equal(steerNoteText([], 'redesign'), `Change scale the added words imply: redesign (${EXAMPLE_SCALE_DESCRIPTIONS.redesign}).`);
+  assert.match(steerNoteText([{ name: 'ui-design', description: 'Pages and screens.', file: '/x/SKILL.md' }]), /^Guides that match what the user just added .*ui-design: Pages and screens\. \(\/x\/SKILL\.md\)$/);
 });

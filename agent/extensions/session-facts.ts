@@ -58,6 +58,7 @@ interface SubagentSpan extends PaceSubagent {
 const CUSTOM_TYPE = "session-facts";
 const BUDGET_NOTE_TYPE = "run-budget";
 const HURRY_NOTE_TYPE = "session-hurry";
+const STEER_NOTE_TYPE = "session-steer-guides";
 /** Events further apart than this are idle time, not run time. */
 const GAP_MS = 10 * 60_000;
 /** All local commands behind the Where line share this budget. */
@@ -302,6 +303,19 @@ function matchingGuidesFor(event: any): CatalogSkill[] {
 	}
 }
 
+/**
+ * The note for a message steered into a running agent: the guides that fit the
+ * added words and were not named to this session yet, and the design scale
+ * when the words raise it. A steer gets no facts line, so without this a
+ * demand added mid-run was the only one worked without its guides.
+ */
+export function steerNoteText(guides: readonly CatalogSkill[], scale?: ExampleScale): string {
+	const parts: string[] = [];
+	if (guides.length) parts.push(`Guides that match what the user just added (read the ones that bear on it before working on that part): ${guides.map(guideText).join("; ")}`);
+	if (scale) parts.push(`Change scale the added words imply: ${scale} (${EXAMPLE_SCALE_DESCRIPTIONS[scale]}).`);
+	return parts.join("\n");
+}
+
 /** The example pick may take this long; a slow judge falls back to the static pick. */
 export const DESIGN_EXAMPLES_TIMEOUT_MS = 3_500;
 const MAX_EXAMPLE_CANDIDATES = 12;
@@ -417,6 +431,25 @@ const KEEP_DESIGN_ASKED: readonly RegExp[] = [
 ];
 
 /**
+ * The scale the user's own wording sets, by the rule the working notes give the
+ * model: "redesign", "from scratch" or a big, complete improvement is the
+ * boldest; "improve" and "better design" bring visible gains; "polish", "clean
+ * up" and "tidy" keep layout and palette. It stands in when the judge gives no
+ * scale, so a slow judge cannot turn a redesign into the default.
+ */
+const WORDING_SCALES: ReadonlyArray<[ExampleScale, RegExp]> = [
+	["redesign", /\b(?:re-?design\w*|from scratch|overhaul\w*|revamp\w*|renovat\w+|remake|remade|(?:big|huge|massive|major|complete|total|tremendous)\s+(?:improvement|change|makeover|upgrade)|(?:completely|totally|tremendously|deeply|massively|radically|drastically)\s+(?:improve|renovate|rework|change|rethink|new)\w*|(?:much|far|way|a lot|10x)\s+(?:better|easier)|amazing|stunning|yeniden tasarla\w*|ba[şs]tan (?:yap|tasarla)\w*|[çc]ok daha iyi)/i],
+	["improve", /\b(?:improv\w+|better (?:design|ui|ux|look\w*|interface)|moderni[sz]e\w*|make (?:it|this|them) (?:look )?better|iyile[şs]tir\w*|g[üu]zelle[şs]tir\w*)/i],
+	["polish", /\b(?:polish(?:ing)?(?! ?ed)\b|clean(?:ing)?[ -]?up|tidy(?:ing)?(?: up)?\b|cilala\w*|toparla\w*)/i],
+];
+/** What a scale word has to be said about: a sentence that grades the backend sets no design scale. */
+const VISUAL_NOUN = /\b(?:ui|ux|design\w*|interface|look\w*|layout|page|site|website|app|screen|visual\w*|dashboard|theme|styl\w+|aesthetic\w*|colou?rs?|tasar[ıi]m\w*|aray[üu]z\w*|sayfa\w*|g[öo]r[üu]n[üu]m\w*)\b/i;
+export function scaleFromWording(request: string): ExampleScale | undefined {
+	const sentences = request.slice(0, 3000).split(/[.!?\n]+/).filter((sentence) => VISUAL_NOUN.test(sentence));
+	return WORDING_SCALES.find(([, pattern]) => sentences.some((sentence) => pattern.test(sentence)))?.[0];
+}
+
+/**
  * The boldest design scale this session has judged, held across prompts. A
  * later complaint never lowers it; only an explicit wish to keep the design
  * does. Reset where the session's other per-session state is reset.
@@ -466,6 +499,7 @@ export async function pickExampleLine(
 		const second = typeof judged.verdict?.second === "string" ? judged.verdict.second : "";
 		const judgedScale = judged.verdict?.scale;
 		if (typeof judgedScale === "string" && Object.hasOwn(EXAMPLE_SCALE_DESCRIPTIONS, judgedScale)) scale = judgedScale as ExampleScale;
+		scale ??= scaleFromWording(request);
 		effective = rememberScale ? rememberScale(scale) : scale;
 		const rawPicks = judged.verdict?.picks;
 		const wide = Array.isArray(rawPicks) ? rawPicks.filter((id): id is string => typeof id === "string") : [];
@@ -476,7 +510,10 @@ export async function pickExampleLine(
 			if (second && second !== best) picked.push(second);
 		}
 	}
-	else if (rememberScale) effective = rememberScale(undefined);
+	else {
+		scale = scaleFromWording(request);
+		effective = rememberScale ? rememberScale(scale) : scale;
+	}
 	const bold = effective !== undefined && BOLD_EXAMPLE_SCALES.has(effective);
 	let ids = [...new Set(picked)].filter((id) => byId.has(id)).slice(0, bold ? MAX_BOLD_PICKS : 2);
 	if (!ids.length) ids = STATIC_EXAMPLE_IDS.filter((id) => byId.has(id));
@@ -563,6 +600,17 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 	let hurrySent = false;
 	/** The boldest design scale judged in this session; a complaint never lowers it. */
 	const designScale = designScaleMemory();
+	/** The catalogue of the last started run and the guides already named, so a steer names only new ones. */
+	let catalog: CatalogSkill[] = [];
+	const guidesNamed = new Set<string>();
+	const steerNote = (text: string): string => {
+		const fresh = matchingGuides(catalog, text).filter((skill) => !guidesNamed.has(skill.file));
+		for (const skill of fresh) guidesNamed.add(skill.file);
+		const before = designScale.get();
+		const worded = uiPromptCue(text).strength === "strong" ? scaleFromWording(text) : undefined;
+		const held = designScale.remember(text)(worded);
+		return steerNoteText(fresh, held !== before ? held : undefined);
+	};
 	const pace = new Pace();
 	const subagentSpans: SubagentSpan[] = [];
 	const subagentOut = (): boolean => subagentSpans.some((span) => span.end === undefined);
@@ -665,6 +713,7 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 		pending = undefined;
 		hurrySent = false;
 		designScale.reset();
+		guidesNamed.clear();
 		whereSent = undefined;
 		subagentSpans.length = 0;
 		pace.end(PACE_SESSION);
@@ -698,7 +747,7 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 	pi.on("session_start", baselineQuota);
 	pi.on("session_switch", baselineQuota);
 	// A compacted history may no longer hold the line that was sent.
-	pi.on("session_compact", () => { whereSent = undefined; });
+	pi.on("session_compact", () => { whereSent = undefined; guidesNamed.clear(); });
 	pi.on("session_shutdown", () => {
 		reset();
 		try {
@@ -749,6 +798,12 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 					hurrySent = true;
 					void Promise.resolve(
 						pi.sendMessage({ customType: HURRY_NOTE_TYPE, content: HURRY_NOTE, display: false }, { deliverAs: "steer" }),
+					).catch(() => { /* optional guidance */ });
+				}
+				const note = steerNote(String(event?.originalText ?? event?.text ?? ""));
+				if (note) {
+					void Promise.resolve(
+						pi.sendMessage({ customType: STEER_NOTE_TYPE, content: note, display: false }, { deliverAs: "steer" }),
 					).catch(() => { /* optional guidance */ });
 				}
 				return undefined;
@@ -809,6 +864,9 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 				askJev(site, state, questions, { pi, signal: options?.signal, timeoutMs: DESIGN_EXAMPLES_TIMEOUT_MS }), rememberScale);
 			// An explicit wish to keep the design registers even when the prompt is not read as visual work.
 			rememberScale(undefined);
+			catalog = catalogSkills(event);
+			const guides = matchingGuidesFor(event);
+			for (const skill of guides) guidesNamed.add(skill.file);
 			const content = sessionFactsText({
 				now: new Date(),
 				zone: resolveTimeZone().zone,
@@ -817,7 +875,7 @@ export default function sessionFacts(pi: ExtensionAPI): void {
 				cachePercent,
 				lastRun,
 				where: whereFor(ctx?.cwd ?? process.cwd()),
-				guides: matchingGuidesFor(event),
+				guides,
 				examples,
 				quota: refreshQuota(ctx, team) ? codexQuotaText(sessionIdOf(ctx)) : undefined,
 			});
