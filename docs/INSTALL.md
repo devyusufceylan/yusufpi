@@ -1,6 +1,6 @@
 # Install a public release
 
-Use Linux, Windows with WSL2 Ubuntu, or an Ubuntu VM on macOS; see [platform details](PLATFORMS.md). This source distribution owns the YunusPi core and its maintained extensions. Pi 0.85.1 is the historical fork origin; upstream releases never control installation or updates. Quit the desktop and stop all workers before replacing an installation.
+Use Linux, Windows 10 or 11 (natively, or with WSL2 Ubuntu), or an Ubuntu VM on macOS; see [platform details](PLATFORMS.md). This source distribution owns the YunusPi core and its maintained extensions. Pi 0.85.1 is the historical fork origin; upstream releases never control installation or updates. Quit the desktop and stop all workers before replacing an installation.
 
 ## Prerequisites
 
@@ -13,6 +13,15 @@ sudo apt-get install -y git curl ca-certificates bash tar gzip util-linux ripgre
 
 Install Node.js 22.19 or later and its matching npm from a trusted Node distribution or version manager. Node.js 24 or later is recommended and is the version used by public CI. Check `node --version` and `npm --version`. Use a user-writable npm installation; avoid running the harness or installer with sudo.
 
+On Windows 10 or 11, in PowerShell:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id OpenJS.NodeJS.LTS -e
+```
+
+Git for Windows brings Git Bash, which the shell tool uses. Open a new PowerShell window afterwards so both are on `PATH`.
+
 ## Review and install
 
 ```sh
@@ -22,6 +31,30 @@ node scripts/install.mjs
 node scripts/install.mjs --apply --install-deps
 export PATH="$HOME/.pi/agent/bin:$PATH"
 yunuspi --version
+```
+
+On Windows, in PowerShell:
+
+```powershell
+git clone https://github.com/yunusemrejr/yunuspi.git
+cd yunuspi
+node scripts/install.mjs
+node scripts/install.mjs --apply --install-deps
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ";$HOME\.pi\agent\bin", 'User')
+```
+
+Open a new window, then run `yunuspi --version`. The Windows install has `bin\yunuspi.cmd` and `bin\pi.cmd` in place of the Bash launcher.
+
+## What a fresh install contains
+
+- The desktop app, the owned core and every maintained extension, built and ready.
+- 33 skills (design, frontend, engineering, research, media, 3D, office documents and more) and the guides the harness shows to the agent when a task calls for them.
+- No accounts and no keys: you add your own provider (see below).
+
+Add `--with-browser` to the install line to download the browser engine that the browser tools and screenshots use (about 150 MB). Other programs are optional and stay yours to install. One command shows what is ready, what is missing and the line that installs each on your system:
+
+```sh
+yunuspi doctor
 ```
 
 The version string does not change with every fix. The installation records the exact source commit in `installation.json` (`sourceCommit`); compare it with `git rev-parse HEAD` in the checkout rather than trusting the version string.
@@ -44,7 +77,7 @@ Read every failure before using YunusPi. Verification checks the owned core, ext
 
 ## Bring your own credentials
 
-Launch `yunuspi` and use its login/provider setup for a provider you control. Alternatively configure provider environment variables or the documented local authentication file outside the Git checkout. Keep credentials out of skills, examples, prompts, shell commands saved to transcripts, screenshots and public issues. Do not copy a private `auth.json`, `models.json`, `.env`, provider receipt cache or entire `.pi` directory into this repository.
+Launch `yunuspi`, open Settings and add a key under Provider keys for a provider you control. Alternatively set a provider environment variable such as `OPENAI_API_KEY` or the documented local authentication file outside the Git checkout. Keep credentials out of skills, examples, prompts, shell commands saved to transcripts, screenshots and public issues. Do not copy a private `auth.json`, `models.json`, `.env`, provider receipt cache or entire `.pi` directory into this repository.
 
 Select a model actually available to your account before starting work. Catalog metadata and displayed pricing are estimates, not billing guarantees. Free routes may have limits or disappear. Start with a small task and inspect tool results and costs before enabling autonomous workflows.
 

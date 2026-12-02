@@ -770,7 +770,11 @@ try {
     console.log('Failure dialog text:', await page.locator('#dialog-content').innerText());
     throw error;
   }
-  assert.ok(!(await page.evaluate(() => window.yunuspi.snapshot())).runtime.some(worker => worker.id === recoverySession.id));
+  {
+    // Opening a recovered session and previewing its image only read from disk; a worker here means something started one.
+    const { runtime } = await page.evaluate(() => window.yunuspi.snapshot());
+    assert.ok(!runtime.some(worker => worker.id === recoverySession.id), `a worker started before the send: ${JSON.stringify(runtime)}`);
+  }
   await page.getByRole('button', { name: 'Send recovered message' }).press('Enter');
   await page.getByRole('button', { name: 'Recovered messages (1)' }).waitFor();
   await page.waitForFunction(() => document.getElementById('stop').hidden);

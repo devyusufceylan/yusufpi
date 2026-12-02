@@ -12,21 +12,22 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const win = process.platform === 'win32';
-// Cache misses must fail locally rather than fetching a desktop binary.
+// Without --download-electron a cache miss fails instead of fetching a desktop binary.
 const electronMirror = 'http://127.0.0.1:0/';
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 function argumentsForSmoke(args) {
-  let keep = false, existing;
+  let keep = false, download = false, existing;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--keep' && !keep) keep = true;
+    else if (args[i] === '--download-electron' && !download) download = true;
     else if (args[i] === '--skip-install' && !existing && args[i + 1] && !args[i + 1].startsWith('--')) existing = args[++i];
-    else throw Error('Usage: node scripts/install-smoke.mjs [--keep] [--skip-install <scratch target>]');
+    else throw Error('Usage: node scripts/install-smoke.mjs [--keep] [--download-electron] [--skip-install <scratch target>]');
   }
-  return { keep, existing };
+  return { keep, download, existing };
 }
 
-function scratchEnvironment(scratch) {
+function scratchEnvironment(scratch, download) {
   const inherited = /^(PATH|PATHEXT|SystemRoot|SystemDrive|ComSpec|WINDIR|ProgramFiles(?:\(x86\))?|ProgramW6432|OS|LANG|LC_[A-Z_]+)$/i;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => inherited.test(key) && key.toUpperCase() !== 'PATH'));
   const dirs = Object.fromEntries(Object.entries({
@@ -39,7 +40,7 @@ function scratchEnvironment(scratch) {
   return { ...env, ...dirs, PATH: [path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter),
     npm_config_userconfig: path.join(scratch, 'npmrc'), npm_config_globalconfig: path.join(scratch, 'global-npmrc'),
     DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(scratch, 'no-session-bus')}`,
-    CI: '1', PI_OFFLINE: '1', PI_SKIP_VERSION_CHECK: '1', ELECTRON_MIRROR: electronMirror };
+    CI: '1', PI_OFFLINE: '1', PI_SKIP_VERSION_CHECK: '1', ...(download ? {} : { ELECTRON_MIRROR: electronMirror }) };
 }
 
 function seedElectronCache(destination) {
@@ -52,7 +53,7 @@ function seedElectronCache(destination) {
     ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'electron', 'Cache')
     : path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'electron'));
   const archive = path.join(cache, key('https://github.com/electron/electron/releases/download/'), item);
-  if (!fs.existsSync(archive)) throw Error(`Pinned Electron archive is not cached: ${archive}. Run npm run setup:desktop before the smoke or set electron_config_cache to a populated cache.`);
+  if (!fs.existsSync(archive)) throw Error(`Pinned Electron archive is not cached: ${archive}. Run npm run setup:desktop first, set electron_config_cache to a populated cache, or pass --download-electron.`);
   const isolated = path.join(destination, key(electronMirror));
   fs.mkdirSync(isolated, { recursive: true });
   fs.copyFileSync(archive, path.join(isolated, item));
@@ -156,7 +157,7 @@ function listOutsideTarget(scratch, target) {
 }
 
 async function main() {
-  const { keep, existing } = argumentsForSmoke(process.argv.slice(2));
+  const { keep, download, existing } = argumentsForSmoke(process.argv.slice(2));
   const temporary = fs.realpathSync(os.tmpdir());
   const scratch = fs.mkdtempSync(path.join(temporary, 'yunuspi smoke '));
   console.log(`Scratch: ${scratch}`);
@@ -171,7 +172,7 @@ async function main() {
     }
   }
   try {
-    const env = scratchEnvironment(scratch);
+    const env = scratchEnvironment(scratch, download);
     let target = path.join(env.HOME, '.pi', 'agent');
     const options = { cwd: scratch, env, timeout: 90_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true };
     const installed = await step('install', async () => {
@@ -184,7 +185,7 @@ async function main() {
         assert(fs.existsSync(path.join(target, 'installation.json')), '--skip-install requires an installed scratch target');
         return 'reused scratch install';
       }
-      seedElectronCache(env.electron_config_cache);
+      if (!download) seedElectronCache(env.electron_config_cache);
       await run(process.execPath, [path.join(root, 'scripts', 'install.mjs'), '--apply', '--install-deps', '--skip-needle'], { ...options, timeout: 440_000 });
       assert(fs.existsSync(path.join(target, 'installation.json')), 'Installer did not create the scratch target');
       listOutsideTarget(scratch, target);

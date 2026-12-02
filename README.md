@@ -111,7 +111,7 @@ Both screenshots use synthetic fixtures. [Screenshot provenance](docs/SCREENSHOT
 
 ## Install and maintain
 
-Follow the [installation guide](docs/INSTALL.md) for prerequisites, the installer preview, dependency setup, the owned YunusPi core, source verification and provider login. The full harness targets Linux. Windows uses WSL2; macOS can use a Linux VM. Native macOS limitations are documented, and native Windows support is not claimed.
+Follow the [installation guide](docs/INSTALL.md) for prerequisites, the installer preview, dependency setup, the owned YunusPi core, source verification and provider login. The full harness targets Linux. Windows 10 and 11 install natively with Git for Windows and Node.js (commands run without the Linux sandbox there; WSL2 gives the isolated runtime). macOS can use a Linux VM. A fresh install brings the desktop app, 33 skills and the tool set; `yunuspi doctor` lists the optional programs that are missing and the line that installs each.
 
 This is a standalone source distribution with six owned runtime packages under `core/` and maintained extensions. Upstream Pi releases have no automatic effect. Stop active YunusPi sessions before installation or updates. Existing installations require an explicit backup step. Use the documented update path so compatibility checks run before a new core is activated. [Core updates and recovery](docs/CORE-UPDATES.md)
 

@@ -41,8 +41,11 @@ async function checkSourceSyntax(file) {
       ],
       options,
     );
-  else if (file.endsWith(".sh"))
-    await execFileP("/bin/bash", ["-n", file], options);
+  else if (file.endsWith(".sh")) {
+    // Windows starts through the Node launcher and has no /bin/bash to parse these with.
+    if (process.platform !== "win32")
+      await execFileP("/bin/bash", ["-n", file], options);
+  }
   else if (file.endsWith(".service")) {
     // Static shape first: always available, catches gross corruption
     // (truncation, wrong file) without emulating systemd. Full semantic
@@ -259,9 +262,13 @@ function findPiPackage() {
 async function runSmokeTest(agentDir, timeoutMs = 180_000) {
   const target = path.resolve(agentDir);
   return await new Promise((resolve) => {
+    // Windows has no Bash launcher: start the Node launcher the .cmd shim wraps.
+    const launcher = process.platform === "win32"
+      ? [path.join(target, "scripts", "pi-launch.mjs"), path.join(target, "runtime", "core", "coding-agent", "dist", "cli.js")]
+      : [];
     const child = spawn(
-      path.join(target, "bin", "yunuspi"),
-      ["-p", "--no-session", "--mode", "text", "Reply with exactly: OK"],
+      launcher.length ? process.execPath : path.join(target, "bin", "yunuspi"),
+      [...launcher, "-p", "--no-session", "--mode", "text", "Reply with exactly: OK"],
       {
         stdio: ["ignore", "pipe", "pipe"],
         env: { ...process.env, PI_CODING_AGENT_DIR: target, NO_COLOR: "1" },
@@ -586,7 +593,10 @@ async function main() {
   const modelsPath = path.join(AGENT_DIR, "models.json");
   if (fs.existsSync(modelsPath)) {
     const mode = fs.statSync(modelsPath).mode & 0o777;
-    if ((mode & 0o077) === 0) {
+    if (process.platform === "win32") {
+      // Mode bits say nothing on Windows; the file sits under the user profile, which its access lists keep private.
+      ok("models.json is under the user profile (Windows access lists apply; mode bits not checked)");
+    } else if ((mode & 0o077) === 0) {
       ok("models.json permissions are private (0600-class)");
     } else if (FIX) {
       fs.chmodSync(modelsPath, 0o600);
@@ -987,7 +997,33 @@ try {
 } catch {
   /* direct invocation must acquire the lock */
 }
-if (locked) {
+if (process.platform === "win32") {
+  // No flock on Windows. The session lease (pid files) is the lock there: a
+  // repair holds it exclusively and is deferred while a session is live.
+  (async () => {
+    let release;
+    if (FIX) {
+      const { acquireExclusive } = await import("./lib/session-lease.mjs");
+      try {
+        release = await acquireExclusive(AGENT_DIR, { timeoutMs: 0 });
+      } catch {
+        console.error(
+          "Pi sessions active; repairs deferred (exit 75). Re-run after sessions end, or use `verify-harness.mjs --staged` to validate without writing.",
+        );
+        process.exitCode = 75;
+        return;
+      }
+    }
+    try {
+      await main();
+    } finally {
+      await release?.();
+    }
+  })().catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
+} else if (locked) {
   (async () => {
     if (FIX) {
       const sessionLock = path.join(AGENT_DIR, "logs", "harness-session.lock");

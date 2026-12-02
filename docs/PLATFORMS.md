@@ -7,8 +7,20 @@ The complete harness targets Linux with Bash and GNU utilities. The portable ins
 | Linux | Ubuntu 24.04 or later, Node.js 24+ | Primary implementation; focused automated tests run on Linux |
 | Windows 11 | WSL2 Ubuntu, Node installed inside Ubuntu | Linux compatibility route; no native Windows validation |
 | macOS Intel or Apple Silicon | Ubuntu Linux virtual machine matching the host CPU | Linux compatibility route; no macOS VM hardware validation |
-| Native Windows | None | Unsupported: Bash, signals, process inspection, links and service assumptions differ |
+| Windows 10 or 11, native | Git for Windows and Node.js 24+ | Install, launch and a keyless agent run are checked on the Windows runner in CI; commands run without the Linux sandbox |
 | Native macOS | Optional development experimentation | Not full parity: `/proc`, GNU `flock`, systemd and some command flags are Linux-specific |
+
+## Native Windows
+
+Install Git for Windows and Node.js, then follow the PowerShell lines in [INSTALL.md](INSTALL.md). The installer writes `yunuspi.cmd` and `pi.cmd`, uses directory junctions where Linux uses links, and starts sessions through a Node launcher.
+
+What differs from Linux:
+
+- **No sandbox.** Linux wraps every command the agent runs in bubblewrap so it cannot touch the harness's own files. Windows has no equivalent, so commands run directly. A command that names the harness folder (`%USERPROFILE%\.pi\agent`) is refused, and the write and edit tools keep the same folder off limits. This check reads the command text; it cannot see a path a script builds while it runs. Use WSL2 when you want the isolated runtime.
+- **Linux-only tools.** `sandbox_run` and desktop control (`computer_use`) need Linux. They say so when called.
+- **The shell tool** uses Git Bash.
+
+`yunuspi doctor` reports the isolation state and the optional programs with their `winget` lines.
 
 ## Windows with WSL2
 
@@ -28,4 +40,4 @@ Playwright needs a separate browser download and OS libraries. FFmpeg, LibreOffi
 
 ## Electron desktop
 
-The new graphical workspace is verified on Linux. WSL2 requires WSLg or another working graphical display for Electron; headless print/RPC mode remains available without one. Native Windows and macOS Electron packaging has not been verified. The full Linux harness remains the supported target.
+The new graphical workspace is verified on Linux. WSL2 requires WSLg or another working graphical display for Electron; headless print/RPC mode remains available without one. On native Windows the desktop starts from `yunuspi`; a packaged installer is not provided. Native macOS has not been verified. The full Linux harness remains the supported target.

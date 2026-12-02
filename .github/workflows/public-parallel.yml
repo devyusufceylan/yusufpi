@@ -41,7 +41,7 @@ jobs:
       - name: Smoke-test the Linux installer
         id: install-smoke
         shell: bash
-        run: node scripts/install-smoke.mjs 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
+        run: node scripts/install-smoke.mjs --download-electron 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
       - name: Annotate Linux smoke failure
         if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
         run: node scripts/ci-failure-tail.mjs 'Smoke-test the Linux installer' "$RUNNER_TEMP/install-smoke.log"
