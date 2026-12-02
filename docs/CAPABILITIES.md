@@ -1543,6 +1543,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/lib/review-coordinator.ts`](../agent/extensions/lib/review-coordinator.ts)
 - [`agent/extensions/lib/reviewer-board.ts`](../agent/extensions/lib/reviewer-board.ts)
 - [`agent/extensions/lib/rpc-report.ts`](../agent/extensions/lib/rpc-report.ts)
+- [`agent/extensions/lib/seatbelt-profile.ts`](../agent/extensions/lib/seatbelt-profile.ts)
 - [`agent/extensions/lib/self-mutation-guard.ts`](../agent/extensions/lib/self-mutation-guard.ts)
 - [`agent/extensions/lib/self-review.ts`](../agent/extensions/lib/self-review.ts)
 - [`agent/extensions/lib/seo-policy.ts`](../agent/extensions/lib/seo-policy.ts)

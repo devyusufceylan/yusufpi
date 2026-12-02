@@ -4941,6 +4941,10 @@
         "exists": true
       },
       {
+        "path": "agent/extensions/lib/seatbelt-profile.ts",
+        "exists": true
+      },
+      {
         "path": "agent/extensions/lib/self-mutation-guard.ts",
         "exists": true
       },
