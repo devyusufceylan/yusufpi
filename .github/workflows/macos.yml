@@ -76,6 +76,9 @@ jobs:
         run: |
           set -o pipefail
           node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
+      - name: The Seatbelt guard was exercised on this Mac, not skipped
+        run: |
+          grep -F '✔ macOS runtime: a guarded shell cannot write inside the protected root' "$RUNNER_TEMP/platform-tests.log"
       - name: Annotate platform test failure
         if: ${{ failure() && steps.platform-tests.outcome == 'failure' }}
         run: node scripts/ci-failure-tail.mjs 'Platform tests (guard, launcher, locks, sessions)' "$RUNNER_TEMP/platform-tests.log"
