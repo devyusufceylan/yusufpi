@@ -646,7 +646,7 @@ export const platforms = {
       },
       {
         text: 'Every command the agent runs is wrapped in bubblewrap, with the harness\'s own files mounted read-only.',
-        files: ['agent/extensions/managed-bash.ts', 'agent/extensions/lib/self-mutation-guard.ts', 'agent/scripts/harness-readonly-exec.py'],
+        files: ['agent/extensions/managed-bash.ts', 'agent/extensions/lib/self-mutation-guard.ts', 'agent/extensions/lib/seatbelt-profile.ts', 'agent/scripts/harness-readonly-exec.py'],
       },
       {
         text: 'sandbox_run (disposable experiments) and computer_use are available.',

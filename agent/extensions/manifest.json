@@ -173,6 +173,7 @@
     "review-coordinator.ts",
     "reviewer-board.ts",
     "rpc-report.ts",
+    "seatbelt-profile.ts",
     "self-mutation-guard.ts",
     "session-audit.ts",
     "session-cost.ts",
