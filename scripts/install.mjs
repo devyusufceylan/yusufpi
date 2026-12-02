@@ -12,6 +12,12 @@ import { activePiProcesses } from '../agent/scripts/lib/active-core-processes.mj
 const repo = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const source = path.join(repo, 'agent');
 const win32 = process.platform === 'win32';
+// Prints "Phase <name>: <seconds> s"; scripts/install-smoke.mjs lists these lines in the CI step summary.
+function phase(name, action) {
+  const started = performance.now();
+  try { return action(); }
+  finally { console.log(`Phase ${name}: ${((performance.now() - started) / 1000).toFixed(1)} s`); }
+}
 
 function inside(child, parent, paths = path) {
   const relative = paths.relative(parent, child);
@@ -446,12 +452,12 @@ try {
   fs.cpSync(path.join(repo, 'core'), path.join(runtime, 'core'), { recursive: true, filter: file => !path.relative(path.join(repo, 'core'), file).split(path.sep).some(part => ['node_modules', '__pycache__', 'dist', '.git'].includes(part)) });
   if (deps) {
     const { runNpm } = await import('./lib/npm.mjs');
-    const result = runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 });
+    const result = phase('npm ci', () => runNpm(['ci', '--ignore-scripts', '--no-audit', '--no-fund', ...(offline ? ['--offline'] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300000 }));
     if (result.error || result.status !== 0) throw Error(`Dependency install failed: ${result.error?.message ?? result.status}`);
-    const build = runNpm(['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } });
+    const build = phase('build:core', () => runNpm(['run', 'build:core'], { cwd: runtime, stdio: 'inherit', timeout: 300000, env: { ...process.env, ...(sourceCommit ? { YUNUSPI_SOURCE_COMMIT: sourceCommit } : {}) } }));
     if (build.error || build.status !== 0) throw Error(`Owned core build failed: ${build.error?.message ?? build.status}`);
     if (fs.existsSync(path.join(runtime, 'desktop'))) {
-      const desktop = spawnSync(process.execPath, [path.join(runtime, 'scripts/setup-desktop.mjs'), ...(offline ? ['--offline', '--source-root', repo] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300_000 });
+      const desktop = phase('desktop runtime (Electron download)', () => spawnSync(process.execPath, [path.join(runtime, 'scripts/setup-desktop.mjs'), ...(offline ? ['--offline', '--source-root', repo] : [])], { cwd: runtime, stdio: 'inherit', timeout: 300_000 }));
       if (desktop.error || desktop.status !== 0) throw Error(`Desktop runtime setup failed: ${desktop.error?.message ?? desktop.status}`);
     }
   }

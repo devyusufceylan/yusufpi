@@ -2,6 +2,8 @@ name: macOS install and desktop
 # Proves the native macOS support on both Mac architectures: the installer and launcher, the Seatbelt command
 # guard, the lock and session files, and the desktop boot with the Electron build that matches the machine.
 # It runs when what it proves can change; a weekly run covers everything else.
+# The Electron archive is cached per runner OS, CPU architecture and the version pinned in package-lock.json
+# (key: electron-<OS>-<arch>-<version>); the smoke and the desktop setup read it through electron_config_cache.
 on:
   push:
     branches: [main, 'ci/**']
@@ -13,6 +15,11 @@ on:
       - 'agent/scripts/**'
       - 'agent/extensions/lib/self-mutation-guard.ts'
       - 'agent/extensions/lib/seatbelt-profile.ts'
+      - 'agent/extensions/lib/catalog-cache-lock.ts'
+      - 'agent/extensions/lib/process-owner.ts'
+      - 'scripts/ci-*.mjs'
+      - 'tests/catalog-cache-lock*.test.mjs'
+      - 'tests/process-owner.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'tests/macos-support.test.mjs'
@@ -28,6 +35,11 @@ on:
       - 'agent/scripts/**'
       - 'agent/extensions/lib/self-mutation-guard.ts'
       - 'agent/extensions/lib/seatbelt-profile.ts'
+      - 'agent/extensions/lib/catalog-cache-lock.ts'
+      - 'agent/extensions/lib/process-owner.ts'
+      - 'scripts/ci-*.mjs'
+      - 'tests/catalog-cache-lock*.test.mjs'
+      - 'tests/process-owner.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'tests/macos-support.test.mjs'
@@ -69,13 +81,20 @@ jobs:
           test "$(uname -m)" = "${{ matrix.machine }}"
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
           test "$(uname -s)" = Darwin
+      - name: Find the pinned Electron version
+        id: electron
+        run: echo "version=$(node scripts/ci-electron.mjs version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/electron-cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build:core
       - name: Platform tests (guard, launcher, locks, sessions)
         id: platform-tests
         run: |
           set -o pipefail
-          node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
+          node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs tests/catalog-cache-lock.test.mjs tests/catalog-cache-lock-portable.test.mjs tests/process-owner.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
       - name: The Seatbelt guard was exercised on this Mac, not skipped
         run: |
           grep -F '✔ macOS runtime: a guarded shell cannot write inside the protected root' "$RUNNER_TEMP/platform-tests.log"
@@ -86,6 +105,7 @@ jobs:
         id: install-smoke
         env:
           YUNUSPI_SMOKE_STRICT: '1'
+          electron_config_cache: ${{ runner.temp }}/electron-cache
         run: |
           set -o pipefail
           node scripts/install-smoke.mjs --download-electron --keep 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
@@ -126,9 +146,19 @@ jobs:
           node -p process.arch
           test "$(uname -m)" = "${{ matrix.machine }}"
           test "$(node -p process.arch)" = "${{ matrix.arch }}"
+      - name: Find the pinned Electron version
+        id: electron
+        run: echo "version=$(node scripts/ci-electron.mjs version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/electron-cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build:core
-      - run: npm run setup:desktop
+      - name: Set up the desktop runtime
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+        run: npm run setup:desktop
       - name: Check Electron is the native build
         run: |
           binary=node_modules/electron/dist/Electron.app/Contents/MacOS/Electron

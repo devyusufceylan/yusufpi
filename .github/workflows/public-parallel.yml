@@ -38,9 +38,19 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      # Cached per runner OS, CPU architecture and the Electron version pinned in package-lock.json.
+      - name: Find the pinned Electron version
+        id: electron
+        run: echo "version=$(node scripts/ci-electron.mjs version)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/electron-cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
       - name: Smoke-test the Linux installer
         id: install-smoke
         shell: bash
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
         run: node scripts/install-smoke.mjs --download-electron 2>&1 | tee "$RUNNER_TEMP/install-smoke.log"
       - name: Annotate Linux smoke failure
         if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}

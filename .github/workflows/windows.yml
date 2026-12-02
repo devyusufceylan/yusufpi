@@ -1,6 +1,11 @@
 name: Windows install and desktop
-# The Windows runner is several times slower than the Linux ones, so it runs when what it proves can change:
+# The Windows runners are several times slower than the Linux ones, so this runs when what it proves can change:
 # the installer, the launcher, the desktop or the command guard. A weekly run covers everything else.
+# The `windows` job runs on x64 (windows-latest) and on Arm (windows-11-arm). Each leg asserts process.arch, runs the
+# Windows platform tests and the installer smoke with the Electron download, and checks that the Electron
+# binary the smoke installed is built for that architecture.
+# The Electron archive is cached per runner OS, CPU architecture and the version pinned in package-lock.json
+# (key: electron-<OS>-<arch>-<version>); the smoke points only its Electron cache at it (electron_config_cache).
 on:
   push:
     branches: [main, 'ci/**']
@@ -11,6 +16,10 @@ on:
       - 'scripts/lib/**'
       - 'agent/scripts/**'
       - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/lib/catalog-cache-lock.ts'
+      - 'agent/extensions/lib/process-owner.ts'
+      - 'scripts/ci-*.mjs'
+      - 'tests/catalog-cache-lock-portable.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'package.json'
@@ -24,6 +33,10 @@ on:
       - 'scripts/lib/**'
       - 'agent/scripts/**'
       - 'agent/extensions/lib/self-mutation-guard.ts'
+      - 'agent/extensions/lib/catalog-cache-lock.ts'
+      - 'agent/extensions/lib/process-owner.ts'
+      - 'scripts/ci-*.mjs'
+      - 'tests/catalog-cache-lock-portable.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'package.json'
@@ -39,8 +52,15 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    runs-on: windows-latest
-    timeout-minutes: 12
+    name: Windows ${{ matrix.arch }} install and checks
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -49,19 +69,70 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Check the runner architecture
+        shell: pwsh
+        run: |
+          $arch = node -p process.arch
+          Write-Output "process.arch=$arch"
+          if ($arch -ne '${{ matrix.arch }}') { throw "Expected process.arch ${{ matrix.arch }}" }
+      - name: Find the pinned Electron version
+        id: electron
+        shell: pwsh
+        run: |
+          $version = node scripts/ci-electron.mjs version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/electron-cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
+      - name: Install dependencies and build the core
+        id: build
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = Join-Path $env:RUNNER_TEMP 'build.log'
+          npm ci --ignore-scripts --no-audit --no-fund 2>&1 | Tee-Object -FilePath $log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build:core 2>&1 | Tee-Object -FilePath $log -Append
+          exit $LASTEXITCODE
+      - name: Annotate Windows build failure
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        shell: pwsh
+        run: node scripts/ci-failure-tail.mjs 'Install dependencies and build the core' (Join-Path $env:RUNNER_TEMP 'build.log')
+      - name: Windows platform tests
+        id: platform-tests
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          node --test tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/install-windows.test.mjs tests/catalog-cache-lock-portable.test.mjs 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'platform-tests.log')
+          exit $LASTEXITCODE
+      - name: Annotate Windows platform test failure
+        if: ${{ failure() && steps.platform-tests.outcome == 'failure' }}
+        shell: pwsh
+        run: node scripts/ci-failure-tail.mjs 'Windows platform tests' (Join-Path $env:RUNNER_TEMP 'platform-tests.log')
       - name: Smoke-test the Windows installer
         id: install-smoke
         shell: pwsh
         env:
           YUNUSPI_SMOKE_STRICT: '1'
+          electron_config_cache: ${{ runner.temp }}/electron-cache
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          node scripts/install-smoke.mjs --download-electron 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
+          node scripts/install-smoke.mjs --download-electron --keep 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
           exit $LASTEXITCODE
       - name: Annotate Windows smoke failure
         if: ${{ failure() && steps.install-smoke.outcome == 'failure' }}
         shell: pwsh
         run: node scripts/ci-failure-tail.mjs 'Smoke-test the Windows installer' (Join-Path $env:RUNNER_TEMP 'install-smoke.log')
+      - name: Check the installed Electron is the ${{ matrix.arch }} build
+        shell: pwsh
+        run: |
+          $scratch = (Select-String -Path (Join-Path $env:RUNNER_TEMP 'install-smoke.log') -Pattern '^Scratch: (.+)$' | Select-Object -First 1).Matches[0].Groups[1].Value
+          node scripts/ci-electron.mjs check-windows $scratch ${{ matrix.arch }}
+          $code = $LASTEXITCODE
+          Remove-Item -Recurse -Force $scratch -ErrorAction SilentlyContinue
+          exit $code
 
   windows-desktop:
     runs-on: windows-latest
@@ -74,9 +145,44 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run build:core
-      - run: npm run setup:desktop
+      - name: Find the pinned Electron version
+        id: electron
+        shell: pwsh
+        run: |
+          $version = node scripts/ci-electron.mjs version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version"
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/electron-cache
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron.outputs.version }}
+      - name: Install dependencies, build the core and set up the desktop runtime
+        id: setup
+        shell: pwsh
+        env:
+          electron_config_cache: ${{ runner.temp }}/electron-cache
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $log = Join-Path $env:RUNNER_TEMP 'desktop-setup.log'
+          New-Item -ItemType File -Path $log -Force | Out-Null
+          $rows = @()
+          foreach ($phase in @(
+            @{ name = 'npm ci'; args = @('ci', '--ignore-scripts', '--no-audit', '--no-fund') },
+            @{ name = 'build:core'; args = @('run', 'build:core') },
+            @{ name = 'setup:desktop (Electron download)'; args = @('run', 'setup:desktop') })) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $npmArgs = $phase.args
+            npm @npmArgs 2>&1 | Tee-Object -FilePath $log -Append
+            $code = $LASTEXITCODE
+            $rows += '| {0} | {1:N1} |' -f $phase.name, $watch.Elapsed.TotalSeconds
+            if ($code -ne 0) { break }
+          }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value (@('### Windows desktop setup timings', '', '| Phase | Seconds |', '|---|---|') + $rows + '')
+          exit $code
+      - name: Annotate Windows desktop setup failure
+        if: ${{ failure() && steps.setup.outcome == 'failure' }}
+        shell: pwsh
+        run: node scripts/ci-failure-tail.mjs 'Install dependencies, build the core and set up the desktop runtime' (Join-Path $env:RUNNER_TEMP 'desktop-setup.log')
       - name: Probe the Windows desktop boot
         id: desktop-boot
         shell: pwsh

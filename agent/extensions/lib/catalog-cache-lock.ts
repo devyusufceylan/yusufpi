@@ -59,7 +59,7 @@ function processIsAlive(ownerPid: number): boolean {
 	}
 }
 
-/** Runs in a child already holding the kernel reclaim lock. */
+/** Runs while the caller holds the reclaim gate (flock child or directory gate). */
 function reclaimStaleLock(lockPath: string): boolean {
 	let stat: fs.Stats;
 	try {
@@ -103,9 +103,9 @@ function looksStale(lockPath: string): boolean {
 	}
 }
 
-function attemptRecovery(lockPath: string, remainingMs: number): boolean {
+/** Recovery through the kernel `flock` command; undefined when it is not installed. */
+function recoverWithFlock(lockPath: string, remainingMs: number): boolean | undefined {
 	const gatePath = `${lockPath}.reclaim`;
-	if (!looksStale(lockPath)) return false;
 	let fd: number | undefined;
 	try {
 		fd = fs.openSync(gatePath, fs.constants.O_CREAT | fs.constants.O_RDWR | NOFOLLOW, 0o600);
@@ -129,7 +129,66 @@ function attemptRecovery(lockPath: string, remainingMs: number): boolean {
 		],
 		{ stdio: "ignore", timeout: Math.max(1, Math.min(remainingMs, 1000)) },
 	);
+	if (code(result.error) === "ENOENT") return undefined;
 	return result.status === 0;
+}
+
+function dropGate(gate: string, holder: string): void {
+	try { fs.unlinkSync(path.join(gate, holder)); } catch (error) { if (code(error) !== "ENOENT") throw error; }
+	try { fs.rmdirSync(gate); } catch (error) {
+		if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(code(error) ?? "")) throw error;
+	}
+}
+
+/**
+ * Without `flock` (macOS, Windows) the reclaim gate is a directory that holds
+ * one file named after its owner (`<lock>.gate-<pid>-<random>`).  A populated
+ * directory can be renamed into place atomically but never onto another
+ * populated one, so exactly one reclaimer holds it; a gate whose pid is dead
+ * is dropped by whoever finds it, and the unique owner name keeps a late
+ * dropper from touching a newer holder's gate.
+ */
+function recoverWithGate(lockPath: string): boolean {
+	const gate = `${lockPath}.gate`;
+	let holders: string[] = [];
+	try {
+		holders = fs.readdirSync(gate);
+	} catch (error) {
+		if (code(error) !== "ENOENT") return false;
+	}
+	for (const holder of holders) {
+		const holderPid = pid(Number(/\.gate-(\d+)-/u.exec(holder)?.[1]));
+		if (holderPid === undefined || processIsAlive(holderPid)) return false;
+		dropGate(gate, holder);
+	}
+	const staged = fs.mkdtempSync(`${lockPath}.gate-${process.pid}-`);
+	const holder = path.basename(staged);
+	try {
+		fs.writeFileSync(path.join(staged, holder), "", { flag: "wx", mode: 0o600 });
+		fs.renameSync(staged, gate);
+	} catch (error) {
+		// Another reclaimer holds the gate (EEXIST/ENOTEMPTY, EPERM on Windows).
+		if (["EEXIST", "ENOTEMPTY", "EPERM", "EACCES"].includes(code(error) ?? "") && fs.existsSync(gate)) return false;
+		throw error;
+	} finally {
+		if (fs.existsSync(staged)) fs.rmSync(staged, { recursive: true, force: true });
+	}
+	try {
+		return reclaimStaleLock(lockPath);
+	} finally {
+		dropGate(gate, holder);
+	}
+}
+
+function attemptRecovery(lockPath: string, remainingMs: number, platform: NodeJS.Platform): boolean {
+	if (!looksStale(lockPath)) return false;
+	try {
+		const viaFlock = platform === "linux" ? recoverWithFlock(lockPath, remainingMs) : undefined;
+		return viaFlock ?? recoverWithGate(lockPath);
+	} catch {
+		// Recovery is optional; any failure keeps the fail-closed wait.
+		return false;
+	}
 }
 
 function releaseLock(lockPath: string, token: string): void {
@@ -163,13 +222,15 @@ function releaseLock(lockPath: string, token: string): void {
  *
  * Existing `${cacheFile}.lock/owner` files containing a numeric PID remain
  * readable.  A live owner is never stolen.  Dead-owner recovery is serialized
- * by the kernel's `flock` command and re-checks ownership inside that lock;
+ * by the kernel's `flock` command (Linux) or by a pid-owned gate directory
+ * (other platforms, or no `flock` installed) and re-checks ownership inside it;
  * ownerless or unknown directories fail closed.  Acquisition is bounded to
  * five seconds and obeys the optional abort signal.
  */
 export async function acquireCatalogCacheLock(
 	cacheFile: string,
 	signal?: AbortSignal | null,
+	{ platform = process.platform }: { platform?: NodeJS.Platform } = {},
 ): Promise<() => void> {
 	if (typeof cacheFile !== "string" || cacheFile.trim().length === 0) {
 		throw new TypeError("Catalog cache file must be a non-empty path");
@@ -209,7 +270,7 @@ export async function acquireCatalogCacheLock(
 			const remaining = WAIT_MS - (performance.now() - started);
 			if (remaining <= 0) throw new Error(`Catalog cache lock timed out after ${WAIT_MS}ms: ${lockPath}`);
 			signal?.throwIfAborted();
-			if (attemptRecovery(lockPath, remaining)) continue;
+			if (attemptRecovery(lockPath, remaining, platform)) continue;
 			await delay(Math.min(POLL_MS, remaining), undefined, { signal: signal ?? undefined });
 		}
 	}

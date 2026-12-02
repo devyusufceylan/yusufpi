@@ -27,6 +27,13 @@ function argumentsForSmoke(args) {
   return { keep, download, existing };
 }
 
+// With --download-electron an absolute electron_config_cache from the caller (the CI cache folder) replaces the
+// scratch cache, so the pinned Electron archive is downloaded once and reused; everything else stays in the scratch.
+function electronCache(scratch, download) {
+  const shared = process.env.electron_config_cache;
+  return download && shared && path.isAbsolute(shared) ? path.resolve(shared) : path.join(scratch, 'electron-cache');
+}
+
 function scratchEnvironment(scratch, download) {
   const inherited = /^(PATH|PATHEXT|SystemRoot|SystemDrive|ComSpec|WINDIR|ProgramFiles(?:\(x86\))?|ProgramW6432|OS|LANG|LC_[A-Z_]+)$/i;
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => inherited.test(key) && key.toUpperCase() !== 'PATH'));
@@ -34,8 +41,9 @@ function scratchEnvironment(scratch, download) {
     HOME: 'home', USERPROFILE: 'home', XDG_CONFIG_HOME: 'config', XDG_DATA_HOME: 'data',
     XDG_CACHE_HOME: 'cache', XDG_STATE_HOME: 'state', XDG_RUNTIME_DIR: 'run',
     APPDATA: 'appdata', LOCALAPPDATA: 'localappdata', TMPDIR: 'tmp', TMP: 'tmp', TEMP: 'tmp',
-    npm_config_cache: 'npm-cache', electron_config_cache: 'electron-cache',
+    npm_config_cache: 'npm-cache',
   }).map(([key, name]) => [key, path.join(scratch, name)]));
+  dirs.electron_config_cache = electronCache(scratch, download);
   for (const dir of new Set(Object.values(dirs))) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return { ...env, ...dirs, PATH: [path.dirname(process.execPath), process.env.PATH].filter(Boolean).join(path.delimiter),
     npm_config_userconfig: path.join(scratch, 'npmrc'), npm_config_globalconfig: path.join(scratch, 'global-npmrc'),
@@ -158,20 +166,30 @@ function listOutsideTarget(scratch, target) {
   console.log(`Scratch entries outside target: ${entries.sort().join(', ')}`);
 }
 
+function writeTimings(timings) {
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  if (!summary || !timings.length) return;
+  const rows = timings.map(([name, secs]) => `| ${name} | ${secs} |`).join('\n');
+  fs.appendFileSync(summary, `### Installer smoke timings (${process.platform} ${process.arch})\n\n| Phase | Seconds |\n|---|---|\n${rows}\n\n`);
+}
+
 async function main() {
   const { keep, download, existing } = argumentsForSmoke(process.argv.slice(2));
   const temporary = fs.realpathSync(os.tmpdir());
   const scratch = fs.mkdtempSync(path.join(temporary, 'yunuspi smoke '));
   console.log(`Scratch: ${scratch}`);
   let failed = false;
+  const timings = [];
+  const seconds = started => ((performance.now() - started) / 1000).toFixed(1);
   async function step(name, action, tolerated = false) {
-    try { const detail = await action(); console.log(`PASS ${name}${detail ? ` (${detail})` : ''}`); return true; }
+    const started = performance.now();
+    try { const detail = await action(); console.log(`PASS ${name}${detail ? ` (${detail})` : ''} [${seconds(started)} s]`); return true; }
     catch (error) {
       console.error(failureOutput(error));
-      console.log(`FAIL ${name}${tolerated ? ' (allowed on Windows unless YUNUSPI_SMOKE_STRICT=1)' : ''}`);
+      console.log(`FAIL ${name}${tolerated ? ' (allowed on Windows unless YUNUSPI_SMOKE_STRICT=1)' : ''} [${seconds(started)} s]`);
       if (!tolerated) failed = true;
       return false;
-    }
+    } finally { timings.push([name, seconds(started)]); }
   }
   try {
     const env = scratchEnvironment(scratch, download);
@@ -188,7 +206,11 @@ async function main() {
         return 'reused scratch install';
       }
       if (!download) seedElectronCache(env.electron_config_cache);
-      await run(process.execPath, [path.join(root, 'scripts', 'install.mjs'), '--apply', '--install-deps', '--skip-needle'], { ...options, timeout: 440_000 });
+      const { stdout } = await run(process.execPath, [path.join(root, 'scripts', 'install.mjs'), '--apply', '--install-deps', '--skip-needle'], { ...options, timeout: 440_000 });
+      for (const line of stdout.split(/\r?\n/)) {
+        const match = /^Phase (.+): ([\d.]+) s$/.exec(line);
+        if (match) { console.log(line); timings.push([`install: ${match[1]}`, match[2]]); }
+      }
       assert(fs.existsSync(path.join(target, 'installation.json')), 'Installer did not create the scratch target');
       listOutsideTarget(scratch, target);
     });
@@ -213,6 +235,7 @@ async function main() {
     }
   } finally {
     if (!keep) fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+    writeTimings(timings);
   }
   if (failed) process.exitCode = 1;
 }
