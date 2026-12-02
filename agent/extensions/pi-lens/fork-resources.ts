@@ -21,6 +21,11 @@ const baseDir = dirname(fileURLToPath(import.meta.url));
 process.env.PI_LENS_DISABLE_TOOL_INSTALL ??= "1";
 process.env.PI_LENS_DISABLE_LSP_INSTALL ??= "1";
 
+// While context injection is on, pyright (.py) and markdownlint (.md) no longer
+// hold back an edit's result: they run in the background, one per file, and their
+// findings arrive at turn end (the turn waits up to 8 s for them). Set
+// PI_LENS_SLOW_RUNNERS=blocking to wait for them inside the edit result again.
+
 const SKILLS = [
 	"pi-lens-ast-grep",
 	"pi-lens-lsp-navigation",

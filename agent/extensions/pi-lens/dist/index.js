@@ -63634,10 +63634,16 @@ function deferRunnerFindings(entry) {
     };
     tracked.settled = true;
   });
+  tracked.done = tracked.promise.then(() => {
+  }, () => {
+  });
   pending2.push(tracked);
   if (pending2.length > MAX_PENDING_RUNNER_FINDINGS) {
     const evicted = pending2.shift();
     if (evicted) {
+      evicted.controller?.abort();
+      if (evicted.background)
+        backgroundCounters.evicted += 1;
       incrementDegradationCount({
         kind: "runner-findings-evicted",
         subject: `${evicted.runnerId}:${evicted.filePath}`,
@@ -63645,6 +63651,7 @@ function deferRunnerFindings(entry) {
       });
     }
   }
+  return tracked;
 }
 async function drainPendingRunnerFindings(maxWaitMs = 2e3) {
   if (pending2.length === 0)
@@ -63686,18 +63693,94 @@ function dropStaleRunnerFindings(entry) {
   });
 }
 function resetPendingRunnerFindings() {
+  abortBackgroundRunners();
+  backgroundRuns.clear();
   pending2.length = 0;
+  backgroundCounters.replaced = 0;
+  backgroundCounters.evicted = 0;
+  backgroundCounters.obsolete = 0;
+}
+function setSlowRunnerInjectionProbe(probe) {
+  slowRunnerInjectionProbe = probe;
+}
+function runsSlowRunnerInBackground(runnerId) {
+  return SLOW_START_RUNNERS.has(runnerId) && process.env.PI_LENS_SLOW_RUNNERS !== "blocking" && slowRunnerInjectionProbe() === true;
+}
+function deferBackgroundRunner(entry) {
+  const { start, signal: callerSignal, ...meta } = entry;
+  const runKey = `${meta.filePath}\0${meta.runnerId}`;
+  const previous = backgroundRuns.get(runKey);
+  if (previous && previous.writeIndex > meta.writeIndex) {
+    backgroundCounters.obsolete += 1;
+    return false;
+  }
+  const controller = new AbortController();
+  const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+  let afterPrevious = Promise.resolve();
+  if (previous) {
+    previous.controller.abort();
+    const at = pending2.indexOf(previous.tracked);
+    if (at >= 0)
+      pending2.splice(at, 1);
+    backgroundCounters.replaced += 1;
+    afterPrevious = previous.promise;
+  }
+  const promise = afterPrevious.then(() => signal.aborted ? { status: "skipped", diagnostics: [], semantic: "none" } : start(signal));
+  const run = { writeIndex: meta.writeIndex, controller, promise: promise.then(() => {
+  }, () => {
+  }) };
+  backgroundRuns.set(runKey, run);
+  run.promise.then(() => {
+    if (backgroundRuns.get(runKey) === run)
+      backgroundRuns.delete(runKey);
+  });
+  run.tracked = deferRunnerFindings({ ...meta, promise, controller, background: true });
+  return true;
+}
+async function waitForBackgroundRunners(maxWaitMs = BACKGROUND_WAIT_MS) {
+  const deadline = Date.now() + maxWaitMs;
+  const open = () => pending2.filter((p) => p.background && !p.settled);
+  for (; ; ) {
+    const running = open();
+    const left = deadline - Date.now();
+    if (running.length === 0 || left <= 0)
+      return running.map((p) => ({ runnerId: p.runnerId, filePath: p.filePath }));
+    let timer;
+    await Promise.race([
+      ...running.map((p) => p.done),
+      new Promise((resolve128) => {
+        timer = setTimeout(resolve128, left);
+      })
+    ]);
+    clearTimeout(timer);
+  }
+}
+function abortBackgroundRunners() {
+  for (const run of backgroundRuns.values())
+    run.controller.abort();
+}
+function takeBackgroundCounters() {
+  const taken = { ...backgroundCounters };
+  backgroundCounters.replaced = 0;
+  backgroundCounters.evicted = 0;
+  backgroundCounters.obsolete = 0;
+  return taken;
 }
 function pendingRunnerFindingsSize() {
   return pending2.length;
 }
-var pending2, MAX_PENDING_RUNNER_FINDINGS;
+var pending2, MAX_PENDING_RUNNER_FINDINGS, SLOW_START_RUNNERS, BACKGROUND_WAIT_MS, backgroundCounters, backgroundRuns, slowRunnerInjectionProbe;
 var init_pending_runner_findings = __esm({
   "dist/clients/dispatch/pending-runner-findings.js"() {
     "use strict";
     init_degradation_ledger();
     pending2 = [];
     MAX_PENDING_RUNNER_FINDINGS = 50;
+    SLOW_START_RUNNERS = /* @__PURE__ */ new Set(["pyright", "markdownlint"]);
+    BACKGROUND_WAIT_MS = 8e3;
+    backgroundCounters = { replaced: 0, evicted: 0, obsolete: 0 };
+    backgroundRuns = /* @__PURE__ */ new Map();
+    slowRunnerInjectionProbe = () => false;
   }
 });
 
@@ -64502,10 +64585,11 @@ async function runGroup(ctx, group, registry, onRunnerResult) {
       continue;
     }
     const projectRoot = ctx.projectRoot ?? ctx.cwd;
-    const observedTier = ctx.writeIndex === void 0 ? "inline" : classifyObservedRunner(projectRoot, runner.id);
+    const background = ctx.writeIndex !== void 0 && runsSlowRunnerInBackground(runner.id);
+    const observedTier = SLOW_START_RUNNERS.has(runner.id) ? background ? "collect-later" : "inline" : ctx.writeIndex === void 0 ? "inline" : classifyObservedRunner(projectRoot, runner.id);
     if (observedTier === "collect-later") {
       const markedAtMs = Date.now();
-      const deferred = runRunner(ctx, runner, semantic).then((result2) => {
+      const track = (result2) => {
         const durationMs = Date.now() - markedAtMs;
         const tier2 = observeRunnerLatency({
           projectRoot,
@@ -64513,7 +64597,7 @@ async function runGroup(ctx, group, registry, onRunnerResult) {
           durationMs,
           timedOut: result2.failureKind === "timeout"
         });
-        if (tier2 !== observedTier) {
+        if (tier2 !== observedTier && !background) {
           logLatency({
             type: "phase",
             filePath: ctx.filePath,
@@ -64543,19 +64627,23 @@ async function runGroup(ctx, group, registry, onRunnerResult) {
           status: result2.status,
           diagnosticCount: result2.diagnostics.length,
           semantic: result2.semantic ?? semantic,
-          metadata: { tier: "collect-later", delivered: "turn_end" }
+          metadata: { tier: "collect-later", delivered: "turn_end", ...background && { background: true } }
         });
         return result2;
-      });
-      deferRunnerFindings({
+      };
+      const deferredEntry = {
         filePath: ctx.filePath,
         cwd: ctx.cwd,
         projectRoot,
         runnerId: runner.id,
         markedAtMs,
-        writeIndex: ctx.writeIndex,
-        promise: deferred
-      });
+        writeIndex: ctx.writeIndex
+      };
+      if (background) {
+        deferBackgroundRunner({ ...deferredEntry, signal: ctx.signal, start: (signal) => runRunner({ ...ctx, signal }, runner, semantic).then(track) });
+      } else {
+        deferRunnerFindings({ ...deferredEntry, promise: runRunner(ctx, runner, semantic).then(track) });
+      }
       latencies.push({
         runnerId: runner.id,
         startTime: runnerStart,
@@ -75396,7 +75484,8 @@ var init_markdownlint = __esm({
         const configArgs = markdownlintConfigArgs(cwd);
         const result = await safeSpawnAsync(cmd, [...configArgs, ctx.filePath], {
           timeout: 15e3,
-          cwd
+          cwd,
+          signal: ctx.signal
         });
         if (result.failure === "timeout") {
           noteSpawnTimeout({
@@ -76446,7 +76535,8 @@ var init_pyright = __esm({
         }
         const result = await safeSpawnAsync(cmd, ["--outputjson", ctx.filePath], {
           timeout: 6e4,
-          cwd
+          cwd,
+          signal: ctx.signal
         });
         if (result.error) {
           return { status: "skipped", diagnostics: [], semantic: "none" };
@@ -102278,6 +102368,9 @@ ${impactLines.join("\n")}`);
   }
   cacheManager.incrementTurnCycle(cwd, currentOwner);
   const runnerFindingsStart = Date.now();
+  const backgroundWaitStart = Date.now();
+  const stillRunning = await waitForBackgroundRunners();
+  const backgroundWaitMs = Date.now() - backgroundWaitStart;
   const pendingRunnerFindings = await drainPendingRunnerFindings(0);
   let runnerFindingsDelivered = 0;
   let runnerFindingsStale = 0;
@@ -102324,6 +102417,10 @@ ${impactLines.join("\n")}`);
     advisoryParts.push(`\u23F1\uFE0F Late runner diagnostics (${pending3.runnerId} completed after the edit):
 ${lines.join("\n")}`);
   }
+  if (stillRunning.length > 0) {
+    const names = [...new Set(stillRunning.map((p) => p.runnerId))].join(", ");
+    advisoryParts.push(`\u23F1\uFE0F ${names} had not finished after ${BACKGROUND_WAIT_MS / 1e3} s; its findings follow next turn.`);
+  }
   logLatency({
     type: "phase",
     toolName: "turn_end",
@@ -102332,6 +102429,9 @@ ${lines.join("\n")}`);
     durationMs: Date.now() - runnerFindingsStart,
     metadata: {
       pending: pendingRunnerFindings.length,
+      backgroundWaitMs,
+      stillRunning: stillRunning.length,
+      ...takeBackgroundCounters(),
       delivered: runnerFindingsDelivered,
       stale: runnerFindingsStale,
       failed: runnerFindingsFailed,
@@ -113662,6 +113762,7 @@ function activateExtension(hostPi) {
     });
   }
   let contextInjectionEnabled = !getLensFlag("no-lens-context");
+  setSlowRunnerInjectionProbe(() => lensEnabled && contextInjectionEnabled);
   let lensWidgetVisible = globalConfig?.widget?.visible !== false;
   let mountedLensWidgetUi;
   let widgetMountFailureLogged = false;
@@ -114826,6 +114927,7 @@ ${degradations.map((group) => `  ${group.kind}: ${group.count} (${group.latestRe
     }
     emitCacheUsageSummaryAtSessionEnd(stableSessionId, "primary");
     clearCachePrefixSession(stableSessionId, "primary");
+    abortBackgroundRunners();
     cancelLSPIdleReset();
     deregisterInstance();
     releasePrimarySession();
