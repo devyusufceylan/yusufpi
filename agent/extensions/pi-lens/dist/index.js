@@ -63651,6 +63651,7 @@ function deferRunnerFindings(entry) {
       });
     }
   }
+  return tracked;
 }
 async function drainPendingRunnerFindings(maxWaitMs = 2e3) {
   if (pending2.length === 0)
@@ -63693,9 +63694,11 @@ function dropStaleRunnerFindings(entry) {
 }
 function resetPendingRunnerFindings() {
   abortBackgroundRunners();
+  backgroundRuns.clear();
   pending2.length = 0;
   backgroundCounters.replaced = 0;
   backgroundCounters.evicted = 0;
+  backgroundCounters.obsolete = 0;
 }
 function setSlowRunnerInjectionProbe(probe) {
   slowRunnerInjectionProbe = probe;
@@ -63704,20 +63707,35 @@ function runsSlowRunnerInBackground(runnerId) {
   return SLOW_START_RUNNERS.has(runnerId) && process.env.PI_LENS_SLOW_RUNNERS !== "blocking" && slowRunnerInjectionProbe() === true;
 }
 function deferBackgroundRunner(entry) {
-  const { start, ...meta } = entry;
+  const { start, signal: callerSignal, ...meta } = entry;
+  const runKey = `${meta.filePath}\0${meta.runnerId}`;
+  const previous = backgroundRuns.get(runKey);
+  if (previous && previous.writeIndex > meta.writeIndex) {
+    backgroundCounters.obsolete += 1;
+    return false;
+  }
   const controller = new AbortController();
-  const previous = pending2.find((p) => p.background && p.filePath === meta.filePath && p.runnerId === meta.runnerId);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
   let afterPrevious = Promise.resolve();
   if (previous) {
     previous.controller.abort();
-    pending2.splice(pending2.indexOf(previous), 1);
+    const at = pending2.indexOf(previous.tracked);
+    if (at >= 0)
+      pending2.splice(at, 1);
     backgroundCounters.replaced += 1;
-    afterPrevious = previous.promise.then(() => {
-    }, () => {
-    });
+    afterPrevious = previous.promise;
   }
-  const promise = afterPrevious.then(() => controller.signal.aborted ? { status: "skipped", diagnostics: [], semantic: "none" } : start(controller.signal));
-  deferRunnerFindings({ ...meta, promise, controller, background: true });
+  const promise = afterPrevious.then(() => signal.aborted ? { status: "skipped", diagnostics: [], semantic: "none" } : start(signal));
+  const run = { writeIndex: meta.writeIndex, controller, promise: promise.then(() => {
+  }, () => {
+  }) };
+  backgroundRuns.set(runKey, run);
+  run.promise.then(() => {
+    if (backgroundRuns.get(runKey) === run)
+      backgroundRuns.delete(runKey);
+  });
+  run.tracked = deferRunnerFindings({ ...meta, promise, controller, background: true });
+  return true;
 }
 async function waitForBackgroundRunners(maxWaitMs = BACKGROUND_WAIT_MS) {
   const deadline = Date.now() + maxWaitMs;
@@ -63738,21 +63756,20 @@ async function waitForBackgroundRunners(maxWaitMs = BACKGROUND_WAIT_MS) {
   }
 }
 function abortBackgroundRunners() {
-  for (const p of pending2) {
-    if (p.background && !p.settled)
-      p.controller.abort();
-  }
+  for (const run of backgroundRuns.values())
+    run.controller.abort();
 }
 function takeBackgroundCounters() {
   const taken = { ...backgroundCounters };
   backgroundCounters.replaced = 0;
   backgroundCounters.evicted = 0;
+  backgroundCounters.obsolete = 0;
   return taken;
 }
 function pendingRunnerFindingsSize() {
   return pending2.length;
 }
-var pending2, MAX_PENDING_RUNNER_FINDINGS, SLOW_START_RUNNERS, BACKGROUND_WAIT_MS, backgroundCounters, slowRunnerInjectionProbe;
+var pending2, MAX_PENDING_RUNNER_FINDINGS, SLOW_START_RUNNERS, BACKGROUND_WAIT_MS, backgroundCounters, backgroundRuns, slowRunnerInjectionProbe;
 var init_pending_runner_findings = __esm({
   "dist/clients/dispatch/pending-runner-findings.js"() {
     "use strict";
@@ -63761,7 +63778,8 @@ var init_pending_runner_findings = __esm({
     MAX_PENDING_RUNNER_FINDINGS = 50;
     SLOW_START_RUNNERS = /* @__PURE__ */ new Set(["pyright", "markdownlint"]);
     BACKGROUND_WAIT_MS = 8e3;
-    backgroundCounters = { replaced: 0, evicted: 0 };
+    backgroundCounters = { replaced: 0, evicted: 0, obsolete: 0 };
+    backgroundRuns = /* @__PURE__ */ new Map();
     slowRunnerInjectionProbe = () => false;
   }
 });
@@ -64568,7 +64586,7 @@ async function runGroup(ctx, group, registry, onRunnerResult) {
     }
     const projectRoot = ctx.projectRoot ?? ctx.cwd;
     const background = ctx.writeIndex !== void 0 && runsSlowRunnerInBackground(runner.id);
-    const observedTier = background ? "collect-later" : ctx.writeIndex === void 0 ? "inline" : classifyObservedRunner(projectRoot, runner.id);
+    const observedTier = SLOW_START_RUNNERS.has(runner.id) ? background ? "collect-later" : "inline" : ctx.writeIndex === void 0 ? "inline" : classifyObservedRunner(projectRoot, runner.id);
     if (observedTier === "collect-later") {
       const markedAtMs = Date.now();
       const track = (result2) => {
@@ -64622,7 +64640,7 @@ async function runGroup(ctx, group, registry, onRunnerResult) {
         writeIndex: ctx.writeIndex
       };
       if (background) {
-        deferBackgroundRunner({ ...deferredEntry, start: (signal) => runRunner({ ...ctx, signal }, runner, semantic).then(track) });
+        deferBackgroundRunner({ ...deferredEntry, signal: ctx.signal, start: (signal) => runRunner({ ...ctx, signal }, runner, semantic).then(track) });
       } else {
         deferRunnerFindings({ ...deferredEntry, promise: runRunner(ctx, runner, semantic).then(track) });
       }
