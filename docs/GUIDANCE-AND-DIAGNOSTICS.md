@@ -37,9 +37,9 @@ Shell-write observations happen after the command and are labeled post-write aud
 See [native delegation and independent file checks](SUBAGENT-CONTRACTS.md), [session metrics](SESSION-METRICS.md), and the [execution boundary](SECURITY.md). Restart Pi and resume an existing session to load the updated extension and core modules.
 
 Fresh installations expose Pi's built-in `grep`, `find` and `ls` alongside file
-editing and bash, so searches and listings can use structured arguments. Children
-run on the session model; their thinking is chosen per run by the effort
-controller, up to the session ceiling.
+editing and bash, so searches and listings can use structured arguments. A child
+runs on the model of its role: helper, legwork or session model by default. Its
+thinking is chosen per run by the effort controller, up to the session ceiling.
 
 `session_self {view:"failures"}` inspects at most 2,000 recent branch entries and
 returns up to 12 model, tool, child or workflow diagnostics with recovery clues.

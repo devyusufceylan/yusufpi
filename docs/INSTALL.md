@@ -59,6 +59,8 @@ yunuspi doctor
 
 The version string does not change with every fix. The installation records the exact source commit in `installation.json` (`sourceCommit`); compare it with `git rev-parse HEAD` in the checkout rather than trusting the version string.
 
+Start a first prompt in the terminal, or open the desktop with `yunuspi --gui`. Check the available models with `/model` and the installed programs with `yunuspi doctor` before starting a task.
+
 The first invocation is a read-only preview. The second copies public `agent/` files and the repository-owned `core/` packages into `~/.pi/agent`, installs the exact root workspace lockfile with npm lifecycle scripts disabled, and runs `build:core`. The core is built from local source; no upstream Pi package or version endpoint is consulted. Third-party dependencies still download from npm. The installer explicitly sets up the lockfile-pinned Electron distribution and registers the Linux application launcher entry for the normal installation target. Review their lockfile changes before installing a revision.
 
 The installation contains `runtime/core/`, `runtime/desktop/`, `runtime/node_modules/`, and `bin/yunuspi` (with `bin/pi` as a compatibility alias). Both extension dependency links select that same workspace, so core imports resolve to the owned packages. Add the `bin` directory to your shell's PATH permanently after validating the installation. An unrelated globally installed `pi` is not modified; invoke `yunuspi` to make selection explicit.
@@ -125,6 +127,23 @@ Direct semantic retrieval uses the `needle-query.mjs` helper. See
 `docs/MICRO-INTELLIGENCE.md` for the full pipeline, budgets, and
 observer controls (`PI_NEEDLE`, `PI_NEEDLE_SHADOW`,
 `PI_MICRO_INTELLIGENCE`).
+
+## Upgrade
+
+Stop the desktop and all running sessions before upgrading. The update command applies a source checkout you reviewed yourself; it never downloads or chooses a revision on your behalf.
+
+```sh
+yunuspi update
+yunuspi update --source /path/to/reviewed/yunuspi
+```
+
+A bare `yunuspi update` shows the workflow without changing anything. `--source` invokes that checkout's installer with `--apply --install-deps --backup-existing --preserve-state`: it builds the owned core, installs the locked dependencies, keeps the previous installation in an adjacent private backup and carries private settings, credentials, sessions and memory into the new tree. A dependency or build failure leaves the current installation intact. The GNU-style options `--extensions`, `--models` and `--extension <source>` update installed packages or model catalogs without replacing the core; `yunuspi update --help` lists them. If an update is refused, the message names the active desktop or terminal sessions that block it. See [core updates and recovery](CORE-UPDATES.md).
+
+## Uninstall
+
+The public installer has no uninstall flag. To remove YunusPi, stop every session and the desktop, then move `~/.pi/agent` aside and remove the `yunuspi` and `pi` commands from your PATH (on Linux, the launcher is `~/.pi/agent/bin/yunuspi`). The desktop's user-data folder stays where it is until you choose to remove it; **Settings → Open workspace data** shows its location. Keep the directory for a while: it holds your credentials, settings, sessions, memory, local models and any private files you added, and the installer never copies that state into the public checkout. On Windows remove the installed `yunuspi.cmd` and `pi.cmd` shims and the directory junctions after stopping the app.
+
+Replacing an install with `node scripts/install.mjs --apply --install-deps --backup-existing` renames the old `~/.pi/agent` to an adjacent `agent.backup-<timestamp>-<pid>` directory. `--preserve-state` carries compatible private state into the new install instead of leaving all of it in the backup. After a successful activation the installer keeps only the newest automatic backups in `~/.pi` (the number is set by `YUNUSPI_BACKUP_RETAIN`, default 2, range 1-20); manually named backups are never removed. Keep private backups outside the public checkout and never commit them.
 
 ## Updates and recovery
 
