@@ -488,7 +488,7 @@ export declare class AgentSession {
     /**
      * Abort current operation and wait for agent to become idle.
      */
-    abort(): Promise<void>;
+    abort(options?: { reason?: string }): Promise<void>;
     waitForIdle(): Promise<void>;
     private _emitModelSelect;
     /**

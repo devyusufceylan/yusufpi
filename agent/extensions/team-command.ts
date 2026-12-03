@@ -182,18 +182,18 @@ export function showText(config: TeamConfig, freeText: string = config.team.free
 
 /** Options for a model row: the row's own first choice, the tier selectors, every available model, then the stored one. */
 export function modelChoices(row: ModelRowId, current: string, models: readonly string[], selectors: readonly string[] = []): string[] {
-	if (row === "decision") return [...new Set(["Auto (Jev/Kev)", "Jev only", "Kev only", "Off", ...selectors, ...models, ...(["auto", "jev", "kev", "off"].includes(current) ? [] : [current])])];
+	if (row === "decision") return [...new Set(["Auto", "Jev only", "Kev only", "Off", ...selectors, ...models, ...(["auto", "jev", "kev", "off"].includes(current) ? [] : [current])])];
 	const first = row === "advisor" || row === "consultant" ? "Off" : row === "sublegwork" ? "Same as legwork" : "Same as the session";
-	const options = [first];
-	for (const route of [...selectors, ...models]) if (!options.includes(route)) options.push(route);
-	if (current !== "inherit" && current !== "off" && !options.includes(current)) options.push(current);
+	const options = [first, ...(["helper", "legwork", "sublegwork"].includes(row) ? ["Auto"] : [])];
+	for (const route of [...selectors, ...models]) if (!options.some((option) => modelChoiceValue(option) === modelChoiceValue(route))) options.push(route);
+	if (current !== "inherit" && current !== "off" && !options.some((option) => modelChoiceValue(option) === current)) options.push(current);
 	return options;
 }
 
 /** The stored value an option stands for. */
 export function modelChoiceValue(option: string): string {
 	if (option === "Same as the session" || option === "Same as legwork") return "inherit";
-	if (option === "Auto (Jev/Kev)") return "auto";
+	if (option === "Auto") return "auto";
 	if (option === "Jev only") return "jev";
 	if (option === "Kev only") return "kev";
 	if (option === "Off") return "off";
@@ -241,7 +241,7 @@ function pickModel(ctx: ExtensionCommandContext, title: string, options: string[
 			listArea.clear();
 			const shown = filterModelOptions(options, query, names);
 			summary.clear();
-			summary.addChild(new Text(theme.fg("muted", `${decision ? "OpenRouter · best value first · " : ""}showing ${shown.length} of ${options.length}`), 1, 0));
+			summary.addChild(new Text(theme.fg("muted", `${decision ? "Best value first · " : ""}showing ${shown.length} of ${options.length}`), 1, 0));
 			if (!shown.length) {
 				list = undefined;
 				listArea.addChild(new Text(theme.fg("muted", "  No model matches."), 0, 0));

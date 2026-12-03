@@ -109,6 +109,7 @@ test('a role route is the session model unless the role names another that is av
     { message: "team.helper is set to 'test/gone', which is not among the available models. Pick another with /team." },
   );
   assert.throws(() => team.resolveRoleRoute('legwork', settings, undefined), /no model selected/);
+  assert.throws(() => team.resolveRoleRoute('legwork', { helper: 'inherit', legwork: 'auto' }, undefined, []), /[Nn]o model selected/);
 });
 
 test('the thinking ceiling of a role is its configured cap; main has none', () => {

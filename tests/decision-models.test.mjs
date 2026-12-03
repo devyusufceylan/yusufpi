@@ -42,7 +42,7 @@ test('offline catalog uses only eligible registry models and supplies controls',
   globalThis.fetch = async () => { throw Error('offline'); };
   try {
     const options = await loadLiveDecisionModelOptions({registry:{getAvailable:()=>[{provider:'openrouter',id:'qwen/qwen-32b',contextWindow:65536,cost:{input:0.1,output:0.2}}, {provider:'other',id:'qwen/qwen-32b',contextWindow:65536,cost:{input:0,output:0}}]}});
-    assert.deepEqual(options.map(x=>x.value), ['auto','jev','kev','pplx','openrouter/qwen/qwen-32b','off']);
+    assert.deepEqual(options.map(x=>x.value), ['auto','jev','kev','pplx','other/qwen/qwen-32b','openrouter/qwen/qwen-32b','off']);
   } finally { globalThis.fetch = original; }
 });
 
@@ -56,15 +56,16 @@ test('live catalog is cached while policy is applied on each read', async () => 
   let calls = 0;
   globalThis.fetch = async () => { calls++; return {ok:true,json:async()=>({data:[model('anthropic/claude-4',0),model('qwen/qwen-32b',0)]})}; };
   try {
-    const blocked = await loadLiveDecisionModelOptions({paidVendors:'block'});
-    const allowed = await loadLiveDecisionModelOptions({paidVendors:'allow'});
+    const registry = {getAvailable:()=>[{provider:'openrouter',id:'anthropic/claude-4'},{provider:'openrouter',id:'qwen/qwen-32b'}]};
+    const blocked = await loadLiveDecisionModelOptions({paidVendors:'block',registry});
+    const allowed = await loadLiveDecisionModelOptions({paidVendors:'allow',registry});
     assert.equal(calls, 1);
     assert.equal(blocked.some(x=>x.value === 'openrouter/anthropic/claude-4'),false);
     assert.equal(allowed.some(x=>x.value === 'openrouter/anthropic/claude-4'),true);
   } finally { globalThis.fetch = original; }
 });
 
-test('judge resolves tiers, parses fenced JSON and refuses other providers', async () => {
+test('judge resolves tiers, parses fenced JSON and accepts configured providers', async () => {
   fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'off',decisionSubagent:'openrouter/qwen/qwen-32b',decisionSubsubagent:'inherit'}}));
   const open = {provider:'openrouter',id:'qwen/qwen-32b',api:'openai-completions',maxTokens:1000};
   const other = {provider:'other',id:'qwen-32b',api:'openai-completions',maxTokens:1000};
@@ -73,26 +74,22 @@ test('judge resolves tiers, parses fenced JSON and refuses other providers', asy
   const q = {simple:{type:'noul',instructions:'Simple?'}};
   assert.equal((await askEffortJudge(ctx,'tier-test',{request:'repair typo'},q,{})).skipped,'disabled');
   assert.equal((await askEffortJudge(ctx,'tier-test',{request:'repair typo'},q,{tier:'subagent'})).answers.simple.noul,0.8);
-  assert.throws(() => parseTeamPatch({team:{decisionSubsubagent:'other/qwen-32b'}}, 'test'));
+  assert.equal(parseTeamPatch({team:{decisionSubsubagent:'other/qwen-32b'}}, 'test').team.decisionSubsubagent, 'other/qwen-32b');
   assert.throws(() => parseTeamPatch({team:{decision:'inherit'}}, 'test'));
   assert.equal(calls,1);
 });
 
 
-test('live-only route dispatches for an inheriting sub-subagent and respects policy', async () => {
+test('unregistered routes are blocked for an inheriting sub-subagent', async () => {
   fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'off',decisionSubagent:'openrouter/qwen/live-only',decisionSubsubagent:'inherit'}}));
   const template = {provider:'openrouter',id:'qwen/existing',api:'openai-completions',baseUrl:'https://openrouter.ai/api/v1',headers:{'X-Test':'yes'},compat:{supportsStore:false}};
   let sent;
   const ctx = {cwd:dir,modelRegistry:{getAvailable:()=>[template],completeSimple:async (m) => {sent=m; return {stopReason:'stop',content:[{type:'text',text:'{"simple":0.9}'}]};}}};
   const q = {simple:{type:'noul',instructions:'Simple?'}};
-  assert.equal((await askEffortJudge(ctx,'live-only',{request:'fix typo'},q,{tier:'subsubagent'})).ok,true);
-  assert.equal(sent.id,'qwen/live-only');
-  assert.equal(sent.provider,'openrouter');
-  assert.deepEqual(sent.headers,template.headers);
+  assert.equal((await askEffortJudge(ctx,'live-only',{request:'fix typo'},q,{tier:'subsubagent'})).skipped,'decision-route-blocked');
+  assert.equal(sent, undefined);
   fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'openrouter/auto',decisionSubagent:'inherit',decisionSubsubagent:'inherit'}}));
-  assert.equal((await askEffortJudge(ctx,'single-seg-live',{request:'fix typo'},q,{tier:'subsubagent'})).ok,true);
-  assert.equal(sent.id,'auto');
-  assert.equal(sent.provider,'openrouter');
+  assert.equal((await askEffortJudge(ctx,'single-seg-live',{request:'fix typo'},q,{tier:'subsubagent'})).skipped,'decision-route-blocked');
   fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'openrouter/anthropic/claude-new'}}));
   assert.equal((await askEffortJudge(ctx,'blocked-live',{request:'fix typo'},q,{})).skipped,'decision-route-blocked');
 });

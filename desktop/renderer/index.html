@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="styles/lanes.css">
   <link rel="stylesheet" href="styles/motion.css">
   <link rel="stylesheet" href="styles/architecture.css">
+  <link rel="stylesheet" href="styles.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -75,6 +76,7 @@
         <span id="connection" class="connection" role="status"><i class="mark" data-mark="closed"></i><span>Local workspace</span></span>
         <span id="slice-crumb" class="slice-crumb" hidden></span>
         <div class="topbar-spacer"></div>
+        <button id="update-available" class="quiet-button update-available" type="button" hidden>Update available</button>
         <div id="peer-indicator" class="peer-indicator" hidden><svg><use href="#i-people"/></svg><span></span></div>
         <button id="workbench-toggle" class="icon-button" aria-label="Toggle activity panel" aria-expanded="false"><svg><use href="#i-workbench"/></svg></button>
         <button id="session-menu" class="icon-button" aria-label="Session actions" disabled><svg><use href="#i-dots"/></svg></button>
@@ -100,7 +102,7 @@
             <label class="sr-only" for="prompt">Message YunusPi</label>
             <div class="prompt-field"><div id="prompt-marks" class="prompt-marks" aria-hidden="true"></div><textarea id="prompt" rows="1" maxlength="100000" placeholder="Give the rat something to work on…  Type / for commands" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false" aria-describedby="command-lens"></textarea></div>
             <p id="command-lens" class="command-lens" role="status" aria-live="polite" hidden></p>
-            <div class="composer-toolbar"><div class="composer-options"><button id="attach" type="button" class="icon-button" aria-label="Attach images"><svg><use href="#i-attach"/></svg></button><button id="model-button" type="button" class="model-button" aria-haspopup="dialog"><span class="model-name">Choose model</span><span class="model-route" hidden></span><svg class="small"><use href="#i-down"/></svg></button><button id="thinking-button" type="button" class="thinking-button" title="Thinking level"><svg><use href="#i-brain"/></svg><span class="thinking-name">Thinking</span><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button></div><button id="send" class="send-button" type="submit" aria-label="Send message" disabled><svg><use href="#i-arrow"/></svg></button><button id="stop" class="send-button stop-button" type="button" aria-label="Stop current turn" hidden><svg><use href="#i-stop"/></svg></button></div>
+            <div class="composer-toolbar"><div class="composer-options"><button id="attach" type="button" class="icon-button" aria-label="Attach images"><svg><use href="#i-attach"/></svg></button><button id="model-button" type="button" class="model-button" aria-haspopup="dialog"><span class="model-name">Choose model</span><span class="model-route" hidden></span><svg class="small"><use href="#i-down"/></svg></button><button id="thinking-button" type="button" class="thinking-button" title="Thinking level"><svg><use href="#i-brain"/></svg><span class="thinking-name">Thinking</span><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button></div><button id="send" class="send-button" type="submit" aria-label="Send message" disabled><svg><use href="#i-arrow"/></svg></button><button id="stop" class="send-button stop-button" type="button" aria-label="Stop current turn" hidden><svg><use href="#i-stop"/></svg><span>Stop</span></button></div>
           </form>
           <div class="composer-caption"><span id="session-caption">Local files · persistent project memory</span><span class="usage"><span id="context-pie" class="context-pie" role="img" hidden></span><span id="usage-caption"></span></span></div>
         </footer>

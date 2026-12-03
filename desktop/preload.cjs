@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 const invoke = (action, input) => ipcRenderer.invoke('yunuspi:action', action, input);
 contextBridge.exposeInMainWorld('yunuspi', Object.freeze({
   snapshot: () => invoke('snapshot'),
+  checkUpdate: () => invoke('check_update'),
+  applyUpdate: sha => invoke('apply_update', { sha }),
   chooseProject: () => invoke('chooseProject'),
   createSession: projectId => invoke('createSession', { projectId }),
   openSession: (id, revision) => invoke('openSession', { id, revision }),

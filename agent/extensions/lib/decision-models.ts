@@ -19,7 +19,7 @@ export interface DecisionCatalogOptions {
 }
 
 const BUILTINS: DecisionModelOption[] = [
-  { value: "auto", label: "Auto (Jev/Kev)", description: "Typed judge · ~$0.04/M · fast failover", category: "builtin" },
+  { value: "auto", label: "Auto", description: "Choose an available low-cost model", category: "builtin" },
   { value: "jev", label: "Jev (typesafe/jev-latest)", description: "Typed judge · ~$0.042/M", category: "builtin" },
   { value: "kev", label: "Kev (jaredpalmer/kev-4b)", description: "Typed judge · fast", category: "builtin" },
   { value: "pplx", label: "Perplexity Decider (perplexity/pplx-decider-v1.2)", description: "Typed judge · ~$0.02/M · ultra-fast", category: "builtin" },
@@ -100,9 +100,25 @@ async function liveCatalog(): Promise<unknown[]> {
 
 /** Live options, falling back to available registry models if the catalog cannot be read. */
 export async function loadLiveDecisionModelOptions(opts: DecisionCatalogOptions = {}): Promise<DecisionModelOption[]> {
-  let models: readonly unknown[];
-  try { models = process.env.PI_OFFLINE === "1" ? (opts.registry?.getAvailable() ?? []) : await liveCatalog(); }
-  catch { try { models = opts.registry?.getAvailable() ?? []; } catch { models = []; } }
-  return [...BUILTINS.map(option => ({ ...option })), ...rankOpenRouterDecisionModels(models, opts),
+  let available: readonly unknown[] = [];
+  try { available = opts.registry?.getAvailable() ?? []; } catch { /* no configured models */ }
+  const hasOpenRouter = available.some(raw => (raw as RawModel)?.provider === "openrouter");
+  let models: readonly unknown[] = [];
+  if (hasOpenRouter) {
+    try { models = process.env.PI_OFFLINE === "1" ? available : await liveCatalog(); }
+    catch { models = available; }
+  }
+  const configured = available.flatMap(raw => {
+    const m = raw as RawModel;
+    if (!m || typeof m.provider !== "string" || typeof m.id !== "string" || m.provider === "openrouter") return [];
+    const value = `${m.provider}/${m.id}`;
+    if (opts.paidVendors !== "allow" && forbiddenPaidRoute(value, { subscription: m.provider === "github-copilot" })) return [];
+    return [{ value, label: value, description: "Configured model", category: "recommended" as const }];
+  });
+  const registered = new Set(available.flatMap(raw => {
+    const m = raw as RawModel;
+    return m?.provider === "openrouter" && typeof m.id === "string" ? [`openrouter/${m.id}`] : [];
+  }));
+  return [...BUILTINS.map(option => ({ ...option })), ...configured, ...rankOpenRouterDecisionModels(models, opts).filter(option => registered.has(option.value)),
     { value: "off", label: "Off", description: "Disable effort decisions", category: "control" }];
 }

@@ -8,7 +8,7 @@
  * subagent settings use. With no block everything resolves to today's
  * behaviour: every role runs on the session's model.
  */
-import { vendorModelAlias } from "@yunuspi/coding-agent";
+import { vendorModelAlias, selectAutoModel } from "@yunuspi/coding-agent";
 import { getProjectAgentSettingsPath, getUserAgentSettingsPath, readSettingsFileStrict } from "../pi-subagents/src/agents/agents.ts";
 import { THINKING_LEVELS, type ThinkingLevel } from "../pi-subagents/src/shared/model-info.ts";
 import { latestOfTier, routeOf, type ModelRef } from "./model-tiers.ts";
@@ -155,7 +155,7 @@ function invalid(file: string, field: string, accepted: string): Error {
 }
 
 function parseModelSetting(value: unknown, file: string, field: string, none: "inherit" | "off"): string {
-	if (typeof value === "string" && (value === none || MODEL_ID.test(value))) return value;
+	if (typeof value === "string" && (value === none || value === "auto" || MODEL_ID.test(value))) return value;
 	throw invalid(file, field, `"${none}" or a model as "provider/model-id", or "provider/latest-<tier>" for the newest model of a tier`);
 }
 
@@ -192,8 +192,8 @@ export function parseTeamPatch(settings: Record<string, unknown>, file: string):
 		for (const key of ["decision", "decisionSubagent", "decisionSubsubagent"] as const) {
 			if (!(key in team)) continue;
 			const choice = team[key];
-			if (typeof choice !== "string" || !["auto", "jev", "kev", "pplx", "off", ...(key === "decision" ? [] : ["inherit"])].includes(choice) && !/^openrouter\/[^\s/]+(?:\/[^\s/]+)*$/.test(choice)) {
-				throw invalid(file, `team.${key}`, "auto, jev, kev, pplx, off, inherit (child tiers), or openrouter/<model-id>");
+			if (typeof choice !== "string" || !["auto", "jev", "kev", "pplx", "off", ...(key === "decision" ? [] : ["inherit"])].includes(choice) && !MODEL_ID.test(choice)) {
+				throw invalid(file, `team.${key}`, "auto, jev, kev, pplx, off, inherit (child tiers), or provider/model-id");
 			}
 			patch.team[key] = choice;
 		}
@@ -334,7 +334,11 @@ export function resolveModelSetting(setting: string, available: readonly ModelRe
  * list to read, or a route to Claude, GPT or Gemini that is not a subscription.
  * With no list known (none given, or empty) an exact setting passes through.
  */
-export function resolveTeamModel(field: string, setting: string, models: readonly ModelRef[] | undefined): string {
+export function resolveTeamModel(field: string, setting: string, models: readonly ModelRef[] | undefined, paidVendors: PaidVendorSetting = "block"): string {
+	if (setting === "auto") {
+		const selected = selectAutoModel(models ?? [], { role: field === "main" ? "main" : field === "helper" ? "helper" : "legwork", paidVendors });
+		return selected ? `${selected.provider}/${selected.id}` : "";
+	}
 	let route = setting;
 	if (models && models.length > 0) {
 		const resolved = resolveModelSetting(setting, models);
@@ -344,7 +348,7 @@ export function resolveTeamModel(field: string, setting: string, models: readonl
 		throw new Error(`team.${field} is set to '${setting}', a latest- selector, and the available models are not known here to pick from. Pick a model with /team.`);
 	}
 	const reason = forbiddenPaidRoute(route);
-	if (reason) throw new Error(`team.${field} is set to '${setting}', which ${reason}. Pick another with /team.`);
+	if (reason && paidVendors !== "allow") throw new Error(`team.${field} is set to '${setting}', which ${reason}. Pick another with /team.`);
 	return route;
 }
 
@@ -357,16 +361,22 @@ export function resolveTeamModel(field: string, setting: string, models: readonl
  */
 export function resolveRoleRoute(
 	role: TeamRole,
-	team: Pick<TeamSettings, "helper" | "legwork">,
+	team: Pick<TeamSettings, "helper" | "legwork"> & Partial<Pick<TeamSettings, "paidVendors">>,
 	sessionModel: ModelRef | undefined,
 	available?: readonly ModelRef[] | (() => readonly ModelRef[]),
 ): string {
 	const setting = role === "main" ? "inherit" : team[role];
 	if (setting === "inherit") {
-		if (!sessionModel) throw new Error("Subagents run on the session's model, and this session has no model selected.");
+		if (!sessionModel) {
+			const route = resolveTeamModel(role, "auto", typeof available === "function" ? available() : available, team.paidVendors);
+			if (!route) throw new Error("Subagents run on the session's model, and this session has no model selected or available.");
+			return route;
+		}
 		return routeOf(sessionModel);
 	}
-	return resolveTeamModel(role, setting, typeof available === "function" ? available() : available);
+	const route = resolveTeamModel(role, setting, typeof available === "function" ? available() : available, team.paidVendors);
+	if (!route) throw new Error("No model selected or available for this role.");
+	return route;
 }
 
 /** Thinking ceiling a role adds to the existing caps; the main role has none. */
@@ -384,11 +394,11 @@ export function sideCallModel<T extends ModelRef>(
 	ctx: { model?: T; modelRegistry?: { getAvailable(): readonly T[] }; cwd?: string },
 	config: TeamConfig = loadTeamConfig(ctx.cwd ?? process.cwd()),
 ): T | undefined {
-	const { sideCalls, legwork } = config.team;
+	const { sideCalls, legwork, paidVendors } = config.team;
 	if (sideCalls === "session" || legwork === "inherit") return ctx.model;
 	const available = ctx.modelRegistry?.getAvailable() ?? [];
-	const route = resolveModelSetting(legwork, available);
-	// A route to Claude, GPT or Gemini that is not a subscription is never a side call's model.
-	if (!route || forbiddenPaidRoute(route)) return ctx.model;
+	const route = legwork === "auto" ? resolveTeamModel("legwork", "auto", available, paidVendors) : resolveModelSetting(legwork, available);
+	// Paid vendor routes require the global opt-in for side calls too.
+	if (!route || (paidVendors !== "allow" && forbiddenPaidRoute(route))) return ctx.model;
 	return available.find((model) => routeOf(model) === route) ?? ctx.model;
 }

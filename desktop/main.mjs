@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { checkForUpdates, stageUpdateFromGitHub, writeDetachedUpdaterScript, readInstalledVersion, DEFAULT_UPDATE_REPO, DEFAULT_UPDATE_BRANCH } from '../core/coding-agent/src/core/updater.js';
 import { randomUUID } from 'node:crypto';
 import { SessionStore } from './session-store.mjs';
 import { AgentWorker } from './agent-worker.mjs';
@@ -15,6 +17,7 @@ import { createModelChoices } from './model-choices.mjs';
 import { createUpstreamCatalog } from './openrouter-upstreams.mjs';
 import { createDiagnosticsLog } from './diagnostics-log.mjs';
 import { workerCommand, installedLauncher } from './launch.mjs';
+import { selectAutoModel, isAutoModelSelector } from '../core/coding-agent/src/core/auto-model.js';
 
 const directory = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(directory);
@@ -25,10 +28,16 @@ app.setName('YunusPi');
 app.setVersion(productVersion);
 if (process.platform === 'linux') app.setDesktopName('yunuspi.desktop');
 if (process.env.YUNUSPI_DESKTOP_DATA) app.setPath('userData', path.resolve(process.env.YUNUSPI_DESKTOP_DATA));
-const workers = new Map(), starting = new Map(), closing = new Map();
+const workers = new Map(), starting = new Map(), closing = new Map(), aborting = new Map();
 const pendingLaunches = [];
 const launchContext = { project: process.env.YUNUSPI_OPEN_PROJECT || process.cwd(), prompt: process.env.YUNUSPI_INITIAL_PROMPT || '' };
-let window, store, quitting = false, quitReady = false;
+let window, store, quitting = false, quitReady = false, updateStatus = null, updateApplying = false, updateTimer;
+const execFileAsync = promisify(execFile);
+async function checkUpdate(force = false) {
+  updateStatus = await checkForUpdates({ agentDir, force });
+  send({ type: 'update_status', status: updateStatus });
+  return updateStatus;
+}
 // A dock or menu launch inherits the desktop session's environment, which lacks what a
 // login shell adds: PATH entries (nvm, bun, cargo, npm globals) and the API keys the
 // user exports in ~/.bashrc or ~/.profile (an ElevenLabs key there never reached desktop
@@ -248,7 +257,8 @@ async function workerFor(id) {
       const session = requireAdmission();
       if (fs.realpathSync(project.path) !== project.path) throw Error('Project path changed. Reopen its folder.');
       const args = [entry, '--session-id', id, '--session-dir', store.transcriptDirectory(id), trusted ? '--approve' : '--no-approve'];
-      if (session.model) args.push('--provider', session.model.provider, '--model', session.model.id);
+      if (session.model?.provider === 'auto' && isAutoModelSelector(session.model.id)) args.push('--model', 'auto');
+      else if (session.model) args.push('--provider', session.model.provider, '--model', session.model.id);
       if (session.thinkingLevel) args.push('--thinking', session.thinkingLevel);
       const env = { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_DESKTOP_SESSION: '1', YUNUSPI_CORE_ROOT: path.dirname(path.dirname(entry)), PI_SUBAGENT_PI_BINARY: installedLauncher(agentDir) };
       delete env.ELECTRON_RUN_AS_NODE;
@@ -286,7 +296,7 @@ async function workerFor(id) {
         if (workers.get(id) !== worker) return;
         workers.delete(id);
         if (store.snapshot().sessions.some(session => session.id === id && session.turnState === 'running')) saveTurnState(id, 'interrupted', 'worker');
-        if (!result.expected) {
+        if (!result.expected && !aborting.has(id)) {
           diagnostics.write('worker-stopped', `${id}: ${result.signal ?? result.code ?? 'unknown'}`);
           send({ type: 'failure', sessionId: id, message: result.message || 'Agent stopped unexpectedly. Reopen the session to reconnect.' });
         }
@@ -297,7 +307,7 @@ async function workerFor(id) {
         requireAdmission();
         if (workers.get(id) !== worker) throw Error('Session worker stopped during startup.');
         worker.busy = state.isStreaming;
-        if (state.model) store.update(id, { model: { provider: state.model.provider, id: state.model.id }, thinkingLevel: state.thinkingLevel });
+        if (state.model) store.update(id, { model: session.model?.provider === 'auto' ? session.model : { provider: state.model.provider, id: state.model.id }, thinkingLevel: state.thinkingLevel });
         send({ type: 'state', sessionId: id, data: state });
         return worker;
       }).catch(async error => {
@@ -396,7 +406,42 @@ async function projectAction(id, action) {
 async function dispatch(action, input = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error('Invalid action.');
   switch (action) {
-    case 'snapshot': return snapshot();
+    case 'snapshot': return { ...snapshot(), updateStatus, installedVersion: readInstalledVersion(agentDir) };
+    case 'check_update': return checkUpdate(true);
+    case 'apply_update': {
+      if (updateApplying) throw Error('An update is already in progress.');
+      updateApplying = true;
+      let staged;
+      try {
+        const status = await checkUpdate(true);
+        if (status.status !== 'ok' || !status.available || !/^[a-f0-9]{40}$/i.test(status.latestCommit || '')) throw Error(status.error || 'No verified update is available.');
+        if (input.sha && input.sha !== status.latestCommit) throw Error('The available update changed. Check again.');
+        if (!readInstalledVersion(agentDir).exists) throw Error('No installed YunusPi was found to update.');
+        const node = process.env.YUNUSPI_NODE_BINARY || (!process.versions.electron ? process.execPath : 'node');
+        if (process.env.YUNUSPI_NODE_BINARY && (!path.isAbsolute(node) || path.relative(agentDir, node).split(path.sep)[0] !== '..')) throw Error('An external Node.js executable is required to update.');
+        send({ type: 'update_progress', stage: 'downloading' });
+        staged = await stageUpdateFromGitHub({ sha: status.latestCommit, repo: status.repo || DEFAULT_UPDATE_REPO });
+        // Quiesce before spawning: the helper must never race a cancelled quit.
+        quitting = true;
+        const stops = await Promise.allSettled([...new Set([...workers.keys(), ...starting.keys()])].map(id => stop(id)));
+        const failed = stops.find(item => item.status === 'rejected');
+        if (failed) throw failed.reason;
+        await closeHistoryReaders(); store.flush();
+        send({ type: 'update_progress', stage: 'installing' });
+        const script = writeDetachedUpdaterScript({ targetDir: agentDir, stagedSourceDir: staged.stagedSourceDir, sha: status.latestCommit, repo: status.repo || DEFAULT_UPDATE_REPO, branch: status.branch || DEFAULT_UPDATE_BRANCH, parentPid: process.pid, resultPath: path.join(agentDir, 'update-result.json'), relaunch: [node, path.join(agentDir, 'runtime/desktop/launch.mjs')] });
+        // Run the core spawner under external Node, not Electron inside the tree being replaced.
+        const moduleURL = pathToFileURL(path.join(root, 'core/coding-agent/src/core/updater.js')).href;
+        const helper = `import {spawnDetachedUpdater} from ${JSON.stringify(moduleURL)}; const child = spawnDetachedUpdater(process.argv[1]); await new Promise((resolve,reject) => { child.once('spawn',resolve); child.once('error',reject); });`;
+        await execFileAsync(node, ['--input-type=module', '-e', helper, script], { timeout: 10_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
+        send({ type: 'update_progress', stage: 'restarting' });
+        quitReady = true; app.quit();
+      } catch (error) {
+        quitting = false; updateApplying = false;
+        if (staged) fs.rmSync(path.dirname(staged.archivePath), { recursive: true, force: true });
+        send({ type: 'update_progress', stage: 'error', message: error.message });
+        throw error;
+      }
+    }
     case 'chooseProject': return chooseProject();
     case 'createSession': { const session = store.create(text(input.projectId, 40)); publish(); return session; }
     case 'openSession': {
@@ -482,7 +527,42 @@ async function dispatch(action, input = {}) {
         throw error;
       }
     }
-    case 'abort': return (await workerFor(input.id)).request('abort', {}, 20_000);
+    case 'abort': {
+      const id = text(input.id, 80);
+      if (aborting.has(id)) return aborting.get(id);
+      send({ type: 'session_stopping', sessionId: id });
+      const pending = (async () => {
+        let worker, forced = false;
+        try {
+          worker = await workerFor(id);
+          try {
+            const result = await worker.request('abort', {}, 10_000);
+            if (worker.busy) {
+              worker.busy = false;
+              send({ type: 'agent_end', sessionId: id, stopReason: 'aborted' });
+            }
+            return result;
+          }
+          catch (error) {
+            if (!worker.dead) {
+              worker.stopping = true;
+              forced = true;
+              worker.terminate('SIGKILL');
+              await worker.exited;
+            }
+            if (workers.get(id) === worker) workers.delete(id);
+            worker.busy = false;
+            saveTurnState(id, 'interrupted', 'stopped');
+            publish();
+          }
+        } finally {
+          if (forced) send({ type: 'agent_end', sessionId: id, stopReason: 'aborted', forced: true });
+          send({ type: 'session_stopping', sessionId: id, stopping: false });
+        }
+      })().finally(() => aborting.delete(id));
+      aborting.set(id, pending);
+      return pending;
+    }
     case 'models': {
       const worker = await workerFor(input.id);
       const [models, thinking] = await Promise.all([worker.request('get_available_models'), worker.request('get_available_thinking_levels')]);
@@ -490,8 +570,16 @@ async function dispatch(action, input = {}) {
     }
     case 'setModel': {
       const worker = await workerFor(input.id); idle(worker);
-      const model = await worker.request('set_model', { provider: text(input.provider, 120), modelId: text(input.modelId, 240) });
-      store.update(input.id, { model: { provider: model.provider, id: model.id } });
+      let provider = text(input.provider, 120), modelId = text(input.modelId, 240);
+      const auto = provider === 'auto' && isAutoModelSelector(modelId);
+      if (auto) {
+        const selection = selectAutoModel((await worker.request('get_available_models')).models);
+        if (!selection) throw Error('No configured model is available for Auto.');
+        ({ provider, id: modelId } = selection);
+        (await teamSettingsManager()).setDefaultModel('auto');
+      }
+      const model = await worker.request('set_model', { provider, modelId });
+      store.update(input.id, { model: auto ? { provider: 'auto', id: 'auto' } : { provider: model.provider, id: model.id } });
       const state = await worker.request('get_state'); send({ type: 'state', sessionId: input.id, data: state }); publish(); return state;
     }
     case 'setThinking': {
@@ -652,6 +740,14 @@ function createWindow() {
   window.on('resize', saveBounds); window.on('move', saveBounds);
   window.on('closed', () => { clearTimeout(saveTimer); window = null; });
   window.once('ready-to-show', () => { if (saved.maximized) window.maximize(); window.show(); });
+  window.webContents.once('did-finish-load', () => {
+    const resultFile = path.join(agentDir, 'update-result.json');
+    try { const result = JSON.parse(fs.readFileSync(resultFile, 'utf8')); fs.unlinkSync(resultFile); send({ type: 'update_result', result }); }
+    catch (error) { if (error.code !== 'ENOENT') diagnostics.write('update-result', error); }
+    if (process.env.YUNUSPI_DESKTOP_E2E !== '1' && !/^(1|true|yes)$/i.test(process.env.PI_OFFLINE || '')) {
+      clearTimeout(updateTimer); updateTimer = setTimeout(() => { void checkUpdate(); updateTimer = setInterval(() => { void checkUpdate(); }, 6 * 60 * 60 * 1000); }, 2000);
+    }
+  });
   void window.loadURL(pageURL);
 }
 

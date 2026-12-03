@@ -1309,8 +1309,9 @@ export class BackgroundTaskRegistry {
   async stopAllRunning(
     kind: KillKind,
     reason?: string,
+    ownerSessionId?: string,
   ): Promise<{ stopped: number; failures: string[] }> {
-    const running = this.allTasks().filter((task) => task.status === "running");
+    const running = this.allTasks().filter((task) => task.status === "running" && (!ownerSessionId || task.ownerSessionId === ownerSessionId));
     const failures: string[] = [];
     let stopped = 0;
     await Promise.all(

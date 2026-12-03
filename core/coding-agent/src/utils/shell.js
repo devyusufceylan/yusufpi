@@ -139,7 +139,7 @@ export function sanitizeBinaryOutput(str) {
  */
 const trackedDetachedChildPids = new Set();
 export function trackDetachedChildPid(pid) {
-    trackedDetachedChildPids.add(pid);
+    if (Number.isSafeInteger(pid) && pid > 0) trackedDetachedChildPids.add(pid);
 }
 export function untrackDetachedChildPid(pid) {
     trackedDetachedChildPids.delete(pid);
@@ -154,6 +154,7 @@ export function killTrackedDetachedChildren() {
  * Kill a process and all its children (cross-platform)
  */
 export function killProcessTree(pid) {
+    if (!Number.isSafeInteger(pid) || pid <= 0) return;
     if (process.platform === "win32") {
         // Use the trusted System32 executable so cleanup does not depend on PATH.
         try {

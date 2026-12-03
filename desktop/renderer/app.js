@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 let workspace = { projects: [], sessions: [], runtime: [] }, activeId = null, archived = false;
 let switchVersion = 0, renderTimer, toastTimer, modalCancel, modalOwner, modalTimer, modalSequence = 0, opening = false, modelsRefresh = null;
 // The last modelChoices entries, for the saved provider of each model; and the OpenRouter upstream lists fetched while the picker is open.
-let routeEntries = null, routesRequested = false;
+let routeEntries = null, routesRequested = false, updateStatus = null, updateProgress = '', updateDraw = null;
 const upstreamLists = new Map();
 const conversations = new Map(), views = new Map(), attachments = new Map(), commandLists = new Map(), extensionQueue = [];
 // Sessions whose turn ended while another was open, until they are opened; projects the user folded in the sidebar.
@@ -184,6 +184,8 @@ function renderChrome() {
   $('send').disabled = !session || !hasDraft || opening || state?.sending;
   $('send').hidden = busy && !hasDraft;
   $('stop').hidden = !busy;
+  $('stop').disabled = Boolean(state?.stopping);
+  $('stop').querySelector('span').textContent = state?.stopping ? 'Stopping…' : 'Stop';
   $('model-button').disabled = !session || opening || busy;
   $('thinking-button').disabled = !session || opening || busy;
   const model = state?.model || session?.model;
@@ -1072,6 +1074,7 @@ async function showModels() {
     const draw = () => {
       const live = conversationOf(id).model, shown = live ? { provider: live.provider, id: live.id } : current;
       const rows = modelRows(models, shown), ranked = rankModels(rows, search.value, shown ? `${shown.provider}/${shown.id}` : '');
+      if (!search.value.trim()) ranked.sort((a, b) => Number(b.id === 'auto' && b.active === 'auto') - Number(a.id === 'auto' && a.active === 'auto'));
       const fragment = document.createDocumentFragment();
       for (const row of ranked.slice(0, PICKER_LIMIT)) {
         const view = modelRowView(row, row.id === shown?.id, choose); view._row = row; fragment.append(view);
@@ -1239,10 +1242,10 @@ function teamSection() {
   const section = element('div', 'team-section');
   const pickers = new Map();
   const groups = {};
-  for (const [key, title] of [['delegation', 'Delegation Models'], ['decision', 'Decision Models · OpenRouter Live'], ['policy', 'Policies & Budgets']]) {
+  for (const [key, title] of [['delegation', 'Delegation Models'], ['decision', 'Decision Models'], ['policy', 'Policies & Budgets']]) {
     const group = element('div', 'team-section-group'), header = element('div', 'team-group-header');
     header.append(element('h4', '', title));
-    if (key === 'decision') header.append(element('span', 'team-group-badge', 'OpenRouter · best value first'));
+    if (key === 'decision') header.append(element('span', 'team-group-badge', 'Auto uses configured providers'));
     group.append(header); section.append(group); groups[key] = group;
   }
   let open = null;
@@ -1253,7 +1256,7 @@ function teamSection() {
     hint.id = `${toggle.id}-hint`; toggle.setAttribute('aria-describedby', hint.id); toggle.setAttribute('aria-expanded', 'false');
     toggle.append(current, icon('down'));
     const panel = element('div', 'team-panel'), search = element('input', 'dialog-search'), list = element('div', 'dialog-list');
-    panel.hidden = true; search.type = 'search'; search.placeholder = role.decisionOnly ? 'Search OpenRouter decision models...' : 'Search: a model, openrouter, codex…'; search.setAttribute('aria-label', `Search models for ${role.title}`);
+    panel.hidden = true; search.type = 'search'; search.placeholder = 'Search models or providers…'; search.setAttribute('aria-label', `Search models for ${role.title}`);
     panel.append(search, list);
     // A fixed picker (two options) has no search; its options are tabbable buttons.
     search.hidden = Boolean(role.fixed);
@@ -1340,11 +1343,26 @@ function settingRow(name, note, control, id = '') {
   row.append(text); if (control) row.append(control);
   return row;
 }
+function updatesSection() {
+  const section = element('div', 'updates-section'), status = element('p', 'settings-note'), details = element('p', 'setting-value');
+  const actions = element('div', 'update-actions'), check = element('button', 'quiet-button', 'Check for updates'), apply = element('button', 'primary-button', 'Update now');
+  status.setAttribute('role', 'status'); check.type = apply.type = 'button';
+  const draw = () => {
+    const s = updateStatus;
+    details.textContent = `Current: ${s?.currentVersion || workspace.version || 'unknown'}${s?.currentCommit ? ` · ${s.currentCommit.slice(0, 8)}` : ''}${s?.latestVersion || s?.latestCommit ? `  |  Latest: ${s.latestVersion || 'unknown'}${s.latestCommit ? ` · ${s.latestCommit.slice(0, 8)}` : ''}` : ''}`;
+    status.textContent = updateProgress || (!s ? 'Check for updates.' : s.status === 'offline' ? 'Offline. Connect to check for updates.' : s.status === 'error' ? `Could not check: ${s.error || 'try again'}` : s.available ? 'An update is available.' : 'YunusPi is up to date.');
+    apply.hidden = !(s?.status === 'ok' && s.available); apply.disabled = ['Downloading…', 'Installing & restarting…'].includes(updateProgress);
+    $('update-available').hidden = !(s?.status === 'ok' && s.available);
+  };
+  updateDraw = draw; check.onclick = async () => { check.disabled = true; try { updateStatus = await api.checkUpdate(); updateProgress = ''; } catch (error) { updateProgress = safeError(error); } finally { check.disabled = false; draw(); } };
+  apply.onclick = async () => { apply.disabled = true; try { await api.applyUpdate(updateStatus?.latestCommit); } catch (error) { updateProgress = safeError(error); draw(); } };
+  actions.append(check, apply); section.append(element('h4', 'settings-subhead', 'Updates'), details, status, actions); draw(); return section;
+}
 function generalPane() {
   const pane = element('div', 'settings-rows');
   const data = element('button', 'quiet-button', 'Open folder'); data.onclick = () => tryAction(() => api.openData());
   const imported = element('button', 'quiet-button', 'Import…'); imported.onclick = () => { closeModal(false); tryAction(importSession); };
-  if (workspace.version) pane.append(settingRow('Version', '', element('span', 'setting-value', String(workspace.version))));
+  pane.append(updatesSection());
   pane.append(settingRow('Workspace data', 'Sessions, drafts and settings are stored in a folder on this computer.', data), settingRow('Import a session', 'Add a session you already have to this workspace.', imported));
   const form = element('form', 'credentials-form'), providerLabel = element('label', '', 'Provider ID'), provider = element('input'); provider.id = 'provider-id'; provider.placeholder = 'openai, anthropic, openrouter…'; provider.autocomplete = 'off'; providerLabel.htmlFor = provider.id;
   const keyLabel = element('label', '', 'API key'), key = element('input'); key.id = 'provider-key'; key.type = 'password'; key.autocomplete = 'new-password'; keyLabel.htmlFor = key.id;
@@ -1512,6 +1530,21 @@ function celebrateTurn() {
 api.onEvent(value => {
   switch (value.type) {
     case 'workspace': syncWorkspace(value.data); break;
+    case 'update_status': updateStatus = value.status; $('update-available').hidden = !(updateStatus?.status === 'ok' && updateStatus.available); updateDraw?.(); break;
+    case 'update_progress': updateProgress = ({ downloading: 'Downloading…', installing: 'Installing & restarting…', restarting: 'Installing & restarting…', error: value.message || 'Update failed.' })[value.stage] || ''; updateDraw?.(); break;
+    case 'update_result': toast(value.result?.ok ? `Updated to ${String(value.result.sha || '').slice(0, 8)}.` : `Update failed: ${value.result?.error || 'Unknown error'}`, value.result?.ok ? 'info' : 'error'); break;
+    case 'session_stopping': {
+      const state = conversationOf(value.sessionId);
+      state.stopping = Boolean(value.stopping ?? true);
+      if (activeId === value.sessionId) { renderChrome(); if (!state.stopping) $('prompt').focus(); }
+      break;
+    }
+    case 'agent_end': {
+      const state = conversationOf(value.sessionId); state.stopping = false;
+      applyAgentEvent(state, { type: 'agent_end', aborted: true });
+      if (activeId === value.sessionId) { renderMessages(); renderChrome(); $('prompt').focus(); }
+      break;
+    }
     case 'modelChoices': rememberChoices(value.models); modelsRefresh?.(value); break;
     case 'prompt-dispatched': {
       const input = conversations.get(value.sessionId)?.pendingInputs.get(value.id);
@@ -1531,6 +1564,7 @@ api.onEvent(value => {
       else {
         const view = viewOf(value.sessionId);
         if (value.event.type === 'agent_start') view.lastStopReason = null;
+        if (value.event.type === 'agent_end' && conversationOf(value.sessionId).stopping) { conversationOf(value.sessionId).stopping = false; if (activeId === value.sessionId) $('prompt').focus(); }
         if (value.event.type === 'message_end' && value.event.message?.role === 'assistant') view.lastStopReason = value.event.message.stopReason;
         if (value.event.type === 'agent_end' && value.sessionId === activeId && view.lastStopReason === 'stop') celebrateTurn();
         view.replay?.push({ event: value.event, sequence: value.sequence });
@@ -1571,6 +1605,7 @@ $('session-menu').onclick = () => { if (activeId) showSessionMenu(activeId); };
 $('session-search').oninput = renderSidebar;
 $('archive-view').onclick = () => { archived = !archived; renderSidebar(); };
 $('settings').onclick = showSettings;
+$('update-available').onclick = showSettings;
 $('composer').onsubmit = event => { event.preventDefault(); tryAction(() => sendPrompt()); };
 $('prompt').oninput = () => {
   resizePrompt();
@@ -1702,6 +1737,6 @@ document.addEventListener('drop', event => { event.preventDefault(); if (event.d
 $('prompt').addEventListener('paste', event => { if (event.clipboardData?.files.length) { event.preventDefault(); tryAction(() => attachFiles(event.clipboardData.files)); } });
 setSidebar(!narrow);
 initSlices({ scroller: $('conversation'), messages: $('messages'), rail: $('slice-rail'), crumb: $('slice-crumb') });
-try { syncWorkspace(await api.snapshot()); if (workspace.activeId) await openSession(workspace.activeId); else renderChrome(); }
+try { const initial = await api.snapshot(); updateStatus = initial.updateStatus; $('update-available').hidden = !(updateStatus?.status === 'ok' && updateStatus.available); syncWorkspace(initial); if (workspace.activeId) await openSession(workspace.activeId); else renderChrome(); }
 catch (error) { toast(safeError(error)); }
 renderActivity();

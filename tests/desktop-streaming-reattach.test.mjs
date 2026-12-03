@@ -336,7 +336,7 @@ test('desktop reattach reconciles out-of-order parallel tool previews at each hi
   const toolRows = view => view.state.messages.filter(item => item.kind === 'tool');
   assert.deepEqual(toolRows(firstView).map(row => [row.callId, row.status]), [[toolCallId, 'done'], [secondToolCallId, 'done']]);
   assert.ok(toolRows(firstView).every(row => row.output === provisional.slice(0, 16_000)));
-  const older = await history(worker, { before: firstBoundary.data.total });
+  const older = await history(worker, { before: firstBoundary.data.before });
   assert.equal(toolResults(older.data).length, 0);
 
   worker.child.send('release');

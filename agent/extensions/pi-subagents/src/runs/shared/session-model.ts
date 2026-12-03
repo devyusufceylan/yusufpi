@@ -68,7 +68,7 @@ export function resolveChildRoute(input: {
 	// A legwork child launched by a legwork child is the nested tier; it never picks free models.
 	const nested = role === "legwork" && process.env[SUBAGENT_ROLE_ENV] === "legwork" && team.sublegwork !== undefined && team.sublegwork !== "inherit";
 	let roleModel = nested
-		? resolveTeamModel("sublegwork", team.sublegwork, typeof input.availableModels === "function" ? input.availableModels() : input.availableModels)
+		? resolveTeamModel("sublegwork", team.sublegwork, typeof input.availableModels === "function" ? input.availableModels() : input.availableModels, team.paidVendors)
 		: resolveRoleRoute(role, team, input.parentModel, input.availableModels);
 	if (role === "helper" && roleModel.startsWith("openai-codex/") && team.subscriptionPoints > 0) {
 		const overBudget = input.overBudget ?? codexSessionOverBudget;

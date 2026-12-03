@@ -492,6 +492,11 @@ export interface SessionShutdownEvent {
     /** Destination session file when shutting down due to session replacement. */
     targetSessionFile?: string;
 }
+/** Fired when the current session is stopped without shutting down. */
+export interface SessionAbortEvent {
+    type: "session_abort";
+    reason?: string;
+}
 /** Preparation data for tree navigation */
 export interface TreePreparation {
     targetId: string;
@@ -520,7 +525,7 @@ export interface SessionTreeEvent {
     summaryEntry?: BranchSummaryEntry;
     fromExtension?: boolean;
 }
-export type SessionEvent = SessionStartEvent | SessionInfoChangedEvent | SessionBeforeSwitchEvent | SessionBeforeForkEvent | SessionBeforeCompactEvent | SessionCompactEvent | SessionCompactFailedEvent | SessionShutdownEvent | SessionBeforeTreeEvent | SessionTreeEvent;
+export type SessionEvent = SessionStartEvent | SessionInfoChangedEvent | SessionBeforeSwitchEvent | SessionBeforeForkEvent | SessionBeforeCompactEvent | SessionCompactEvent | SessionCompactFailedEvent | SessionShutdownEvent | SessionAbortEvent | SessionBeforeTreeEvent | SessionTreeEvent;
 /** Fired before each LLM call. Can modify messages. */
 export interface ContextEvent {
     type: "context";
@@ -980,6 +985,7 @@ export interface ExtensionAPI {
     on(event: "session_compact", handler: ExtensionHandler<SessionCompactEvent>): void;
     on(event: "session_compact_failed", handler: ExtensionHandler<SessionCompactFailedEvent>): void;
     on(event: "session_shutdown", handler: ExtensionHandler<SessionShutdownEvent>): void;
+    on(event: "session_abort", handler: ExtensionHandler<SessionAbortEvent>): void;
     on(event: "session_before_tree", handler: ExtensionHandler<SessionBeforeTreeEvent, SessionBeforeTreeResult>): void;
     on(event: "session_tree", handler: ExtensionHandler<SessionTreeEvent>): void;
     on(event: "context", handler: ExtensionHandler<ContextEvent, ContextEventResult>): void;

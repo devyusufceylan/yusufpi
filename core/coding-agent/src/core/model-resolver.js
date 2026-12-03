@@ -1,3 +1,4 @@
+import { selectAutoModel, isAutoModelSelector } from "./auto-model.js";
 /**
  * Model resolution, scoping, and initial selection
  */
@@ -19,6 +20,7 @@ export const defaultModelPerProvider = {
     radius: "auto",
     nvidia: "nvidia/nemotron-3-super-120b-a12b",
     deepseek: "deepseek-v4-pro",
+    friendli: "zai-org/GLM-5.3-Flash",
     google: "gemini-3.1-pro-preview",
     "google-vertex": "gemini-3.1-pro-preview",
     "github-copilot": "gpt-5.4",
@@ -398,6 +400,11 @@ function finishCliModel(result, cliProvider, cliModel, savedWarning) {
     };
 }
 export function resolveCliModel(options) {
+    if (isAutoModelSelector(options.cliModel)) {
+        const available = options.modelRuntime.getAvailableSnapshot();
+        const selected = selectAutoModel(available, { role: "main", preferredProvider: options.cliProvider });
+        return { model: selected?.model, warning: undefined, error: undefined, thinkingLevel: undefined };
+    }
     const saved = usableSavedChoices(options.modelProviders, options.cliModel);
     const result = matchCliModel({ ...options, modelProviders: saved.choices });
     return finishCliModel(result, options.cliProvider, options.cliModel, saved.warning);
@@ -604,7 +611,7 @@ export async function findInitialModel(options) {
     let model;
     let thinkingLevel = DEFAULT_THINKING_LEVEL;
     // 1. CLI args take priority
-    if (cliProvider && cliModel) {
+    if (cliModel && (cliProvider || isAutoModelSelector(cliModel))) {
         const resolved = resolveCliModel({
             cliProvider,
             cliModel,
@@ -636,7 +643,7 @@ export async function findInitialModel(options) {
     }
     // 3. Try saved default from settings if auth is configured.
     let savedRefusal;
-    if (defaultProvider && defaultModelId) {
+    if (defaultProvider && defaultModelId && !isAutoModelSelector(defaultModelId)) {
         const found = modelRuntime.getModel(defaultProvider, defaultModelId);
         savedRefusal = found && routeRefusal(found.provider, found.id);
         if (found && !savedRefusal && modelRuntime.hasConfiguredAuth(found.provider)) {
@@ -656,28 +663,10 @@ export async function findInitialModel(options) {
     const fallbackMessage = (candidate) => savedRefusal
         ? `Saved default ${defaultProvider}/${defaultModelId} is refused: ${savedRefusal}. Using ${candidate.provider}/${candidate.id}.`
         : undefined;
-    if (availableModels.length > 0) {
-        // Try to find a default model from known providers
-        for (const provider of Object.keys(defaultModelPerProvider)) {
-            const defaultId = defaultModelPerProvider[provider];
-            const match = availableModels.find((m) => m.provider === provider && m.id === defaultId);
-            if (match) {
-                const perModel = modelThinkingLevels?.[`${match.provider}/${match.id}`];
-                return {
-                    model: match,
-                    thinkingLevel: perModel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
-                    fallbackMessage: fallbackMessage(match),
-                };
-            }
-        }
-        // If no default found, use first available
-        const first = availableModels[0];
-        const perModel = modelThinkingLevels?.[`${first.provider}/${first.id}`];
-        return {
-            model: first,
-            thinkingLevel: perModel ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL,
-            fallbackMessage: fallbackMessage(first),
-        };
+    const selected = selectAutoModel(availableModels, { role: "main", preferredProvider: defaultProvider });
+    if (selected) {
+        const match = selected.model;
+        return { model: match, thinkingLevel: modelThinkingLevels?.[`${match.provider}/${match.id}`] ?? defaultThinkingLevel ?? DEFAULT_THINKING_LEVEL, fallbackMessage: fallbackMessage(match) };
     }
     // 5. No model found
     return { model: undefined, thinkingLevel: DEFAULT_THINKING_LEVEL, fallbackMessage: undefined };

@@ -140,7 +140,7 @@ export async function createAgentSession(options = {}) {
             modelFallbackMessage = `Could not restore model ${existingSession.model.provider}/${existingSession.model.modelId}`;
         }
     }
-    // If still no model, use findInitialModel (checks settings default, then provider defaults)
+    // If still no model, findInitialModel checks the saved default, then chooses an available model automatically.
     if (!model) {
         const result = await findInitialModel({
             scopedModels: [],

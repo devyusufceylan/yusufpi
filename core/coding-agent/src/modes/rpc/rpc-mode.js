@@ -603,7 +603,10 @@ export async function runRpcMode(runtimeHost) {
                     const page = desktopSessionHistory(session.sessionManager, { limit: command.limit, before: command.before, anchor: command.anchor });
                     const initial = command.before === undefined;
                     const userMessage = initial ? desktopStreamingPreview?.userMessage : null;
-                    const toolMessages = initial ? desktopStreamingPreview?.toolMessages ?? [] : [];
+                    // A parallel result may already be persisted while its
+                    // message_end hook is still pending publication.
+                    const persistedTools = new Set(page.reset ? [] : page.messages.filter(message => message.role === 'toolResult').map(message => message.toolCallId));
+                    const toolMessages = initial ? (desktopStreamingPreview?.toolMessages ?? []).filter(message => !persistedTools.has(message.toolCallId)) : [];
                     const live = session.agent.state.streamingMessage;
                     const streamingMessage = !initial ? null : desktopStreamingPreview
                         ? desktopStreamingPreview.snapshot()

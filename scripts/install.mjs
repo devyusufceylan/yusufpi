@@ -288,6 +288,9 @@ if (import.meta.main) await install();
 async function install() {
 const args = process.argv.slice(2);
 let apply = false, backupExisting = false, preserveState = false, deps = false, needle = false, offline = false, browser = false, target = path.join(os.homedir(), '.pi', 'agent');
+// Tarball/zip updates carry no .git metadata, so the updater passes the
+// SHA-pinned source identity explicitly instead.
+let flagCommit = null, sourceRepo = null, sourceBranch = null;
 for (let i = 0; i < args.length; i++) {
   const arg = args[i];
   if (arg === '--apply') apply = true;
@@ -301,12 +304,18 @@ for (let i = 0; i < args.length; i++) {
   // Retired with the local language model; accepted so older updaters still run.
   else if (arg === '--skip-local-lm') continue;
   else if (arg === '--target' && args[i + 1] && !args[i + 1].startsWith('--')) target = path.resolve(args[++i]);
+  else if (arg === '--source-commit' && args[i + 1] && !args[i + 1].startsWith('--')) flagCommit = args[++i].trim().toLowerCase();
+  else if (arg === '--source-repo' && args[i + 1] && !args[i + 1].startsWith('--')) sourceRepo = args[++i].trim();
+  else if (arg === '--source-branch' && args[i + 1] && !args[i + 1].startsWith('--')) sourceBranch = args[++i].trim();
   else if (arg === '--help') {
-    console.log('node scripts/install.mjs [--apply] [--install-deps|--offline] [--backup-existing] [--preserve-state] [--with-needle|--skip-needle] [--with-browser] [--target PATH]\nDefault is a read-only dry run. --install-deps builds the repository-owned YunusPi core. --offline uses cached npm dependencies and skips optional asset downloads. --target is for staging; full harness runtime expects ~/.pi/agent.\n--with-browser installs dependencies and downloads Playwright Chromium. It cannot be combined with --offline.\nNeedle3 local-semantic assets are OFF by default in the lean harness; pass --with-needle to download (~36MB, pinned official build); a failed download warns and never fails the install (repair later with: node <agent>/extensions/lib/needle-assets.mjs repair).');
+    console.log('node scripts/install.mjs [--apply] [--install-deps|--offline] [--backup-existing] [--preserve-state] [--with-needle|--skip-needle] [--with-browser] [--source-commit SHA --source-repo owner/name --source-branch branch] [--target PATH]\nDefault is a read-only dry run. --install-deps builds the repository-owned YunusPi core. --offline uses cached npm dependencies and skips optional asset downloads. --target is for staging; full harness runtime expects ~/.pi/agent.\n--with-browser installs dependencies and downloads Playwright Chromium. It cannot be combined with --offline.\nNeedle3 local-semantic assets are OFF by default in the lean harness; pass --with-needle to download (~36MB, pinned official build); a failed download warns and never fails the install (repair later with: node <agent>/extensions/lib/needle-assets.mjs repair).');
     return;
   } else throw Error(`Unknown or incomplete argument: ${arg}`);
 }
 if (browser && offline) throw Error('--with-browser requires a download and cannot be combined with --offline.');
+if (flagCommit !== null && !/^[a-f0-9]{7,40}$/.test(flagCommit)) throw Error('--source-commit must be a 7-40 character hexadecimal commit SHA.');
+if (sourceRepo !== null && !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(sourceRepo)) throw Error('--source-repo must be an owner/name repository.');
+if (sourceBranch !== null && (!/^[A-Za-z0-9._/-]{1,200}$/.test(sourceBranch) || sourceBranch.includes('..'))) throw Error('--source-branch must be a plain branch name.');
 const [major, minor] = process.versions.node.split('.').map(Number);
 if (major < 22 || (major === 22 && minor < 19)) throw Error('Use Node.js 22.19 or newer; Node.js 24+ is recommended.');
 if (!fs.existsSync(path.join(source, 'extensions', 'manifest.json'))) throw Error('Public agent tree missing; use a complete source checkout.');
@@ -326,7 +335,9 @@ const existing = fs.existsSync(target);
 const initialDestination = existing ? fs.lstatSync(target) : null;
 if (initialDestination && !initialDestination.isDirectory()) throw Error('Existing destination is not a directory.');
 const revision = fs.existsSync(path.join(repo, '.git')) ? spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }) : null;
-const sourceCommit = revision && !revision.error && revision.status === 0 && /^[a-f0-9]{40}$/.test(revision.stdout.trim()) ? revision.stdout.trim() : null;
+// A checkout records its own HEAD; a SHA-pinned source archive records the
+// commit the updater pinned through --source-commit.
+const sourceCommit = revision && !revision.error && revision.status === 0 && /^[a-f0-9]{40}$/.test(revision.stdout.trim()) ? revision.stdout.trim() : flagCommit;
 if (existing && !backupExisting) throw Error('Destination exists. Use a new target, or explicitly --backup-existing after stopping Pi. No files were changed.');
 if (preserveState && (!existing || !backupExisting)) throw Error('--preserve-state requires an existing installation and --backup-existing.');
 console.log(`${apply ? 'Install' : 'Dry run'}: public agent tree and YunusPi-owned core → ${target}`);
@@ -481,7 +492,7 @@ exec /bin/bash "$AGENT/scripts/pi-launch.sh" ${quote(process.execPath)} "$YUNUSP
 `, { mode: 0o755 });
     fs.symlinkSync('yunuspi', path.join(stage, 'bin/pi'));
   }
-  fs.writeFileSync(path.join(stage, 'installation.json'), JSON.stringify({ product: 'YunusPi', core: coreManifest.name, coreVersion: coreManifest.version, source: 'repository-owned', sourceCommit, built: deps, managedFiles, managedCoreFiles, managedDesktopFiles }, null, 2) + '\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(stage, 'installation.json'), JSON.stringify({ product: 'YunusPi', core: coreManifest.name, coreVersion: coreManifest.version, source: 'repository-owned', sourceCommit, sourceRepo: sourceRepo ?? null, sourceBranch: sourceBranch ?? null, installedAt: new Date().toISOString(), built: deps, managedFiles, managedCoreFiles, managedDesktopFiles }, null, 2) + '\n', { mode: 0o600 });
   // Recheck at the mutation boundary; never follow destination symlinks.
   assertIdleCore();
   assertAncestors(target);

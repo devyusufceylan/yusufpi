@@ -423,6 +423,7 @@ export async function refreshCatalog(input: { registered: ReadonlySet<string>; f
 
 /** How many of the day's free requests are left, from the account's own counter. */
 export async function refreshQuota(input: { key: string; fetchImpl?: Fetch; now?: number }): Promise<void> {
+	if (!input.key) return;
 	const now = input.now ?? Date.now();
 	const json = await getJson(input.fetchImpl ?? fetch, `${OPENROUTER_API}/key`, input.key);
 	const q = json?.data?.free_model_daily_requests;
@@ -612,6 +613,7 @@ export function probeCandidates(state: FreeState, now: number): string[] {
 
 /** Probes up to three models, one at a time, within the day's probe allowance and the account's. */
 export async function runProbes(input: { key: string; fetchImpl?: Fetch; now?: number; max?: number; timeoutMs?: number }): Promise<string[]> {
+	if (!input.key) return [];
 	const probed: string[] = [];
 	const items = probeItems().length;
 	for (const route of probeCandidates(readState(), input.now ?? Date.now()).slice(0, input.max ?? PROBES_PER_START)) {

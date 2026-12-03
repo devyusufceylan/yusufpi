@@ -78,6 +78,21 @@ export async function emitSessionShutdownEvent(extensionRunner, event) {
     }
     return false;
 }
+/** Notify extensions of cancellation, without allowing a handler to block stop forever. */
+export async function emitSessionAbortEvent(extensionRunner, event) {
+    if (!extensionRunner?.hasHandlers("session_abort")) return false;
+    let timer;
+    try {
+        await Promise.race([
+            extensionRunner.emit(event),
+            new Promise((resolve) => { timer = setTimeout(resolve, 5000); }),
+        ]);
+        return true;
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
 export async function emitProjectTrustEvent(extensionsResult, event, ctx) {
     const errors = [];
     for (const ext of extensionsResult.extensions) {
@@ -667,6 +682,15 @@ export class ExtensionRunner {
     }
     async emit(event) {
         const ctx = this.createContext();
+        if (event.type === "session_abort") {
+            await Promise.all(this.extensions.flatMap((ext) => (ext.handlers.get(event.type) ?? []).map(async (handler) => {
+                try { await handler(event, ctx); }
+                catch (err) {
+                    this.emitError({ extensionPath: ext.path, event: event.type, error: err instanceof Error ? err.message : String(err), stack: err instanceof Error ? err.stack : undefined });
+                }
+            })));
+            return;
+        }
         let result;
         for (const ext of this.extensions) {
             const handlers = ext.handlers.get(event.type);

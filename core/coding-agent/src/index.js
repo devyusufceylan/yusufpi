@@ -57,3 +57,5 @@ export { waitForChildProcess } from "./utils/child-process.js";
 
 export { MEDIA_KINDS, MEDIA_CATALOG_API, normalizeMediaModels, builtinMediaModels, mediaCatalogJson, fetchMediaModels } from "./core/media-models.js";
 export { ITERATE_RULE, OWNER_RULE } from "./core/owner-rule.js";
+
+export { selectAutoModel, selectAutoTeamPlan, isAutoModelSelector } from "./core/auto-model.js";

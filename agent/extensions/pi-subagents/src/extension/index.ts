@@ -1,3 +1,4 @@
+import { stopSessionChildren, withSessionSignal } from "../runs/shared/session-children.ts";
 import { readCompletionReplay } from "../runs/background/completion-replay.ts";
 import { recoverRetainedChildCosts } from "@yunuspi/coding-agent/session-accounting";
 import { bindPrivateWorkflowCostRecovery, persistSubagentCost, persistSubagentActivity, restoreSubagentCosts } from "./session-cost.ts";
@@ -677,7 +678,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 		activateSupervisorTransport: () => supervisorChannel.activateTransport(),
 		refreshResultDelivery: () => refreshResultDelivery(),
 	});
-	executorScheduled = executor.executeScheduled;
+	executorScheduled = (id, params, signal, ctx) => withSessionSignal(resolveCurrentSessionId(ctx.sessionManager), signal, scoped => executor.executeScheduled(id, params, scoped, ctx));
 	// Session self-stop cancels this session's async runs through the same
 	// ownership-checked path as the manual stop action. Registered only for
 	// the main executor; scheduled-owner executors must never steal it.
@@ -781,7 +782,7 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 
 	const executeSubagentCollapsed = (id: string, params: SubagentParamsLike, signal: AbortSignal, onUpdate: ((result: AgentToolResult<Details>) => void) | undefined, ctx: ExtensionContext) => {
 		if (ctx.hasUI) ctx.ui.setToolsExpanded(false);
-		return executor.executePublic(id, params, signal, onUpdate, ctx);
+		return withSessionSignal(resolveCurrentSessionId(ctx.sessionManager), signal, scoped => executor.executePublic(id, params, scoped, onUpdate, ctx));
 	};
 
 	const slashBridge = registerSlashSubagentBridge({
@@ -798,14 +799,14 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 			executeSubagentCollapsed(requestId, params, signal, onUpdate, ctx),
 		executeStructured: (requestId, params, signal, ctx, onUpdate) => {
 			if (ctx.hasUI) ctx.ui.setToolsExpanded(false);
-			return executor.executeDelegated(requestId, params, signal, onUpdate, ctx);
+			return withSessionSignal(resolveCurrentSessionId(ctx.sessionManager), signal, scoped => executor.executeDelegated(requestId, params, scoped, onUpdate, ctx));
 		},
 	});
 
 	const rpcBridge = registerSubagentRpcBridge({
 		events: pi.events,
 		getContext: () => state.lastUiContext,
-		execute: (id, params, signal, onUpdate, ctx) => executor.executePublic(id, params, signal, onUpdate, ctx),
+		execute: (id, params, signal, onUpdate, ctx) => withSessionSignal(resolveCurrentSessionId(ctx.sessionManager), signal, scoped => executor.executePublic(id, params, scoped, onUpdate, ctx)),
 		state,
 	});
 
@@ -1253,6 +1254,14 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 	});
 
 	installLeavingHooks();
+
+	pi.on("session_abort", async (_event, ctx) => {
+		const sessionId = resolveCurrentSessionId(ctx.sessionManager);
+		if (sessionId) {
+			stopAllSessionRuns(state, sessionId);
+			await stopSessionChildren(sessionId);
+		}
+	});
 
 	pi.on("session_shutdown", async (event) => {
 		runtimeEntry.cleanup();

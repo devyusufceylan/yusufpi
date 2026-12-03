@@ -20,6 +20,51 @@ const sections = [
 // Run the desktop handlers without creating a window or importing login-shell credentials.
 const handlers = sections.map(([start, end]) => source.slice(source.indexOf(start), source.indexOf(end))).join('\n');
 
+test('abort always clears stopping after clean return, startup failure, and forced termination', async () => {
+  const block = source.slice(source.indexOf("    case 'abort': {"), source.indexOf("    case 'models': {"));
+  for (const scenario of ['clean', 'startup', 'timeout']) {
+    const events = [], aborting = new Map(), workers = new Map();
+    const worker = { dead: false, busy: true, exited: Promise.resolve(),
+      request: async () => { if (scenario === 'timeout') throw Error('timed out'); return 'ok'; },
+      terminate: signal => assert.equal(signal, 'SIGKILL') };
+    workers.set('fixture', worker);
+    const dispatch = runInNewContext(`(async input => { switch ('abort') { ${block} } })`, {
+      text: value => value, aborting, workers,
+      workerFor: async () => { if (scenario === 'startup') throw Error('startup failed'); return worker; },
+      send: event => events.push(event), saveTurnState() {}, publish() {},
+    });
+    if (scenario === 'startup') await assert.rejects(dispatch({ id: 'fixture' }), /startup failed/);
+    else await dispatch({ id: 'fixture' });
+    assert.equal(events.at(-1).type, 'session_stopping');
+    assert.equal(events.at(-1).stopping, false);
+    assert.equal(events.some(event => event.type === 'agent_end' && event.forced), scenario === 'timeout');
+    assert.equal(aborting.size, 0);
+  }
+});
+
+test('clean abort without agent_end clears busy before the next prompt', async () => {
+  const abortBlock = source.slice(source.indexOf("    case 'abort': {"), source.indexOf("    case 'models': {"));
+  const promptBlock = source.slice(source.indexOf("    case 'prompt': {"), source.indexOf("    case 'continueTurn': {"));
+  const events = [], requests = [], workers = new Map(), aborting = new Map();
+  const worker = { busy: true, request: async (type, values) => {
+    requests.push({ type, busy: worker.busy, values });
+    return 'ok';
+  } };
+  workers.set('fixture', worker);
+  const dispatch = runInNewContext(`(async (action, input) => { switch (action) { ${promptBlock} ${abortBlock} } })`, {
+    text: value => value, aborting, workers, closing: new Map(), quitting: false,
+    workerFor: async () => worker, validateDesktopImages: images => images,
+    store: { session: () => ({ draft: '', updatedAt: 0, title: 'Existing' }) },
+    send: event => events.push(event), saveTurnState() {}, publish() {},
+  });
+  await dispatch('abort', { id: 'fixture' });
+  assert.equal(worker.busy, false);
+  assert.ok(events.some(event => event.type === 'agent_end' && event.sessionId === 'fixture' && event.stopReason === 'aborted'));
+  await dispatch('prompt', { id: 'fixture', message: 'Next prompt' });
+  assert.equal(requests.at(-1).type, 'prompt');
+  assert.equal(requests.at(-1).busy, false);
+});
+
 test('a renderer crash reloads once and a second crash reports failed recovery', () => {
   const pageURL = 'file:///fixture/desktop/renderer/index.html';
   const loads = [], errors = [], logs = [];

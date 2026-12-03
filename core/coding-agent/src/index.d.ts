@@ -47,3 +47,6 @@ export { MEDIA_KINDS, MEDIA_CATALOG_API, normalizeMediaModels, builtinMediaModel
 export type { MediaKind, MediaModelSelections, MediaModelOption } from "./core/media-models.js";
 export declare const ITERATE_RULE: string;
 export declare const OWNER_RULE: string;
+
+export { selectAutoModel, selectAutoTeamPlan, isAutoModelSelector } from "./core/auto-model.js";
+export type { AutoModelOptions, AutoModelCandidate, AutoModelSelection } from "./core/auto-model.js";

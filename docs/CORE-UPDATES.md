@@ -2,13 +2,22 @@
 
 YunusPi owns its core source under `core/`. Pi 0.85.1 is its historical origin, not a runtime package or release authority. There is no upstream version check, background release notification, latest-Pi install, patch-after-install step or automatic compatibility probe against future Pi versions.
 
-A bare `yunuspi update` explains the policy without network access or mutation. To update, obtain and review a YunusPi source checkout, stop active sessions, then run:
+A bare `yunuspi update` shows the available commands. To check the configured GitHub repository and install its latest commit, stop active sessions and run:
+
+```sh
+yunuspi update --check
+yunuspi update --latest
+```
+
+The check reports the installed and latest commit when known. The update checks again, downloads an archive pinned to the selected commit SHA, runs its installer and verifies the installation. Both commands accept `--json`. `PI_OFFLINE` disables GitHub checks and updates.
+
+Alternatively, obtain and review a YunusPi source checkout, stop active sessions, then run:
 
 ```sh
 yunuspi update --source /path/to/reviewed/yunuspi
 ```
 
-The command invokes that explicitly selected checkout's installer with `--apply --install-deps --backup-existing --preserve-state`. It never selects a remote revision on your behalf. The source must identify the core as `@yunuspi/coding-agent`; review the checkout and installer before executing it. The installer stages the owned runtime and public harness, installs the exact root lockfile, builds the core, then replaces the installation. Dependency or build failure leaves the existing installation intact. Session leases prevent replacing an active maintained-launcher session. The installer also checks direct core CLI processes before staging and activation, including relative and symlink entrypoints. Arbitrary SDK hosts whose command lines do not identify the core must still be stopped before an update. The adjacent backup preserves the previous managed core, configuration and credentials; private runtime state moves into the current installation after checks pass.
+The source command invokes that explicitly selected checkout's installer with `--apply --backup-existing --preserve-state` and either `--install-deps` or `--offline`. The source must identify the core as `@yunuspi/coding-agent`; review the checkout and installer before executing it. Both paths stage the owned runtime and public harness, install the exact root lockfile, build the core, then replace the installation. Dependency or build failure leaves the existing installation intact. Session leases prevent replacing an active maintained-launcher session. The installer also checks direct core CLI processes before staging and activation, including relative and symlink entrypoints. Arbitrary SDK hosts whose command lines do not identify the core must still be stopped before an update. The adjacent backup preserves the previous managed core, configuration and credentials; private runtime state moves into the current installation after checks pass.
 
 Use `--offline --skip-needle` when all third-party dependencies are already cached. Offline mode never checks a registry or downloads optional model assets. A missing cache entry rejects the install before activation. Online mode downloads lockfile-selected third-party dependencies and optionally pinned Needle assets; it never downloads a Pi implementation.
 

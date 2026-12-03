@@ -578,6 +578,11 @@ export default function backgroundTasksExtension(pi: ExtensionAPI): void {
     }, STATUS_INTERVAL_MS);
   });
 
+  pi.on("session_abort", async (_event, ctx) => {
+    const result = await registry.stopAllRunning("user", undefined, ctx.sessionManager.getSessionId());
+    if (result.failures.length) throw new Error(`Failed to stop background tasks: ${result.failures.join("; ")}`);
+  });
+
   pi.on("session_shutdown", async (_event, ctx) => {
     const previousBillingCtx = billingCtx;
     registry.setShuttingDown(true);

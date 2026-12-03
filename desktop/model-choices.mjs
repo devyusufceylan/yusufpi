@@ -4,12 +4,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { selectAutoTeamPlan } from '../core/coding-agent/src/core/auto-model.js';
 
 const text = (value, max) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error('Invalid input.');
   return value.trim();
 };
-const entryOf = model => ({ provider: model.provider, id: model.id, ...(typeof model.name === 'string' && model.name ? { name: model.name } : {}) });
+const entryOf = model => ({ provider: model.provider, id: model.id, ...(typeof model.name === 'string' && model.name ? { name: model.name } : {}), ...(model.cost ? { cost: model.cost } : {}), ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}) });
 
 export function createModelChoices({ prefs, settings, listModels, cacheFile, modelsJsonPath, currentModelOf, emit, upstreamCatalog }) {
   // prefs = the core's model-preferences.js namespace; settings() -> SettingsManager.
@@ -46,7 +47,9 @@ export function createModelChoices({ prefs, settings, listModels, cacheFile, mod
     const pinned = {};
     for (const [id, override] of Object.entries(overrides)) { const slug = prefs.upstreamOfRouting(override?.compat?.openRouterRouting); if (slug) pinned[id] = slug; }
     const entries = prefs.buildChoiceEntries(models, { modelProviders, openrouterUpstream: { ...pinned, ...openrouterUpstream }, upstreamsFor: id => [...new Set([openrouterUpstream[id], pinned[id]].filter(Boolean))] });
-    return { models: entries, current: sessionId ? await currentModelOf(sessionId) : null, stale };
+    const autoPlan = selectAutoTeamPlan(models);
+    entries.unshift({ provider: 'auto', id: 'auto', name: autoPlan.main ? `Auto → ${autoPlan.main.provider}/${autoPlan.main.id}` : 'Auto (cost-efficient)', providers: ['auto'] });
+    return { models: entries, autoPlan, current: sessionId ? await currentModelOf(sessionId) : null, stale };
   }
   async function refresh() {
     if (!refreshing) {

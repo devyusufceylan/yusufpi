@@ -1,6 +1,7 @@
 import { addUsageCost, addAuxiliaryUsage, snapshotChildUsage, finalizeChildUsage } from "../../shared/cost-accounting.ts";
 import { captureFileVerification, hasFailedFileVerification } from "../shared/file-verification.ts";
 import { recordChild } from "../shared/nothing-left-running.ts";
+import { trackSessionChild } from "../shared/session-children.ts";
 import { shadowAssistanceLaunch } from "../shared/assistance-shadow.ts";
 import { createProgressEvidence, observeProgressEvidence } from "../../shared/progress-evidence.ts";
 /**
@@ -701,6 +702,7 @@ async function runSingleAttempt(
 				cwd: options.cwd ?? runtimeCwd,
 				env: spawnEnv,
 				stdio: ["ignore", "pipe", "pipe"],
+				detached: process.platform !== "win32",
 				windowsHide: true,
 			});
 		} catch (error) {
@@ -708,8 +710,9 @@ async function runSingleAttempt(
 			resolve(1);
 			return;
 		}
+		trackSessionChild(options.parentSessionId, proc);
 		if (proc.pid) lease.markChild(proc.pid);
-		if (proc.pid) proc.once("close", recordChild({ kind: "foreground", pid: proc.pid, group: false }));
+		if (proc.pid) proc.once("close", recordChild({ kind: "foreground", pid: proc.pid, group: process.platform !== "win32" }));
 		proc.once("spawn", () => {
 			try { shared.onLaunch(); options.onProcessStarted?.(); } catch { /* Observability cannot alter child execution. */ }
 		});

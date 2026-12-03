@@ -20,6 +20,7 @@ import { clampThinkingLevel, cleanupSessionResources, getSupportedThinkingLevels
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.js";
 import { stripFrontmatter } from "../utils/frontmatter.js";
 import { sleep } from "../utils/sleep.js";
+import { killTrackedDetachedChildren } from "../utils/shell.js";
 import { normalizeToolResultImages } from "../utils/tool-result-images.js";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.js";
 import { executeBashWithOperations } from "./bash-executor.js";
@@ -28,7 +29,7 @@ import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "./defaults.js";
 import { exportSessionToHtml } from "./export-html/index.js";
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.js";
 import { ExtensionRunner, wrapRegisteredTools, } from "./extensions/index.js";
-import { emitSessionShutdownEvent } from "./extensions/runner.js";
+import { emitSessionAbortEvent, emitSessionShutdownEvent } from "./extensions/runner.js";
 import { ModelRegistry } from "./model-registry.js";
 import { summaryAuthBilling } from "./model-runtime.js";
 import { expandPromptTemplate } from "./prompt-templates.js";
@@ -108,6 +109,7 @@ export class AgentSession {
     _eventListeners = [];
     _isAgentRunActive = false;
     _idleWaitPromise;
+    _abortPromise;
     _resolveIdleWait;
     /** Tracks pending steering messages for UI display. Removed when delivered. */
     _steeringMessages = [];
@@ -1683,13 +1685,24 @@ export class AgentSession {
     /**
      * Abort current operation and wait for agent to become idle.
      */
-    async abort() {
-        this._abortPendingInputPreflights();
-        this.abortRetry();
-        this.abortCompaction();
-        this.abortBranchSummary();
-        this.agent.abort();
-        await this.waitForIdle();
+    abort(options) {
+        if (this._abortPromise) return this._abortPromise;
+        this._abortPromise = Promise.resolve().then(async () => {
+            this._abortPendingInputPreflights();
+            this.abortRetry();
+            this.abortCompaction();
+            this.abortBranchSummary();
+            this.abortBash();
+            this.agent.abort();
+            try {
+                await emitSessionAbortEvent(this._extensionRunner, { type: "session_abort", reason: options?.reason ?? "user" });
+            }
+            finally {
+                killTrackedDetachedChildren();
+                await this.waitForIdle();
+            }
+        }).finally(() => { this._abortPromise = undefined; });
+        return this._abortPromise;
     }
     _abortPendingInputPreflights() {
         for (const controller of this._pendingInputControllers) controller.abort();

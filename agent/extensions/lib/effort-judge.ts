@@ -1,3 +1,4 @@
+import { selectAutoModel } from "@yunuspi/coding-agent";
 /** Model selection for advisory effort only. Authorization and safety judgments
  * intentionally do not use this configurable role. */
 import { createHash, randomUUID } from "node:crypto";
@@ -23,31 +24,25 @@ export async function askEffortJudge(ctx: any, site: string, state: unknown, que
   catch { return skip("decision-config"); }
   const choice = resolveDecisionSetting(team, options.tier ?? "main");
   if (choice === "off") return skip("disabled");
-  if (choice === "auto" || choice === "jev" || choice === "kev") {
-    return askJev(site, state, questions, { ...options, ...(choice === "auto" ? {} : { family: choice, first: undefined }) });
+  if (choice === "jev" || choice === "kev") {
+    return askJev(site, state, questions, { ...options, family: choice, first: undefined });
   }
   if (choice === "pplx") return askJev(site, state, questions, { ...options, first: FIRST_MODEL, family: undefined });
   const registry = ctx?.modelRegistry;
   if (!registry?.completeSimple || process.env.PI_OFFLINE === "1" || process.env.PI_DECISIONS_SENSITIVE === "1") return skip("decision-unavailable");
-  const serialized = JSON.stringify({ state, questions });
+  let serialized: string;
+  try { serialized = JSON.stringify({ state, questions }); } catch { return skip("decision-private-or-large"); }
   if (serialized.length > 6500 || sensitivity.test(serialized) || redactSecrets(serialized) !== serialized) return skip("decision-private-or-large");
-  const available = registry.getAvailable();
-  const route = resolveModelSetting(choice, available);
+  let available;
+  try { available = registry.getAvailable(); } catch { return skip("decision-unavailable"); }
+  const selected = choice === "auto" ? selectAutoModel(available, { role: "decision", paidVendors: team.paidVendors }) : null;
+  const route = selected ? routeOf(selected.model) : resolveModelSetting(choice, available);
   let model = available.find((candidate: any) => routeOf(candidate) === route);
-  if (!model && /^openrouter\/[^\s/]+(?:\/[^\s/]+)*$/.test(choice)) {
-    const template = available.find((candidate: any) => candidate.provider === "openrouter");
-    model = { ...(template ?? {}), id: choice.slice("openrouter/".length), name: choice.slice("openrouter/".length),
-      provider: "openrouter", api: "openai-completions", baseUrl: template?.baseUrl ?? "https://openrouter.ai/api/v1",
-      reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 16000, maxTokens: 160 };
-  }
   if (!model) return skip("decision-route-blocked");
-  if (model.provider !== "openrouter") return skip("decision-route-unsupported");
   if (team.paidVendors === "block" && (forbiddenPaidRoute(routeOf(model)) || paidRouteRefusal(model, registry))) return skip("decision-route-blocked");
   // The typed transport always denies training. For an explicitly chosen OpenRouter
   // chat model use the same native preference through the SDK payload hook.
   const openrouter = model.provider === "openrouter";
-  if (openrouter && model.api !== "openai-completions") return skip("decision-route-unsupported");
   const configKey = ctx.sessionManager?.getSessionId?.() ?? "";
   const key = createHash("sha256").update(JSON.stringify([configKey, site, options.tier ?? "main", model.provider, model.id, serialized])).digest("hex");
   const start = Date.now();

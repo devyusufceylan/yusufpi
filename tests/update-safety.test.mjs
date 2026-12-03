@@ -35,7 +35,7 @@ test('update has no default source and refuses old upstream advance options', ()
 });
 test('source-less update flags fail instead of launching an interactive Node process', () => {
  const result=spawnSync(process.execPath,[path.join(agent,'scripts/core-update.mjs'),'--offline'],{encoding:'utf8',input:'console.log("unexpected child runtime");',timeout:5000});
- assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/Usage: yunuspi update --source/);
+ assert.equal(result.status,1,result.stderr);assert.match(result.stderr,/Usage: yunuspi update .*--source/);
  assert.doesNotMatch(result.stdout,/unexpected child runtime/);
 });
 test('explicit updates consume reviewed local YunusPi source and preserve installation backup', () => {
@@ -55,7 +55,7 @@ test('a hypothetical newer upstream release has no effect on idle update or time
   const bin=path.join(tmp,'bin'),scripts=path.join(tmp,'agent/scripts'),calls=path.join(tmp,'registry-calls');fs.mkdirSync(bin);fs.mkdirSync(scripts,{recursive:true});
   for(const name of ['npm','curl','wget'])fs.writeFileSync(path.join(bin,name),`#!/bin/sh\necho contacted >> '${calls}'\necho 99.0.0\n`,{mode:0o755});
   const env={...process.env,PATH:bin+path.delimiter+process.env.PATH,PI_CODING_AGENT_DIR:path.dirname(scripts)};
-  const unchanged=spawnSync(process.execPath,[path.join(agent,'scripts/core-update.mjs')],{encoding:'utf8',env});assert.equal(unchanged.status,0,unchanged.stderr);assert.match(unchanged.stdout,/No automatic core updates/);
+  const unchanged=spawnSync(process.execPath,[path.join(agent,'scripts/core-update.mjs')],{encoding:'utf8',env});assert.equal(unchanged.status,0,unchanged.stderr);assert.match(unchanged.stdout,/no automatic background core updates/i);
   fs.copyFileSync(path.join(agent,'scripts/auto-update.sh'),path.join(scripts,'auto-update.sh'));fs.writeFileSync(path.join(scripts,'verify-harness.mjs'),'console.log("local-only verification");');
   const timer=spawnSync('/bin/bash',[path.join(scripts,'auto-update.sh')],{encoding:'utf8',env});assert.equal(timer.status,0,timer.stderr);assert(!fs.existsSync(calls));
   assert.match(fs.readFileSync(path.join(tmp,'agent/logs/auto-update.log'),'utf8'),/local-only verification/);

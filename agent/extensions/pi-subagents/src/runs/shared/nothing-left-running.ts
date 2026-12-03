@@ -28,7 +28,7 @@ const MAX_LOG_BYTES = 128 * 1024;
 export const reapOn = (): boolean => process.env.PI_REAP !== "0";
 
 export type ChildKind = "foreground" | "runner";
-export type EndReason = "session-end" | "owner-gone";
+export type EndReason = "session-end" | "session-abort" | "owner-gone";
 
 export interface ChildRecord {
 	version: 1;
