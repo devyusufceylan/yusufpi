@@ -106,6 +106,8 @@ export const CORE_TOOLS = new Set([
   'session_self','subagent','bg_wait','quality_review','skill_review',
   // Registered only when the user set team.advisor; then it is meant to be asked, not discovered.
   'ask_advisor',
+  // The one way to put a question with options to the person; the working notes name it, so it is never discovered late.
+  'ask_user',
   // These readers are dependencies of existing context/safety hook owners.
   'project_intel','project_tests','obs_read','checkpoint_read','todo',
   'project_report','module_report','symbol_search','context_slice',

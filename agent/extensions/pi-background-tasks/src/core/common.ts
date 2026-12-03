@@ -87,6 +87,9 @@ export interface BgTask extends Omit<BgTaskSnapshot, "name"> {
   stream?: WriteStream | undefined;
   timeoutHandle?: NodeJS.Timeout | undefined;
   stopDiskWatch?: (() => void) | undefined;
+  /** Wall-clock time of the last child output; the stall watch reads it. */
+  lastOutputAt?: number | undefined;
+  stopStallWatch?: (() => void) | undefined;
   killKind?: KillKind | undefined;
   killSignalSent?: boolean | undefined;
   killEscalationTimer?: NodeJS.Timeout | undefined;

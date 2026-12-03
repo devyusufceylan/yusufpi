@@ -3179,6 +3179,12 @@
         "kind": "literal"
       },
       {
+        "name": "ask_user",
+        "source": "agent/extensions/ask-user.ts",
+        "line": 33,
+        "kind": "literal"
+      },
+      {
         "name": "asset_register",
         "source": "agent/extensions/art-direction.ts",
         "line": 593,
@@ -3575,7 +3581,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 577,
+        "line": 579,
         "kind": "literal"
       },
       {
@@ -3669,6 +3675,12 @@
         "name": "ask_advisor",
         "source": "agent/extensions/advisor.ts",
         "line": 264,
+        "kind": "literal"
+      },
+      {
+        "name": "ask_user",
+        "source": "agent/extensions/ask-user.ts",
+        "line": 33,
         "kind": "literal"
       },
       {
@@ -3896,7 +3908,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 577,
+        "line": 579,
         "kind": "literal"
       },
       {
@@ -4147,11 +4159,11 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 691,
-      "registrationSites": 64,
+      "sourceFiles": 694,
+      "registrationSites": 65,
       "indirectRegistrationSites": 20,
-      "stableRegistrationRows": 81,
-      "uniqueStableTools": 80,
+      "stableRegistrationRows": 82,
+      "uniqueStableTools": 81,
       "dynamicOwnerCount": 16,
       "excludedGeneratedDirectories": [
         "dist",
@@ -4180,6 +4192,10 @@
       },
       {
         "path": "agent/extensions/art-direction.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/ask-user.ts",
         "exists": true
       },
       {
@@ -4366,6 +4382,10 @@
       },
       {
         "path": "agent/extensions/lib/adaptive-workflows-impl.ts",
+        "exists": true
+      },
+      {
+        "path": "agent/extensions/lib/ask-user.ts",
         "exists": true
       },
       {

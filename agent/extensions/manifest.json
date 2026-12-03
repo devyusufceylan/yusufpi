@@ -3,6 +3,7 @@
   "extensions": [
     "advisor.ts",
     "agent-context-tools.ts",
+    "ask-user.ts",
     "agentmail.ts",
     "media-tools.ts",
     "checkpoints.ts",
@@ -52,6 +53,7 @@
   ],
   "lib": [
     "activity-indicators.ts",
+    "ask-user.ts",
     "check-evidence.ts",
     "asset-registry.ts",
     "authored-review.ts",

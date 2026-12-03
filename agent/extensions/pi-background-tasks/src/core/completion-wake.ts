@@ -13,6 +13,13 @@ export function pausesCompletionWake(message: any): boolean {
     ["error", "aborted"].includes(message.stopReason)
   );
 }
+/** The hidden instruction of a wake: completions keep their long-standing wording; a stall adds its own sentence. */
+function wakeText(completions: number, stalls: number): string {
+  const parts: string[] = [];
+  if (completions > 0) parts.push(`${completions} background task completion(s) were recorded above. Use their durable terminal results; do not rerun completed work.`);
+  if (stalls > 0) parts.push(`${stalls} running background task(s) were reported silent above. Check their output, stop them, or keep waiting; do not restart them.`);
+  return parts.join(" ");
+}
 export function createCompletionNotifier(
   pi: ExtensionAPI,
   context: () => ExtensionContext | undefined,
@@ -21,7 +28,7 @@ export function createCompletionNotifier(
   const graceMs = Number.isFinite(options.graceMs)
     ? Math.max(0, Math.min(1000, options.graceMs!)) : 200;
   let blocked = false, compactionBlocked = false, active = true,
-    pending = 0, generation = 0, drainRequested = false;
+    pending = 0, pendingStalls = 0, generation = 0, drainRequested = false;
   let inFlight: object | undefined;
   let graceDeadline: number | undefined;
   let wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,7 +58,7 @@ export function createCompletionNotifier(
   const flush = async () => {
     if (inFlight) { drainRequested = true; return; }
     if (!active || !pending || blocked || compactionBlocked || context()?.signal?.aborted || !context()?.isIdle()) return;
-    const count = pending, ticket = generation;
+    const count = pending, stalls = Math.min(pendingStalls, pending), ticket = generation;
     const deadline = graceDeadline;
     clearWake(); graceDeadline = undefined;
     const delivery = {};
@@ -68,14 +75,14 @@ export function createCompletionNotifier(
     const accepted = () => {
       if (delivered || rejected || inFlight !== delivery) return;
       delivered = true;
-      if (ticket === generation) pending = Math.max(0, pending - count);
+      if (ticket === generation) { pending = Math.max(0, pending - count); pendingStalls = Math.max(0, pendingStalls - stalls); }
       if (finished) finish();
     };
     try {
       await pi.sendMessage(
       {
         customType: "background-completion-wake",
-        content: `${count} background task completion(s) were recorded above. Use their durable terminal results; do not rerun completed work.`,
+        content: wakeText(count - stalls, stalls),
         display: false,
       },
       { deliverAs: "followUp", triggerTurn: true, onAccepted: accepted },
@@ -119,7 +126,7 @@ export function createCompletionNotifier(
   pi.on("session_start", (_event, ctx) => {
     clearReceiptRetries();
     clearRunSignal();
-    generation++; clearWake(); clearCompact(); graceDeadline = undefined; inFlight = undefined; drainRequested = false; active = true; compactionBlocked = false; pending = 0;
+    generation++; clearWake(); clearCompact(); graceDeadline = undefined; inFlight = undefined; drainRequested = false; active = true; compactionBlocked = false; pending = 0; pendingStalls = 0;
     const last = [...ctx.sessionManager.getBranch()]
       .reverse()
       .find(
@@ -148,7 +155,7 @@ export function createCompletionNotifier(
   pi.on("input", (event) => {
     if (event.source !== "extension") {
       generation++; clearWake(); clearCompact(); graceDeadline = undefined; inFlight = undefined; drainRequested = false; blocked = false; compactionBlocked = false;
-      pending = 0;
+      pending = 0; pendingStalls = 0;
     }
   });
   pi.on("session_compact_failed", () => {
@@ -172,7 +179,7 @@ export function createCompletionNotifier(
   pi.on("session_shutdown", () => {
     clearReceiptRetries();
     clearRunSignal();
-    generation++; clearWake(); clearCompact(); graceDeadline = undefined; inFlight = undefined; drainRequested = false; active = false; pending = 0;
+    generation++; clearWake(); clearCompact(); graceDeadline = undefined; inFlight = undefined; drainRequested = false; active = false; pending = 0; pendingStalls = 0;
   });
   return (message: any, options: { triggerTurn: boolean }) => {
     if (!active) return;
@@ -195,6 +202,7 @@ export function createCompletionNotifier(
       // Never wake a newer request for an old receipt or before its results arrive.
       if (active && ticket === generation && options.triggerTurn) {
         pending++;
+        if (message?.customType === "background-task-stall") pendingStalls++;
         // Fixed first-arrival deadline: steady arrivals cannot postpone work.
         graceDeadline ??= performance.now() + graceMs;
         requestFlush();

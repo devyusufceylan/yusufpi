@@ -779,8 +779,10 @@ export default function (pi: any, deps: MicroDependencies = { warmup: needleWarm
     }
     if (ctx.signal?.aborted) return;
     for (const request of event.requestMessages) unconsumed.delete(request?.requestId);
-    const next = [...event.messages];
-    const inserts: Array<{ index: number; message: any }> = [];
+    // The advisory goes after the newest message, never beside the user message it describes: a
+    // note inside the history would vanish from the next turn's request and the provider would
+    // re-read everything after it. Order follows the user messages they answer.
+    const advisories: any[] = [];
     const matching = [...event.requestMessages]
       .filter((request: any) => request && typeof request.requestId === "string" && Number.isSafeInteger(request.messageIndex))
       .sort((a: any, b: any) => a.messageIndex - b.messageIndex);
@@ -820,16 +822,13 @@ export default function (pi: any, deps: MicroDependencies = { warmup: needleWarm
       if ((pending.status !== "fallback" || pending.designGuidance || pending.scoutGuidance) && pending.advisory && !requestAlreadyPresent && activeAdvisoryRequestIds.has(request.requestId)) {
         const details = analysisDetails(pending);
         const content = pending.advisory;
-        inserts.push({
-          index: request.messageIndex,
-          message: {
-            role: "custom",
-            customType: "prompt-analysis-context",
-            content: [{ type: "text", text: `${content}\nRequest identity: ${pending.requestId}. This interpretation is advisory; use the literal user prompt as authority.` }],
-            display: false,
-            details,
-            timestamp: Date.now(),
-          },
+        advisories.push({
+          role: "custom",
+          customType: "prompt-analysis-context",
+          content: [{ type: "text", text: `${content}\nRequest identity: ${pending.requestId}. This interpretation is advisory; use the literal user prompt as authority.` }],
+          display: false,
+          details,
+          timestamp: Date.now(),
         });
       }
 
@@ -889,7 +888,6 @@ export default function (pi: any, deps: MicroDependencies = { warmup: needleWarm
     // The native context runner accepts this return value after the await, so
     // recheck ownership before returning any prepared advisory messages.
     if (eligible.some(({ request, pending }) => pendingFor(request) !== pending)) return undefined;
-    for (const insert of inserts.reverse()) next.splice(insert.index + 1, 0, insert.message);
-    return inserts.length ? { messages: next } : undefined;
+    return advisories.length ? { messages: [...event.messages, ...advisories] } : undefined;
   });
 }

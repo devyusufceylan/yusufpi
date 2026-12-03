@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import askUserExtension from '../agent/extensions/ask-user.ts';
+import { autoSeconds, autoAcceptedMessage, childAcceptedMessage, parseQuestion, DISMISSED_MESSAGE } from '../agent/extensions/lib/ask-user.ts';
+
+const options = [{ label: 'Keep the cache', description: 'Leave the prompt alone' }, { label: 'Rebuild it' }, { label: 'Skip' }];
+
+function harness({ select, hasUI = true, child = false, auto, noSelect = false } = {}) {
+	const tools = new Map();
+	askUserExtension({ registerTool: tool => void tools.set(tool.name, tool) });
+	const calls = [];
+	const ctx = { hasUI, ui: noSelect ? {} : { select: (...args) => { calls.push(args); return select(...args); } } };
+	const saved = { child: process.env.PI_SUBAGENT_CHILD, auto: process.env.PI_QUESTION_AUTO_S };
+	const restore = () => {
+		for (const [key, value] of [['PI_SUBAGENT_CHILD', saved.child], ['PI_QUESTION_AUTO_S', saved.auto]]) {
+			if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		}
+	};
+	return {
+		calls, tool: tools.get('ask_user'),
+		run: async (params = { question: 'Which?', options }) => {
+			if (child) process.env.PI_SUBAGENT_CHILD = '1'; else delete process.env.PI_SUBAGENT_CHILD;
+			if (auto === undefined) delete process.env.PI_QUESTION_AUTO_S; else process.env.PI_QUESTION_AUTO_S = String(auto);
+			try { return await tools.get('ask_user').execute('c1', params, undefined, undefined, ctx); } finally { restore(); }
+		},
+	};
+}
+const text = result => result.content[0].text;
+/** A dialog that honours its timeout like both real ones: it resolves undefined when time is up. */
+const dialog = answer => (title, lines, opts) => new Promise(resolve => {
+	if (answer) return void setTimeout(() => resolve(answer(lines)), 5);
+	if (opts?.timeout) setTimeout(() => resolve(undefined), opts.timeout);
+});
+
+test('the auto-accept time is 60 s, PI_QUESTION_AUTO_S changes it and 0 switches it off', () => {
+	assert.equal(autoSeconds({}), 60);
+	assert.equal(autoSeconds({ PI_QUESTION_AUTO_S: '15' }), 15);
+	assert.equal(autoSeconds({ PI_QUESTION_AUTO_S: '0' }), 0);
+	assert.equal(autoSeconds({ PI_QUESTION_AUTO_S: 'x' }), 60);
+	assert.equal(autoSeconds({ PI_QUESTION_AUTO_S: '-1' }), 60);
+});
+
+test('the tool offers two to four options and the recommended one is the first', () => {
+	const { tool } = harness();
+	const schema = tool.parameters.properties.options;
+	assert.equal(schema.minItems, 2);
+	assert.equal(schema.maxItems, 4);
+	assert.equal(parseQuestion({ question: 'q', options: [{ label: 'a' }] }).error, 'ask_user needs 2 to 4 options; got 1.');
+	assert.match(parseQuestion({ question: 'q', options: [{ label: 'a' }, { label: 'A' }] }).error, /Two options/);
+	assert.match(parseQuestion({ question: ' ', options }).error, /needs a question/);
+	assert.match(parseQuestion({ question: 'q', options: [{ label: 'a' }, { label: '' }] }).error, /needs a label/);
+});
+
+test('the user picks an option: the pick comes back and the dialog was shown with the timer and the recommended mark', async () => {
+	const h = harness({ select: dialog(lines => lines[1]) });
+	const result = await h.run();
+	assert.equal(text(result), 'The user chose "Rebuild it".');
+	const [title, lines, opts] = h.calls[0];
+	assert.match(title, /^Which\?\nNo reply within 60 s accepts "Keep the cache"\.$/);
+	assert.deepEqual(lines, ['Keep the cache (Recommended) - Leave the prompt alone', 'Rebuild it', 'Skip']);
+	assert.equal(opts.timeout, 60_000);
+});
+
+test('no answer in time: the recommended option is accepted with the exact sentence', async () => {
+	const h = harness({ select: dialog(), auto: 0.05 });
+	const result = await h.run();
+	assert.equal(text(result), autoAcceptedMessage(0.05, 'Keep the cache'));
+	assert.equal(text(result), 'No answer within 0.05 s: the recommended option "Keep the cache" was accepted automatically. It is not the user\'s approval for anything irreversible or outward-facing (deleting, sending, publishing, paying, changing access): leave such steps undone and name them in the report.');
+	assert.equal(result.isError, undefined);
+});
+
+test('the user closes the dialog before the time is up: nothing is taken as chosen', async () => {
+	const h = harness({ select: async () => undefined });
+	assert.equal(text(await h.run()), DISMISSED_MESSAGE);
+});
+
+test('with the timer off the dialog gets no timeout', async () => {
+	const h = harness({ select: dialog(lines => lines[0]), auto: 0 });
+	assert.equal(text(await h.run()), 'The user chose "Keep the cache".');
+	assert.equal('timeout' in h.calls[0][2], false);
+});
+
+test('without a UI the recommended option is taken at once with the timeout wording and nobody is asked', async () => {
+	const headless = harness({ hasUI: false, select: () => assert.fail('no dialog') });
+	assert.equal(text(await headless.run()), autoAcceptedMessage(60, 'Keep the cache'));
+	const bare = harness({ noSelect: true });
+	assert.equal(text(await bare.run()), autoAcceptedMessage(60, 'Keep the cache'));
+});
+
+test('a child agent is told it took the recommended option, claims no wait, and nobody is asked', async () => {
+	const child = harness({ child: true, select: () => assert.fail('no dialog') });
+	const message = text(await child.run());
+	assert.equal(message, childAcceptedMessage('Keep the cache'));
+	assert.equal(message, 'Child agents do not ask the user: the recommended option "Keep the cache" was taken. It is not the user\'s approval for anything irreversible or outward-facing (deleting, sending, publishing, paying, changing access): leave such steps undone and name them in the report.');
+	assert.doesNotMatch(message, /\d+ s\b|within/);
+	assert.equal(child.calls.length, 0);
+});
+
+test('a bad call is refused, and the dialog runs as a barrier among the response\'s other tool calls', async () => {
+	const h = harness({ select: dialog(lines => lines[0]) });
+	const bad = await h.run({ question: 'q', options: [{ label: 'only' }] });
+	assert.equal(bad.isError, true);
+	assert.equal(h.tool.executionMode, 'sequential');
+});

@@ -1106,6 +1106,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 ### Stable extension tools
 
 - `ask_advisor` — [`agent/extensions/advisor.ts`](../agent/extensions/advisor.ts) (line 264; literal)
+- `ask_user` — [`agent/extensions/ask-user.ts`](../agent/extensions/ask-user.ts) (line 33; literal)
 - `asset_register` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 593; factory)
 - `audio_analyze` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 161; factory)
 - `audio_generate` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 101; factory)
@@ -1171,7 +1172,7 @@ Tool names come from literal registrations and source-owned factory definitions,
 - `task_pipeline` — [`agent/extensions/lib/adaptive-workflows-impl.ts`](../agent/extensions/lib/adaptive-workflows-impl.ts) (line 550; literal)
 - `task_state` — [`agent/extensions/task-state.ts`](../agent/extensions/task-state.ts) (line 156; literal)
 - `todo` — [`agent/extensions/rpiv-todo/tool/types.ts`](../agent/extensions/rpiv-todo/tool/types.ts) (line 12; constant)
-- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 577; literal)
+- `tool_search` — [`agent/extensions/lib/tool-discovery.ts`](../agent/extensions/lib/tool-discovery.ts) (line 579; literal)
 - `ui_explore` — [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts) (line 528; factory)
 - `video_browser` — [`agent/extensions/video-studio.ts`](../agent/extensions/video-studio.ts) (line 109; factory)
 - `video_frames` — [`agent/extensions/media-tools.ts`](../agent/extensions/media-tools.ts) (line 160; factory)
@@ -1352,6 +1353,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/agent-context-tools.ts`](../agent/extensions/agent-context-tools.ts)
 - [`agent/extensions/agentmail.ts`](../agent/extensions/agentmail.ts)
 - [`agent/extensions/art-direction.ts`](../agent/extensions/art-direction.ts)
+- [`agent/extensions/ask-user.ts`](../agent/extensions/ask-user.ts)
 - [`agent/extensions/blender-studio.ts`](../agent/extensions/blender-studio.ts)
 - [`agent/extensions/check-gate.ts`](../agent/extensions/check-gate.ts)
 - [`agent/extensions/checkpoints.ts`](../agent/extensions/checkpoints.ts)
@@ -1401,6 +1403,7 @@ The manifest is the source of truth for the shipped extension, library, fork, su
 - [`agent/extensions/lib/activity-indicators.ts`](../agent/extensions/lib/activity-indicators.ts)
 - [`agent/extensions/lib/adaptive-execution.ts`](../agent/extensions/lib/adaptive-execution.ts)
 - [`agent/extensions/lib/adaptive-workflows-impl.ts`](../agent/extensions/lib/adaptive-workflows-impl.ts)
+- [`agent/extensions/lib/ask-user.ts`](../agent/extensions/lib/ask-user.ts)
 - [`agent/extensions/lib/asset-registry.ts`](../agent/extensions/lib/asset-registry.ts)
 - [`agent/extensions/lib/assurance-output.ts`](../agent/extensions/lib/assurance-output.ts)
 - [`agent/extensions/lib/audio-studio.ts`](../agent/extensions/lib/audio-studio.ts)

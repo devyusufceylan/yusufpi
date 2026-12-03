@@ -265,18 +265,32 @@ export interface NotedJob extends RunningJob {
 	asyncId: string;
 }
 
+export const STILL_RUNNING_UPDATE_TYPE = "subagents-still-running-update";
+
 /**
- * The still-running note is read in a later turn, when the worker it names may
- * have finished. Applied to each message of a request: other messages pass
- * unchanged; the note is cut down to the workers still out (named in its
- * `details.jobs`), and is dropped (undefined) when none is.
+ * The still-running note is read in a later turn, when the workers it names may
+ * have finished. The note itself is never rewritten: a changed message inside
+ * the history would make the provider re-read everything after it. Instead the
+ * newest note in `messages` is compared with the workers still out, and the
+ * line returned here goes after the newest message of the request. Undefined
+ * when every worker the note names is still out, or when there is no note.
  */
-export function keepStillRunningNote<T extends object>(message: T, isOut: (asyncId: string) => boolean): T | undefined {
-	const note = message as { role?: string; customType?: string; timestamp?: number; details?: { jobs?: NotedJob[] } };
-	if (note.role !== "custom" || note.customType !== STILL_RUNNING_TYPE) return message;
-	const named = note.details?.jobs ?? [];
-	const running = named.filter((job) => isOut(job.asyncId));
-	if (running.length === named.length && named.length > 0) return message;
-	if (running.length === 0) return undefined;
-	return { ...message, content: stillRunningNote(running, note.timestamp ?? Date.now()), details: { jobs: running } };
+export function stillRunningUpdate(messages: readonly object[], isOut: (asyncId: string) => boolean): string | undefined {
+	let named: NotedJob[] = [];
+	for (const message of messages) {
+		const note = message as { role?: string; customType?: string; details?: { jobs?: NotedJob[] } };
+		if (note.role === "custom" && note.customType === STILL_RUNNING_TYPE) named = note.details?.jobs ?? [];
+	}
+	const finished = named.filter((job) => !isOut(job.asyncId));
+	if (finished.length === 0) return undefined;
+	const names = finished.map((job) => job.name).join("; ");
+	return finished.length === named.length
+		? `Update to the "Still running" note above: ${names} finished. No worker named there is still out.`
+		: `Update to the "Still running" note above: ${names} finished. The other workers named there are still out.`;
+}
+
+/** The request's messages with the update line after the newest one, or undefined when there is nothing to add. */
+export function withStillRunningUpdate<T extends object>(messages: readonly T[], isOut: (asyncId: string) => boolean): T[] | undefined {
+	const update = stillRunningUpdate(messages, isOut);
+	return update ? [...messages, { role: "custom", customType: STILL_RUNNING_UPDATE_TYPE, content: update, display: false, timestamp: 0 } as unknown as T] : undefined;
 }
