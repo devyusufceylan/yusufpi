@@ -13,7 +13,7 @@ delete process.env.PI_DECISIONS_SENSITIVE;
 after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const jiti = createJiti(import.meta.dirname);
 const { resolveDecisionSetting, parseTeamPatch, mergeTeamPatches } = await jiti.import('../agent/extensions/lib/team.ts');
-const { rankOpenRouterDecisionModels, loadLiveDecisionModelOptions } = await jiti.import('../agent/extensions/lib/decision-models.ts');
+const { rankOpenRouterDecisionModels, rankTypedDecisionModels, loadLiveDecisionModelOptions } = await jiti.import('../agent/extensions/lib/decision-models.ts');
 const { askEffortJudge } = await jiti.import('../agent/extensions/lib/effort-judge.ts');
 
 test('decision tiers inherit and override independently', () => {
@@ -26,6 +26,29 @@ test('decision tiers inherit and override independently', () => {
   team.decisionSubsubagent = 'pplx';
   assert.equal(resolveDecisionSetting(team, 'subsubagent'), 'pplx');
   assert.throws(() => parseTeamPatch({team:{decisionSubagent:'invalid'}}, 'test'));
+});
+
+test('catalog exposes actual Decisions API routes, without chat-only and paid-blocked models', () => {
+  const typed = (id, outputs=['decisions'], endpoints=['/api/alpha/decisions']) => ({ id, name:id, architecture:{output_modalities:outputs}, endpoints, context_length:65536, pricing:{prompt:'0.000000042'} });
+  const rows = [typed('liquid/d1.3-ultra'), typed('openai/gpt-6-luna-decisions'), typed('cloudflare/extract', ['decisions'], ['/api/alpha/extractions']), typed('typesafe/jev-router',['text'],['/api/v1/chat/completions'])];
+  assert.deepEqual(rankTypedDecisionModels(rows).map(o => o.value), ['decisions/liquid/d1.3-ultra']);
+  assert.equal(rankTypedDecisionModels(rows,{paidVendors:'allow'}).length, 2);
+  assert.equal(parseTeamPatch({team:{decision:'decisions/liquid/d1.3-ultra'}},'test').team.decision,'decisions/liquid/d1.3-ultra');
+});
+
+test('selected typed model goes to Decisions API without the chat model registry', async () => {
+  const originalFetch=globalThis.fetch, originalKey=process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY='test-key';
+  fs.writeFileSync(path.join(dir,'settings.json'), JSON.stringify({team:{decision:'decisions/liquid/d1.3-ultra'}}));
+  let sent;
+  globalThis.fetch=async (url,opts) => { sent={url:String(url),body:JSON.parse(opts.body)}; return {ok:true,status:200,json:async()=>({answers:{simple:{type:'noul',noul:0.8}}})}; };
+  try {
+    const result=await askEffortJudge({cwd:dir},'typed-integration','an apple is a fruit',{simple:{type:'noul',instructions:'Is an apple a fruit?'}},{timeoutMs:5000});
+    assert.equal(result.ok,true);
+    assert.equal(sent.url,'https://openrouter.ai/api/alpha/decisions');
+    assert.equal(sent.body.model,'liquid/d1.3-ultra');
+    assert.equal(sent.body.provider.data_collection,'deny');
+  } finally { globalThis.fetch=originalFetch; if(originalKey===undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY=originalKey; }
 });
 
 const model = (id, prompt, extra = {}) => ({id, name:id, context_length:131072, created: 1760000000, architecture:{output_modalities:['text']}, pricing:{prompt:String(prompt), completion:String(prompt * 2), request:'0'}, supported_parameters:['response_format'], ...extra});

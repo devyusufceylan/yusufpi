@@ -635,6 +635,38 @@ export type JevAskOpts = {
    * a programming error and throws. */
   first?: string;
 };
+
+/** Ask a specifically selected Decisions API model, retaining the existing
+ * masking, validation, timeout and accounting of the Jev transport. */
+export async function askNamedDecision(site: string, slug: string, state: unknown, questions: Record<string, unknown>, opts: JevAskOpts = {}): Promise<JevAskResult> {
+  if (!jevEnabled() || process.env.PI_DECISIONS_SENSITIVE === '1') return { ok: false, skipped: 'disabled' };
+  if (!/^[a-z0-9~._:-]+\/[a-z0-9~._:-]+$/i.test(slug)) return { ok: false, skipped: 'invalid-model' };
+  if (opts.signal?.aborted) return { ok: false, skipped: 'aborted' };
+  if (state == null || (typeof state === 'string' && !state.trim()) || !questions || !Object.keys(questions).length) return { ok: false, skipped: 'trivial' };
+  const key = openRouterKey();
+  if (!key) return { ok: false, skipped: 'no-key' };
+  const fitted = fitJevState(state, questions, { protect: opts.protect });
+  let chars: number;
+  try { chars = JSON.stringify([fitted, questions]).length; } catch { return { ok: false, skipped: 'invalid-input' }; }
+  if (chars > JEV_MAX_INPUT_CHARS) return { ok: false, skipped: 'input-budget' };
+  const started = deps.now(), identity = cacheKey(slug, fitted, questions);
+  const hit = cacheGet(identity);
+  if (hit) return { ok: true, answers: structuredClone(hit.answers), usage: { model: hit.model, inputTokens: 0, costUsd: 0, ms: deps.now() - started, cached: true } };
+  const controller = new AbortController();
+  const signal = opts.signal ? AbortSignal.any([opts.signal, controller.signal]) : controller.signal;
+  const timer = setTimeout(() => controller.abort(new DOMException('Decision deadline exceeded', 'TimeoutError')), cascadeDeadline(opts));
+  try {
+    const response = await postDecisions(slug, fitted, questions, key, signal, { check: () => signal.throwIfAborted() }, bindDecisionAccounting(opts.pi, site), estimateJevTokens(chars));
+    signal.throwIfAborted();
+    const model = response.model ?? slug, inputTokens = response.inputTokens ?? estimateJevTokens(chars);
+    cacheSet(identity, { answers: response.answers, inputTokens, model });
+    const usage = { model, inputTokens, costUsd: response.costUsd, costSource: response.costSource, billingReceiptId: response.billingReceiptId, ms: deps.now() - started, cached: false };
+    ledger(opts.pi, { site, ...usage });
+    return { ok: true, answers: response.answers, usage };
+  } catch {
+    return { ok: false, skipped: signal.aborted ? (opts.signal?.aborted ? 'aborted' : 'timeout') : 'unavailable' };
+  } finally { clearTimeout(timer); }
+}
 type JevCallerOpts = JevAskOpts & { deadlineAt: number; signal: AbortSignal };
 
 /** The whole cascade (both families and alias discovery) stays inside one

@@ -27,6 +27,7 @@ const BUILTINS: DecisionModelOption[] = [
 
 type RawModel = {
   id?: unknown; name?: unknown; provider?: unknown; context_length?: unknown; contextWindow?: unknown;
+  endpoints?: unknown;
   created?: unknown; expiration_date?: unknown; deprecated?: unknown;
   deprecation?: { deprecation_date?: unknown };
   architecture?: { output_modalities?: unknown; input_modalities?: unknown; modality?: unknown };
@@ -35,6 +36,29 @@ type RawModel = {
   cost?: { input?: unknown; output?: unknown };
 };
 const number = (value: unknown): number => typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+
+/** Decision-only models use a separate wire protocol, never chat completions. */
+export function rankTypedDecisionModels(rawModels: readonly unknown[], opts: DecisionCatalogOptions = {}): DecisionModelOption[] {
+  const seen = new Set<string>();
+  const result: DecisionModelOption[] = [];
+  for (const raw of rawModels) {
+    if (!raw || typeof raw !== 'object') continue;
+    const m = raw as RawModel;
+    if (typeof m.id !== 'string' || !/^[^\s/]+\/[^\s/]+$/.test(m.id) || seen.has(m.id)) continue;
+    if (!Array.isArray(m.endpoints) || !m.endpoints.includes('/api/alpha/decisions')) continue;
+    if (!Array.isArray(m.architecture?.output_modalities) || !m.architecture.output_modalities.includes('decisions')) continue;
+    if (opts.paidVendors !== 'allow' && forbiddenPaidRoute(`openrouter/${m.id}`)) continue;
+    if (m.deprecated === true || (typeof m.expiration_date === 'string' && Date.parse(m.expiration_date) <= (opts.now ?? Date.now()))) continue;
+    const price = number(m.pricing?.prompt) * 1_000_000;
+    const context = number(m.context_length);
+    seen.add(m.id);
+    result.push({ value: `decisions/${m.id}`, label: typeof m.name === 'string' ? m.name : m.id,
+      description: `Decisions API${Number.isFinite(price) && price >= 0 ? ` · $${price.toFixed(3)}/M input` : ''}${Number.isFinite(context) && context > 0 ? ` · ${Math.round(context / 1000)}k context` : ''}`,
+      ...(Number.isFinite(price) && price >= 0 ? { pricePerM: price } : {}),
+      ...(Number.isFinite(context) && context > 0 ? { contextWindow: context } : {}), category: 'recommended' });
+  }
+  return result.sort((a, b) => a.label.localeCompare(b.label));
+}
 
 /** Rank catalog entries deterministically using the supplied clock, prices and metadata. */
 export function rankOpenRouterDecisionModels(rawModels: readonly unknown[], opts: DecisionCatalogOptions = {}): DecisionModelOption[] {
@@ -87,7 +111,7 @@ async function liveCatalog(): Promise<unknown[]> {
   if (pending) return pending;
   pending = (async () => {
     const key = openRouterKey();
-    const response = await fetch("https://openrouter.ai/api/v1/models", { redirect: "error", signal: AbortSignal.timeout(4000), headers: key ? { Authorization: `Bearer ${key}` } : {} });
+    const response = await fetch("https://openrouter.ai/api/v1/models?output_modalities=all", { redirect: "error", signal: AbortSignal.timeout(4000), headers: key ? { Authorization: `Bearer ${key}` } : {} });
     if (!response.ok) throw new Error(`OpenRouter catalog HTTP ${response.status}`);
     const body: unknown = await response.json();
     if (!body || typeof body !== "object" || !Array.isArray((body as { data?: unknown }).data)) throw new Error("Invalid OpenRouter catalog");
@@ -119,6 +143,6 @@ export async function loadLiveDecisionModelOptions(opts: DecisionCatalogOptions 
     const m = raw as RawModel;
     return m?.provider === "openrouter" && typeof m.id === "string" ? [`openrouter/${m.id}`] : [];
   }));
-  return [...BUILTINS.map(option => ({ ...option })), ...configured, ...rankOpenRouterDecisionModels(models, opts).filter(option => registered.has(option.value)),
+  return [...BUILTINS.map(option => ({ ...option })), ...configured, ...rankTypedDecisionModels(models, opts), ...rankOpenRouterDecisionModels(models, opts).filter(option => registered.has(option.value)),
     { value: "off", label: "Off", description: "Disable effort decisions", category: "control" }];
 }

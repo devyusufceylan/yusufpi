@@ -37,6 +37,28 @@ const ANSWERS = { ping: { type: "noul", noul: 0.9 } };
 const decisionsOk = () => jsonOk({ answers: ANSWERS });
 const emptyModels = () => jsonOk({ data: [] });
 const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('selected named decision uses the typed endpoint, masks secrets, caches, and accounts for a valid answer', async () => {
+  const payloads = [];
+  const { pi, receipts } = harness(async (url, opts) => {
+    assert.match(String(url), /\/api\/alpha\/decisions$/);
+    payloads.push(JSON.parse(opts.body));
+    return jsonOk({ model:'liquid/d1.3-ultra-20261130', answers:ANSWERS, usage:{input_tokens:20,cost:0.000001} });
+  });
+  const questions={ping:{type:'noul',instructions:'Affirmative?'}};
+  const secret=['password', 'example-test-value'].join('=');
+  const input=`A safe test containing ${secret}`;
+  const first=await jev.askNamedDecision('unit','liquid/d1.3-ultra',input,questions,{pi});
+  assert.equal(first.ok,true);
+  assert.equal(payloads[0].model,'liquid/d1.3-ultra');
+  assert.equal(payloads[0].provider.data_collection,'deny');
+  assert.equal(JSON.stringify(payloads[0]).includes(secret),false);
+  assert.equal(first.answers.ping.noul,0.9);
+  assert.ok(receipts.some(r=>r.data.status==='completed'));
+  const second=await jev.askNamedDecision('unit','liquid/d1.3-ultra',input,questions,{pi});
+  assert.equal(second.usage.cached,true);
+  assert.equal(payloads.length,1);
+});
 function mockDeadline(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   t.mock.method(performance, 'now', () => Date.now());

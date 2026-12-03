@@ -1264,7 +1264,7 @@ function teamSection() {
     const draw = () => {
       list.replaceChildren();
       const ranked = role.decisionOnly && !search.value.trim() ? picker.rows : rankModels(picker.rows, search.value, picker.saved);
-      const visible = ranked.slice(0, PICKER_LIMIT);
+      const visible = role.decisionOnly ? ranked : ranked.slice(0, PICKER_LIMIT);
       const off = role.decisionOnly && ranked.length > PICKER_LIMIT ? ranked.find(row => row.value === 'off') : null;
       if (off && !visible.includes(off)) visible.push(off);
       for (const { option, name, label } of visible) {
@@ -1277,7 +1277,7 @@ function teamSection() {
         button.onclick = () => choose(picker, option);
         list.append(button);
       }
-      if (ranked.length > PICKER_LIMIT) list.append(element('p', 'empty-hint', `${ranked.length - PICKER_LIMIT} more: type to narrow`));
+      if (!role.decisionOnly && ranked.length > PICKER_LIMIT) list.append(element('p', 'empty-hint', `${ranked.length - PICKER_LIMIT} more: type to narrow`));
       if (!list.childNodes.length) list.append(element('p', 'empty-hint', 'No model matches.'));
     };
     picker.draw = draw;

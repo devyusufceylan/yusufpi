@@ -3,7 +3,7 @@ import { selectAutoModel } from "@yunuspi/coding-agent";
  * intentionally do not use this configurable role. */
 import { createHash, randomUUID } from "node:crypto";
 import { raceWithAbortSignal } from "@yunuspi/ai/utils/abort";
-import { askJev, FIRST_MODEL, jevEnabled, type JevAskOpts, type JevAskResult } from "./jev-client.ts";
+import { askJev, askNamedDecision, FIRST_MODEL, jevEnabled, type JevAskOpts, type JevAskResult } from "./jev-client.ts";
 import { loadTeamConfig, resolveDecisionSetting, resolveModelSetting, type DecisionTier } from "./team.ts";
 import { redactSecrets } from "./memory-redaction.ts";
 import { forbiddenPaidRoute, paidRouteRefusal } from "./vendor-policy.ts";
@@ -28,6 +28,11 @@ export async function askEffortJudge(ctx: any, site: string, state: unknown, que
     return askJev(site, state, questions, { ...options, family: choice, first: undefined });
   }
   if (choice === "pplx") return askJev(site, state, questions, { ...options, first: FIRST_MODEL, family: undefined });
+  if (choice.startsWith("decisions/")) {
+    const slug = choice.slice("decisions/".length);
+    if (team.paidVendors === "block" && forbiddenPaidRoute(`openrouter/${slug}`)) return skip("decision-route-blocked");
+    return askNamedDecision(site, slug, state, questions, options);
+  }
   const registry = ctx?.modelRegistry;
   if (!registry?.completeSimple || process.env.PI_OFFLINE === "1" || process.env.PI_DECISIONS_SENSITIVE === "1") return skip("decision-unavailable");
   let serialized: string;
