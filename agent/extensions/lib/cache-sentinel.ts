@@ -23,6 +23,8 @@ export interface CacheMiss {
 	rebilledTokens: number;
 	/** Message index where the request diverged from the previous one (history/system only). */
 	atMessage?: number;
+	/** Role of the message at the divergence (never its content), to name who rewrote it. */
+	messageRole?: string;
 	/** Tool names that appeared or disappeared (tools only). */
 	toolsChanged?: string[];
 	/** First system-prompt paragraph that differs and how it began before/after (system only), so a
@@ -185,6 +187,7 @@ export function createCacheSentinel(options: { ttlMs?: number } = {}) {
 				if (intact < whole * HIT_FRACTION) {
 					miss.cause = /^(?:system|developer)$/.test(sent.fp.roles[index] ?? "") ? "system" : "history";
 					miss.atMessage = index;
+					miss.messageRole = sent.fp.roles[index] || before.fp.roles[index] || undefined;
 					if (miss.cause === "system") noteSystemChange(miss, before.fp, sent.fp);
 				}
 			}

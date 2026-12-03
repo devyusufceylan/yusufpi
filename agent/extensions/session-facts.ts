@@ -132,31 +132,28 @@ export function whereLine(cwd: string, home = homedir()): string {
 		: `~/${relativeFolder.split(sep).join("/")}`;
 	let kind: string;
 	let signs: string[] = [];
-	const top = gitText(folder, ["rev-parse", "--show-toplevel"], left);
+	// Three git processes in all: this runs before every prompt, and each one costs more than its answer.
+	const [top, prefix = ""] = gitText(folder, ["rev-parse", "--show-toplevel", "--show-prefix"], left)?.split("\n") ?? [];
 	if (top) {
 		const root = resolve(top);
-		let prefix = "";
-		const prefixTimeout = left();
-		if (prefixTimeout > 0) {
-			try {
-				prefix = execFileSync("git", ["-C", folder, "rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: prefixTimeout }).trim();
-			} catch {
-				/* treat as the root */
-			}
-		}
 		// A git answer that is missing (budget spent, git failed) stays out of the line instead of reading as "none", "detached" or 0.
-		const remoteList = gitText(root, ["remote"], left);
-		const remotes = (remoteList ?? "").split("\n").map((name) => name.trim()).filter(Boolean);
-		const remoteName = remotes.includes("origin") ? "origin" : remotes[0];
-		const remote = remoteList === undefined ? undefined : remoteName ? remoteLabel(gitText(root, ["remote", "get-url", remoteName], left)) : "none";
-		const current = gitText(root, ["branch", "--show-current"], left);
+		const remoteLines = gitText(root, ["remote", "-v"], left)?.split("\n").filter(Boolean);
+		const urls = new Map<string, string>();
+		for (const entry of remoteLines ?? []) {
+			const [name, rest] = entry.split("\t");
+			if (!urls.has(name)) urls.set(name, rest?.replace(/ \((?:fetch|push)\)(?: \[[^\]]*\])?$/, "") ?? "");
+		}
+		const remotes = [...urls.keys()];
+		const remoteName = urls.has("origin") ? "origin" : remotes[0];
+		const remote = remoteLines === undefined ? undefined : remoteName ? remoteLabel(urls.get(remoteName)) : "none";
+		// At the root one status call names the branch and counts the changes.
+		const status = prefix ? undefined : gitText(root, ["status", "--porcelain=v2", "--branch"], left)?.split("\n").filter(Boolean);
+		const head = status?.find((entry) => entry.startsWith("# branch.head "))?.slice("# branch.head ".length);
+		const current = head === undefined ? gitText(root, ["branch", "--show-current"], left) : head === "(detached)" ? "" : head;
 		const facts: string[] = [];
 		if (remote) facts.push(`remote ${remote}`);
 		if (current !== undefined) facts.push(`branch ${current || "detached"}`);
-		if (!prefix) {
-			const status = gitText(root, ["status", "--porcelain"], left);
-			if (status !== undefined) facts.push(`${status.split("\n").filter(Boolean).length} uncommitted files`);
-		}
+		if (status) facts.push(`${status.filter((entry) => !entry.startsWith("#")).length} uncommitted files`);
 		kind = `${prefix ? "a subfolder of the git repository" : "the git repository"} ${basename(root)}${facts.length ? ` (${facts.join(", ")})` : ""}`;
 		signs = liveSigns(root, remotes);
 	} else {

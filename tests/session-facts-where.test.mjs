@@ -94,6 +94,14 @@ test('a git answer that is missing is left out, not printed as none, detached or
   assert.match(detached, /\(remote none, branch detached, 0 uncommitted files\)\./);
 });
 
+test('the line at a repository root costs three git processes', (t) => {
+  const dir = temp(t, 'where-count-');
+  const log = path.join(dir, 'calls');
+  const script = `echo "$*" >> "${log}"; case "$*" in *--show-toplevel*) echo "${dir}";; *"remote -v"*) printf 'origin\\tgit@host:o/r.git (fetch)\\n';; *status*) echo '# branch.head main'; echo '? new';; *) exit 1;; esac`;
+  assert.match(withGit(t, script, () => whereLine(dir)), /\(remote o\/r, branch main, 1 uncommitted files\)\./);
+  assert.equal(fs.readFileSync(log, 'utf8').trim().split('\n').length, 3);
+});
+
 test('a production remote and a deploy script add the live-system sentence', (t) => {
   const dir = repo(path.join(temp(t, 'where-live-'), 'shop'), [['origin', 'https://github.com/acme/shop.git'], ['production', 'git@example.com:acme/shop.git']]);
   fs.writeFileSync(path.join(dir, 'deploy.sh'), '#!/bin/sh\n');

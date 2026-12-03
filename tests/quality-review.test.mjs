@@ -1877,3 +1877,18 @@ test("the settled hook waits for work that will resume the session; the watchdog
  await watchdog.api.settled({}, watchdog.ctx);
  assert.equal(watchdog.calls.length, 1, "the watchdog join is not a settled hook and still reaches the shared owner");
 });
+test("a large first scan hashes the rest later, and only from the bytes discovery saw", async (t) => {
+ const f = await fixture(t);
+ for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(f.dir, `part${String(i).padStart(3, "0")}.js`), `export const v = ${i};\n`);
+ const facts = await projectTestFacts(f.dir);
+ f.api.observe(facts, false);
+ // Both files are past the share hashed before the scan returns.
+ const [touched, raced] = Object.keys(facts.reviewSources).slice(-2);
+ // Written before its hash lands: the new bytes must not become the reference.
+ fs.writeFileSync(path.join(f.dir, raced), "export const v = 'raced';\n");
+ await new Promise((done) => setTimeout(done, 500));
+ const later = new Date(Date.now() + 3000);
+ fs.utimesSync(path.join(f.dir, touched), later, later);
+ f.api.observe(await projectTestFacts(f.dir), true);
+ assert.deepEqual(f.state().changed, [raced]);
+});

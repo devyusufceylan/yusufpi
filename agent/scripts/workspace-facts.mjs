@@ -906,6 +906,9 @@ export function isProjectReviewSource(file) {
   );
 }
 
+/** How a discovered file is told apart from its later versions without reading it. */
+export const statFingerprint = stat => `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+
 /** Local test setup and source metadata only. Never executes project code,
  * imports a config, reads secrets or follows a symlink. A bounded scan cannot
  * establish absence or ownership of every test/change in a large workspace. */
@@ -989,7 +992,7 @@ export async function projectTestFacts(cwd, signal, options = {}) {
           const stat = outcome.value;
           if (!stat.isFile()) { result.truncated = true; continue; }
           const { relative, testSource, reviewSource } = batch[index];
-          const fingerprint = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+          const fingerprint = statFingerprint(stat);
           if (testSource) result.sources[relative] = fingerprint;
           if (reviewSource) result.reviewSources[relative] = fingerprint;
           if (TEST_PATH.test(relative) && result.tests.length < 40)

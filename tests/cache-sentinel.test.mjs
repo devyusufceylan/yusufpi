@@ -50,6 +50,7 @@ test("a changed system message is a system miss, a rewritten earlier message is 
  const b = run([[body(tools, turn(1), turn(2)), 40000, 0], [body(tools, edited, turn(2), turn(3)), 44000, 1000]]);
  assert.equal(b.misses[1].cause, "history");
  assert.equal(b.misses[1].atMessage, 1, "index of the first message that differs from the previous request");
+ assert.equal(b.misses[1].messageRole, "user");
 });
 
 test("a miss with an unchanged prefix belongs to the route: idle gap, route change or the provider", () => {

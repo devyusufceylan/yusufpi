@@ -4,7 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
-import { isProjectReviewSource } from '../../scripts/workspace-facts.mjs';
+import { isProjectReviewSource, statFingerprint } from '../../scripts/workspace-facts.mjs';
 import { canonicalPath, containsPath, realRoot } from './path-safety.ts';
 import { registerContinuationSource, resumesElsewhere } from './continuation-notice.ts';
 import { isSessionStopped } from './session-stop.ts';
@@ -172,12 +172,19 @@ async function withinDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise
  * Confirm a real content change before charging a review revision; oversized or
  * unreadable files stay stat-only and are treated as changed (conservative). */
 const REVIEW_HASH_LIMIT = 1 << 20;
+/** Discovered files one scan hashes before it returns; the rest are hashed in later event-loop turns. */
+const REVIEW_HASH_NOW = 256;
 function reviewContentHash(file: string): string | undefined {
   try {
     const stat = fs.statSync(file);
     if (!stat.isFile() || stat.size > REVIEW_HASH_LIMIT) return undefined;
     return `${stat.size}:${createHash('sha1').update(fs.readFileSync(file)).digest('hex')}`;
   } catch { return undefined; }
+}
+
+function fileFingerprint(file: string): string | undefined {
+  try { return statFingerprint(fs.lstatSync(file)); }
+  catch { return undefined; }
 }
 
 function outcomeEvidenceKey(root: string, files: string[]): string {
@@ -248,6 +255,27 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
   // native receipt path so one real edit is charged exactly one revision.
   let hashes: Record<string, string> = {};
   let reviewedHashes: Record<string, string> = {};
+  // File -> discovery fingerprint, for first-time hashes that wait for a later turn.
+  const unhashed = new Map<string, string>();
+  let hashing = false;
+  const hashLater = () => {
+    if (hashing || !unhashed.size) return;
+    hashing = true;
+    setImmediate(() => {
+      hashing = false;
+      const until = performance.now() + 4;
+      for (const [file, seen] of unhashed) {
+        unhashed.delete(file);
+        if (hashes[file] === undefined) {
+          const full = path.join(root, file), current = reviewContentHash(full);
+          // Record only the bytes discovery saw: a later write must still read as a change.
+          if (current && fileFingerprint(full) === seen) hashes[file] = current;
+        }
+        if (performance.now() >= until) break;
+      }
+      hashLater();
+    }).unref();
+  };
   const progressListeners = new Set<(value: any) => void>();
   let progress: { round: number; startedAt: number; startedClock: number; deadlineMs: number; aspects: Record<string, string> } | undefined;
   const emitProgress = () => {
@@ -614,7 +642,7 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
     observe(facts: any, observeChanges: boolean, token?: string): boolean {
       if (!active || !enabled()) return false;
       let invalidated = false;
-    if (root && root !== facts.root) { cancel(); baseline = undefined; revision = 0; changed = []; reports = []; reviewed = -1; disposition = ''; rounds = 0; refunded = 0; history = []; scopeOverflow = false; dispatchGap = ''; reviewUnavailable = false; reviewedEvidence = ''; reviewedEvidencePaths = []; evidenceRejected = []; patterns.clear(); hashes = {}; }
+    if (root && root !== facts.root) { cancel(); baseline = undefined; revision = 0; changed = []; reports = []; reviewed = -1; disposition = ''; rounds = 0; refunded = 0; history = []; scopeOverflow = false; dispatchGap = ''; reviewUnavailable = false; reviewedEvidence = ''; reviewedEvidencePaths = []; evidenceRejected = []; patterns.clear(); hashes = {}; unhashed.clear(); }
       root = facts.root; truncated = facts.truncated === true;
       if (truncated && disposition === 'accepted') { disposition = ''; reviewed = -1; reason = 'Current source discovery is incomplete; earlier acceptance cannot establish the current scope.'; }
       const next = facts.reviewSources ?? {};
@@ -633,10 +661,16 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
           return true;
         }), token);
       }
+      // Hashing a large tree here held session start for its whole length. Until a file's hash lands,
+      // a stat change to it counts as a real change.
+      let room = REVIEW_HASH_NOW;
       for (const f of Object.keys(next)) if (hashes[f] === undefined && next[f] !== undefined) {
+        if (!changed.includes(f) && (unhashed.has(f) || room <= 0)) { unhashed.set(f, next[f]); continue; }
+        room--;
         const current = reviewContentHash(path.join(root,f));
         if (current) hashes[f] = current;
       }
+      hashLater();
       baseline = truncated && baseline ? Object.fromEntries(Object.entries({...baseline,...next}).slice(-4000)) : next;
       return invalidated;
     },
@@ -645,7 +679,7 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
       disposeContinuationNotice();
       disposeContinuationNotice = registerContinuationSource({session:ctx.sessionManager,name:'quality review',verification:() => qualityVerificationLine(),verificationReceipts:() => qualityVerificationReceipt(),pending:() => enabled() && capable() && active && !paused && !isSessionStopped(ctx) && followups < 3 && automaticAdvice() ? ['complete bounded quality review and assess remaining evidence gaps'] : []});
       releaseShared();
-      hashes = {}; reviewedHashes = {};
+      hashes = {}; reviewedHashes = {}; unhashed.clear();
       releaseShared = registerSharedQualityReview(ctx,{owner:api,available:()=>enabled() && capable() && active,settle:(context,signal)=>api.settled({},context,signal),snapshot:summary});
       cancel(); active = true; paused = true; pauseReason = 'reload'; root = canonicalPath(ctx.cwd); baseline = undefined; revision = 0; changed = []; reports = []; reviewed = -1; disposition = ''; reason = ''; rounds = 0; refunded = 0; followups = 0; task = ''; delivered = ''; noted = ''; testsWaitSettled = 0; testsWaitNeed = ''; history = []; graph = 'Project graph unavailable; inspect source and label missing context.';
       patterns.clear();

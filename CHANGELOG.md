@@ -1,3 +1,10 @@
+## 0.65.1 — Fewer cache misses in interface work, and less waiting before a prompt starts
+
+- A request that is clearly interface work ("Polish the dashboard", "add a dark mode toggle to the web app") gets the visual tools (`render_see`, `ui_explore`, `visual_review`, `image_understand`, `browser_session`, `creative_direct`) with its first request. Added later, they changed the tool list in the middle of the task and the provider billed the cached conversation again.
+- A cache miss caused by a rewritten message now records that message's role.
+- The line that tells the agent which folder and repository it is in is built before every prompt with three Git calls instead of five or six (46 to 32 ms on this repository, same text).
+- Session start no longer waits while quality review hashes a whole source tree: 256 files are hashed at once and the rest in later turns (102 to 7 ms of blocking time on 3,494 files). A file that changes before its hash is ready still counts as changed.
+
 ## 0.65.0 — Windows saves sessions again, a failing OpenRouter host is left behind, and provider speeds show
 
 - Windows: saving a session no longer stops with `EPERM: operation not permitted, fsync`, saved conversations open in the desktop again, and queued messages are recovered after a restart. Windows has no directory flush and no POSIX file modes, and the code that assumed both now allows for that.

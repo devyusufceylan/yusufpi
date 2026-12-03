@@ -3454,7 +3454,7 @@
       {
         "name": "quality_review",
         "source": "agent/extensions/lib/quality-review.ts",
-        "line": 822,
+        "line": 856,
         "kind": "literal"
       },
       {
@@ -3575,7 +3575,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 570,
+        "line": 577,
         "kind": "literal"
       },
       {
@@ -3818,7 +3818,7 @@
       {
         "name": "quality_review",
         "source": "agent/extensions/lib/quality-review.ts",
-        "line": 822,
+        "line": 856,
         "kind": "literal"
       },
       {
@@ -3896,7 +3896,7 @@
       {
         "name": "tool_search",
         "source": "agent/extensions/lib/tool-discovery.ts",
-        "line": 570,
+        "line": 577,
         "kind": "literal"
       },
       {
