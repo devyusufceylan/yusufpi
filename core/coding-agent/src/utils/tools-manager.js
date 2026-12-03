@@ -1,12 +1,14 @@
 import { spawnSync } from "child_process";
-import { chmodSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
+import { chmodSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "fs";
 import { arch, platform } from "os";
 import { join } from "path";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { APP_NAME, getBinDir } from "../config.js";
 import { fetchWithRetry } from "./management-http.js";
+import { renameReplacing } from "./platform-fs.js";
 const TOOLS_DIR = getBinDir();
+const pendingInstalls = new Map();
 const NETWORK_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 120_000;
 function isOfflineModeEnabled() {
@@ -63,7 +65,7 @@ const TOOLS = {
 // Check if a command exists in PATH by trying to run it
 function commandExists(cmd) {
     try {
-        const result = spawnSync(cmd, ["--version"], { stdio: "pipe" });
+        const result = spawnSync(cmd, ["--version"], { stdio: "pipe", windowsHide: true });
         // Check for ENOENT error (command not found)
         return result.error === undefined || result.error === null;
     }
@@ -165,7 +167,7 @@ function formatSpawnFailure(result) {
     return `exit status ${result.status ?? "unknown"}`;
 }
 function runExtractionCommand(command, args) {
-    const result = spawnSync(command, args, { stdio: "pipe" });
+    const result = spawnSync(command, args, { stdio: "pipe", windowsHide: true });
     if (!result.error && result.status === 0) {
         return null;
     }
@@ -187,6 +189,12 @@ function getWindowsTarCommand() {
     }
     return "tar.exe";
 }
+export function getPowerShellExpandArchiveArgs(archivePath, extractDir) {
+    // PowerShell reads U+2018 to U+201B as single quotes too.
+    const quote = (value) => `'${value.replace(/['\u2018\u2019\u201a\u201b]/g, "$&$&")}'`;
+    const script = `$ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath ${quote(archivePath)} -DestinationPath ${quote(extractDir)} -Force`;
+    return ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script];
+}
 function extractZipArchive(archivePath, extractDir, assetName) {
     const failures = [];
     if (platform() === "win32") {
@@ -196,18 +204,7 @@ function extractZipArchive(archivePath, extractDir, assetName) {
         if (!tarFailure)
             return;
         failures.push(tarFailure);
-        const script = "& { param($archive, $destination) $ErrorActionPreference = 'Stop'; Expand-Archive -LiteralPath $archive -DestinationPath $destination -Force }";
-        const powershellFailure = runExtractionCommand("powershell.exe", [
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            script,
-            archivePath,
-            extractDir,
-        ]);
+        const powershellFailure = runExtractionCommand("powershell.exe", getPowerShellExpandArchiveArgs(archivePath, extractDir));
         if (!powershellFailure)
             return;
         failures.push(powershellFailure);
@@ -241,16 +238,14 @@ async function downloadTool(tool) {
     // Create tools directory
     mkdirSync(TOOLS_DIR, { recursive: true });
     const downloadUrl = `https://github.com/${config.repo}/releases/download/${config.tagPrefix}${version}/${assetName}`;
-    const archivePath = join(TOOLS_DIR, assetName);
+    const installDir = mkdtempSync(join(TOOLS_DIR, `install_${config.binaryName}_`));
+    const archivePath = join(installDir, assetName);
+    const extractDir = join(installDir, "extract");
     const binaryExt = plat === "win32" ? ".exe" : "";
     const binaryPath = join(TOOLS_DIR, config.binaryName + binaryExt);
-    // Download
-    await downloadFile(downloadUrl, archivePath);
-    // Extract into a unique temp directory. fd and rg downloads can run concurrently
-    // during startup, so sharing a fixed directory causes races.
-    const extractDir = join(TOOLS_DIR, `extract_tmp_${config.binaryName}_${process.pid}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`);
-    mkdirSync(extractDir, { recursive: true });
     try {
+        await downloadFile(downloadUrl, archivePath);
+        mkdirSync(extractDir);
         if (assetName.endsWith(".tar.gz")) {
             extractTarGzArchive(archivePath, extractDir, assetName);
         }
@@ -269,21 +264,16 @@ async function downloadTool(tool) {
         if (!extractedBinary) {
             extractedBinary = findBinaryRecursively(extractDir, binaryFileName) ?? undefined;
         }
-        if (extractedBinary) {
-            renameSync(extractedBinary, binaryPath);
-        }
-        else {
+        if (!extractedBinary) {
             throw new Error(`Binary not found in archive: expected ${binaryFileName} under ${extractDir}`);
         }
-        // Make executable (Unix only)
         if (plat !== "win32") {
-            chmodSync(binaryPath, 0o755);
+            chmodSync(extractedBinary, 0o755);
         }
+        renameReplacing(extractedBinary, binaryPath);
     }
     finally {
-        // Cleanup
-        rmSync(archivePath, { force: true });
-        rmSync(extractDir, { recursive: true, force: true });
+        rmSync(installDir, { recursive: true, force: true });
     }
     return binaryPath;
 }
@@ -319,7 +309,12 @@ export async function ensureTool(tool, onStatus) {
     // Tool not found - download it
     onStatus?.({ type: "info", message: `${config.name} not found. Downloading...` });
     try {
-        const path = await downloadTool(tool);
+        let install = pendingInstalls.get(tool);
+        if (!install) {
+            install = downloadTool(tool).finally(() => pendingInstalls.delete(tool));
+            pendingInstalls.set(tool, install);
+        }
+        const path = await install;
         onStatus?.({ type: "info", message: `${config.name} installed to ${path}` });
         return path;
     }

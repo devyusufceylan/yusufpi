@@ -2,6 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { reachableByOthers } from '../core/coding-agent/src/utils/platform-fs.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
@@ -19,7 +20,7 @@ export function validateDesktopImages(images) {
 }
 
 const isId = value => typeof value === 'string' && UUID.test(value);
-const owned = stat => (stat.mode & 0o077) === 0 && (typeof process.getuid !== 'function' || stat.uid === process.getuid());
+const owned = stat => !reachableByOthers(stat);
 const unsafe = () => Error('Saved queued messages could not be read safely. Their files were retained.');
 
 async function directory(filename) {

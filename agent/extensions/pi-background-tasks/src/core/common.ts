@@ -1,3 +1,4 @@
+import { getShellCommandInvocation, getShellConfig } from "@yunuspi/coding-agent";
 import { statSync, type WriteStream } from "node:fs";
 import { open } from "node:fs/promises";
 import { extname, isAbsolute, join, win32 } from "node:path";
@@ -572,6 +573,7 @@ export interface ShellInvocation {
   shell: string;
   args: string[];
   dialect: ShellDialect;
+  input?: string;
   windowsVerbatimArguments: boolean;
 }
 
@@ -676,6 +678,7 @@ export function shellInvocation(
   command: string,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
+  resolveShell = getShellConfig,
 ): ShellInvocation {
   if (platform !== "win32") {
     const shell = env["SHELL"];
@@ -690,11 +693,10 @@ export function shellInvocation(
   if (requestedShell === undefined) {
     if (requestedPath !== undefined)
       failShellInvocation("PI_BG_SHELL_PATH requires PI_BG_SHELL");
-    const comSpec = env["ComSpec"];
-    return cmdShellInvocation(
-      command,
-      comSpec && comSpec.length > 0 ? comSpec : "cmd.exe",
-    );
+    const config = resolveShell();
+    return config.commandTransport === "stdin"
+      ? { shell: config.shell, args: config.args, input: command, dialect: "posix", windowsVerbatimArguments: false }
+      : { shell: config.shell, ...getShellCommandInvocation(config, command, platform), dialect: "posix", windowsVerbatimArguments: false };
   }
   if (requestedShell !== "cmd" && requestedShell !== "bash") {
     failShellInvocation("PI_BG_SHELL must be exactly cmd or bash");
@@ -710,7 +712,8 @@ export function shellInvocation(
       explicitPath ?? (comSpec && comSpec.length > 0 ? comSpec : "cmd.exe"),
     );
   }
-  return posixShellInvocation(command, explicitPath ?? resolveWindowsBash(env));
+  const shell = explicitPath ?? resolveWindowsBash(env);
+  return { shell, ...getShellCommandInvocation({ shell, args: ["-c"] }, command, platform), dialect: "posix", windowsVerbatimArguments: false };
 }
 
 export function normalizeMaxBytes(

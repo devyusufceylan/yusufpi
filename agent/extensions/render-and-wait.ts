@@ -6,13 +6,13 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
+import { forceWindowsProcessTree } from "./pi-background-tasks/src/core/windows-taskkill.ts";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { getAgentDir } from "@yunuspi/coding-agent";
 
 const scripts = fileURLToPath(new URL("../scripts/", import.meta.url));
-const encode = (p: any) => Buffer.from(JSON.stringify(p)).toString("base64url");
 /** Trusted renderer entrypoint only: no shell or caller-supplied executable.
  * Chromium owns the page sandbox. Nesting its sandbox in the generic command
  * user namespace breaks the root-owned Chromium helper on ordinary projects. */
@@ -21,15 +21,20 @@ function runCapture(params: any, output: string, tempRoot: string, cwd: string, 
   return new Promise((resolve, reject) => {
     let hardKill: ReturnType<typeof setTimeout> | undefined;
     let stopped: string | undefined;
-    const child = execFile(process.execPath, [path.join(scripts, "render-capture.mjs"), encode(params), output], {
+    let windowsCleanup: Promise<void> | undefined;
+    const input = JSON.stringify(params);
+    const child = execFile(process.execPath, [path.join(scripts, "render-capture.mjs"), output], {
       cwd, detached: process.platform !== "win32", encoding: "utf8", maxBuffer: 65536,
       env: isolatedBrowserEnvironment(tempRoot),
     }, (error, stdout, stderr) => {
       clearTimeout(deadline); clearTimeout(hardKill);
       signal?.removeEventListener("abort", abort);
       // Reap a browser descendant if Node exited before cleaning its pipes.
-      kill("SIGKILL");
-      if (stopped) reject(new Error(stopped));
+      if (process.platform !== "win32") kill("SIGKILL");
+      if (stopped) {
+        if (windowsCleanup) void windowsCleanup.then(() => reject(new Error(stopped)), reject);
+        else reject(new Error(stopped));
+      }
       else if (error) {
         const message = String(stderr || stdout || error.message).slice(-16384);
         let report;
@@ -44,12 +49,23 @@ function runCapture(params: any, output: string, tempRoot: string, cwd: string, 
     };
     const stop = (reason: string) => {
       if (stopped) return;
-      stopped = reason; kill("SIGTERM");
+      stopped = reason;
+      if (process.platform === "win32" && child.pid) {
+        windowsCleanup = forceWindowsProcessTree(child.pid);
+        void windowsCleanup.catch(error => {
+          child.kill();
+          reject(new Error(`${reason}; process-tree cleanup failed: ${error.message}`, { cause: error }));
+        });
+        return;
+      }
+      kill("SIGTERM");
       hardKill = setTimeout(() => kill("SIGKILL"), 1500); hardKill.unref();
     };
     const abort = () => stop("Render cancelled");
     const deadline = setTimeout(() => stop("Render timed out"), (params.timeoutMs ?? 15000) + 3000);
     deadline.unref(); signal?.addEventListener("abort", abort, {once:true});
+    child.stdin?.on("error", () => {}); // A worker that exits early reports its failure through execFile.
+    child.stdin?.end(input);
     if (signal?.aborted) abort();
   });
 }

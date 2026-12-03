@@ -1,3 +1,4 @@
+import { forceWindowsProcessTree } from "./pi-background-tasks/src/core/windows-taskkill.ts";
 /**
  * Managed Bash — optimistic foreground -> supervised background execution.
  *
@@ -40,6 +41,7 @@ import type { ExtensionAPI, ShellOutputSource } from "@yunuspi/coding-agent";
 import {
 	createBashToolDefinition,
 	createShellOutputDecoder,
+	getShellCommandInvocation,
 	getShellConfig,
 	waitForChildProcess,
 } from "@yunuspi/coding-agent";
@@ -86,6 +88,10 @@ interface Job {
 	exitCode?: number | null;
 	signal?: NodeJS.Signals | null;
 	cancelOutput?: () => void;
+	stopWindowsTree?: () => Promise<void>;
+	treeCleanup?: Promise<void>;
+	treeCleanupPending?: boolean;
+	treeCleanupError?: Error;
 	out: Tail;
 	err: Tail;
 }
@@ -181,6 +187,11 @@ function killTree(pid: number) {
 	}
 }
 
+function stopJobTree(job: Job): void {
+	if (job.stopWindowsTree) job.treeCleanup ??= job.stopWindowsTree();
+	else if (job.pid) killTree(job.pid);
+}
+
 function fmtDuration(ms: number): string {
 	const s = ms / 1000;
 	if (s < 60) return `${s.toFixed(1)}s`;
@@ -195,6 +206,8 @@ function oneLine(cmd: string, max = 120): string {
 
 function stateLabel(job: Job): string {
 	const elapsed = fmtDuration((job.endedAt ?? Date.now()) - job.startedAt);
+	if (job.treeCleanupPending) return `Process-tree cleanup in progress (${job.state})`;
+	if (job.treeCleanupError) return job.treeCleanupError.message;
 	switch (job.state) {
 		case "running":
 			return `running (${elapsed} elapsed)`;
@@ -221,8 +234,8 @@ function killJob(job: Job, force: boolean): void {
 	job.state = "killed";
 	job.endedAt = Date.now();
 	job.cancelOutput?.();
-	if (force) {
-		killTree(job.pid);
+	if (force || job.stopWindowsTree) {
+		stopJobTree(job);
 		return;
 	}
 	try {
@@ -303,11 +316,13 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 			// WHY: an unbounded writer (ffmpeg apad) once filled the SSD; cap single files in-shell.
 			const diskLimits = getDiskLimits();
 			const shellCommand = BACKGROUND_JOB_EXIT_TRAP + fileSizeLimitPrefix(diskLimits) + command;
-			const commandFromStdin = shellConfig.commandTransport === "stdin";
-			const guarded = guardedCommand(shellConfig.shell, commandFromStdin ? shellConfig.args : [...shellConfig.args, shellCommand], { mountedReady: true, cwd });
+			// Windows may send the command on stdin; the guard still reads all of it, as the last argument.
+			const invocation = getShellCommandInvocation(shellConfig, shellCommand);
+			const commandFromStdin = invocation.input !== undefined;
+			const guarded = guardedCommand(shellConfig.shell, commandFromStdin ? [...invocation.args, invocation.input!] : invocation.args, { mountedReady: true, cwd });
 			const child = spawn(
 				guarded.command,
-				guarded.args,
+				commandFromStdin ? guarded.args.slice(0, -1) : guarded.args,
 				{
 					cwd,
 					detached: process.platform !== "win32",
@@ -318,7 +333,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 			);
 			if (commandFromStdin) {
 				child.stdin?.on("error", () => {});
-				child.stdin?.end(shellCommand);
+				child.stdin?.end(invocation.input);
 			}
 
 			const job: Job = {
@@ -334,6 +349,21 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 				out: new Tail(TAIL_CAP),
 				err: new Tail(TAIL_CAP),
 			};
+			if (process.platform === "win32" && child.pid) {
+				const pid = child.pid;
+				job.stopWindowsTree = async () => {
+					job.treeCleanupPending = true;
+					try {
+						await forceWindowsProcessTree(pid);
+					} catch (error) {
+						job.treeCleanupError = new Error(`Process-tree cleanup failed: ${String(error)}`, { cause: error });
+						job.err.append(Buffer.from(job.treeCleanupError.message));
+						child.kill();
+					} finally {
+						job.treeCleanupPending = false;
+					}
+				};
+			}
 			jobs.set(job.id, job);
 			forgetOldestFinished(); // WHY: insertion order doubles as recency; keeps the store bounded
 			// Internal captures remain foreground longer; record them for the crash backstop now.
@@ -355,7 +385,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 					child.stdout?.pause(); child.stderr?.pause();
 					const task = Promise.resolve(pending).catch(error => {
 						outputError ??= error;
-						if (child.pid) killTree(child.pid);
+						stopJobTree(job);
 						job.cancelOutput?.();
 					}).finally(() => {
 						pendingOutput.delete(task);
@@ -364,7 +394,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 					pendingOutput.add(task);
 				} catch (error) {
 					outputError ??= error;
-					if (child.pid) killTree(child.pid);
+					stopJobTree(job);
 					job.cancelOutput?.();
 				}
 			};
@@ -376,7 +406,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 				if (!detached) outputError ??= new Error(`disk-guard:${reason}`);
 				job.state = "failed";
 				job.endedAt = Date.now();
-				if (child.pid) killTree(child.pid);
+				stopJobTree(job);
 				job.cancelOutput?.();
 			});
 
@@ -401,7 +431,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 				if (detached) return;
 				job.cancelOutput?.();
 				if (child.pid) {
-					if (!admissionPending && cancelGraceMs > 0) {
+					if (!job.stopWindowsTree && !admissionPending && cancelGraceMs > 0) {
 						const pid = child.pid;
 						try {
 							process.kill(-pid, "SIGTERM");
@@ -413,7 +443,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 							killTree(pid);
 						}, cancelGraceMs);
 						cancelTimer.unref();
-					} else killTree(child.pid);
+					} else stopJobTree(job);
 				}
 			};
 
@@ -465,7 +495,9 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 					}
 					if (detached) return;
 					settled = true;
-					if (outputError) {
+					if (job.treeCleanupError) {
+						reject(job.treeCleanupError);
+					} else if (outputError) {
 						reject(outputError);
 					} else if (job.state === "timed_out") {
 						reject(new Error(`timeout:${timeout}`));
@@ -510,6 +542,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 						(Boolean(signal?.aborted) || job.state === "timed_out" || job.state === "killed" || outputError !== undefined),
 				}).then(async code => {
 					await Promise.all(pendingOutput);
+						await job.treeCleanup;
 					onExit(code, child.signalCode);
 				}).catch((err) => {
 					cleanup();
@@ -531,7 +564,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 							if (job.state !== "running" || signal?.aborted || outputError) return;
 							job.state = "timed_out";
 							job.endedAt = Date.now();
-							if (child.pid) killTree(child.pid);
+							stopJobTree(job);
 							job.cancelOutput?.();
 						}, timeoutMs);
 					}
@@ -553,7 +586,7 @@ function createManagedBashOperations(graceMs = GRACE_MS, cancelGraceMs = 0) {
 				const failAdmission = (message: string) => {
 					if (!admissionPending || outputError || signal?.aborted || job.state !== "running") return;
 					outputError = new Error(message);
-					if (child.pid) killTree(child.pid);
+					stopJobTree(job);
 					job.cancelOutput?.();
 				};
 				admissionTimer = setTimeout(() => failAdmission("Harness write isolation admission timed out before starting the command"), GUARD_ADMISSION_MS);
@@ -814,6 +847,10 @@ export default function (pi: ExtensionAPI) {
 				job.state = "killed";
 				job.endedAt = Date.now();
 				job.cancelOutput?.();
+				if (job.stopWindowsTree) {
+					stopJobTree(job);
+					continue;
+				}
 				try {
 					process.kill(-job.pid, "SIGTERM");
 				} catch {
@@ -894,6 +931,7 @@ export default function (pi: ExtensionAPI) {
 							details: {},
 						};
 					killJob(job, force === true);
+					await job.treeCleanup;
 					// WHY wait on exitCode, not `job.state === "killed"`: killJob mutates
 					// state through a call TS control flow can't see through, so the state
 					// comparison was a false TS2367. exitCode is the actual "process exited"

@@ -1,5 +1,6 @@
-import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { reachableByOthers, syncDirectory } from "../utils/platform-fs.js";
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const MAX_RECORDS = 128;
@@ -20,7 +21,7 @@ function statIfPresent(path) {
     catch (error) { if (error?.code !== "ENOENT") throw error; }
 }
 
-const isPrivate = stat => (stat.mode & 0o077) === 0 && (typeof process.getuid !== "function" || stat.uid === process.getuid());
+const isPrivate = stat => !reachableByOthers(stat);
 
 function privateDirectory(path, create) {
     let stat = statIfPresent(path);
@@ -30,12 +31,6 @@ function privateDirectory(path, create) {
     }
     if (stat && (!stat.isDirectory() || !isPrivate(stat))) throw new Error("Unsafe desktop input recovery directory.");
     return stat ? path : undefined;
-}
-
-function syncDirectory(path) {
-    const fd = openSync(path, "r");
-    try { fsyncSync(fd); }
-    finally { closeSync(fd); }
 }
 
 function recoveryRoot(manager, create) {

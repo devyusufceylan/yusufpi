@@ -1,16 +1,25 @@
 // node:test reporter for CI: one GitHub annotation per failed test, so a red shard names its tests
 // in the unauthenticated check-run annotations instead of only "Process completed with exit code 1".
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const escape = text => String(text ?? '').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A').replace(/:/g, '%3A').replace(/,/g, '%2C');
 
-export function annotation(data, cwd = process.cwd()) {
+// A test file arrives as a path or as a file: URL. GitHub matches annotations
+// against repository paths, which always use "/".
+function repositoryPath(file, cwd, platform) {
+  const flavour = platform === 'win32' ? path.win32 : path.posix;
+  const local = file.startsWith('file:') ? fileURLToPath(file, { windows: platform === 'win32' }) : file;
+  return flavour.relative(cwd, local).split(flavour.sep).join('/');
+}
+
+export function annotation(data, cwd = process.cwd(), platform = process.platform) {
   const error = data.details?.error;
   const lines = String(error?.cause?.message ?? error?.message ?? error ?? 'failed').split('\n').filter(Boolean);
   // A crashed child prints Node's source location ("node:internal/fs/cp/cp-sync:138") before the error itself;
   // a red shard is only diagnosable from the unauthenticated annotations if the error line is the one shown.
   const message = (/^node:|^file:\/\/|^\s+at /.test(lines[0] ?? '') ? lines.find(line => /^(?:\w*Error|\w+Exception)\b/.test(line)) : undefined) ?? lines[0] ?? 'failed';
-  const file = data.file ? path.relative(cwd, data.file.replace(/^file:\/\//, '')) : '';
+  const file = data.file ? repositoryPath(data.file, cwd, platform) : '';
   // GitHub's workflow-command syntax is `::error prop=a,prop=b::message`: the properties follow a space, not a comma.
   return `::error ${[file ? `file=${escape(file)}` : '', `title=${escape(data.name)}`].filter(Boolean).join(',')}::${escape(message.slice(0, 300))}\n`;
 }

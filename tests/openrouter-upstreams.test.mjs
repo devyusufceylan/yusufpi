@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { createUpstreamCatalog } = await import(pathToFileURL(path.join(root, 'desktop/openrouter-upstreams.mjs')).href);
 const fixture = JSON.parse(fs.readFileSync(path.join(root, 'tests/fixtures/openrouter-endpoints-glm.json'), 'utf8'));
-const DAY = 86_400_000;
+const TTL = 600_000;
 
 function workspace() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'or-upstreams-'));
@@ -92,7 +92,7 @@ test('a cache hit within the TTL makes no second request', async () => {
     const { impl, calls } = fakeFetch(fixture);
     const catalog = catalogFor(ws, impl, time);
     await catalog.list('z-ai/glm-4.6');
-    time.advance(DAY - 1);
+    time.advance(TTL - 1);
     const again = await catalog.list('z-ai/glm-4.6');
     assert.equal(calls.length, 1);
     assert.deepEqual(again.upstreams, ['deepinfra', 'venice', 'z-ai']);
@@ -108,7 +108,7 @@ test('a cache older than the TTL is refetched', async () => {
     const { impl, calls } = fakeFetch(fixture);
     const catalog = catalogFor(ws, impl, time);
     await catalog.list('z-ai/glm-4.6');
-    time.advance(DAY);
+    time.advance(TTL);
     await catalog.list('z-ai/glm-4.6');
     assert.equal(calls.length, 2);
   } finally {
@@ -183,7 +183,7 @@ test('a stale cache is served with the error when the refresh fails', async () =
   try {
     const time = clock();
     await catalogFor(ws, fakeFetch(fixture).impl, time).list('z-ai/glm-4.6');
-    time.advance(2 * DAY);
+    time.advance(2 * TTL);
     const failing = async () => { throw new TypeError('fetch failed'); };
     const result = await catalogFor(ws, failing, time).list('z-ai/glm-4.6', ['custom-host']);
     assert.deepEqual(result.upstreams, ['deepinfra', 'venice', 'z-ai', 'custom-host']);
@@ -219,6 +219,72 @@ test('concurrent calls for one model share one request', async () => {
   } finally {
     ws.cleanup();
   }
+});
+
+test('authenticated speeds use the cheapest non-tier endpoint and never cache the key', async () => {
+  const ws = workspace();
+  try {
+    const body = { data: { endpoints: [
+      { tag: 'acme/flex', service_tier: 'flex', pricing: { prompt: '0.0000001' }, throughput_last_30m: { p50: 999 } },
+      { tag: 'acme/standard', pricing: { prompt: '0.000002' }, throughput_last_30m: { p50: 109.6 }, latency_last_30m: { p50: 1300 } },
+      { tag: 'acme/expensive', pricing: { prompt: '0.000003' }, throughput_last_30m: { p50: 42 } },
+    ] } };
+    const { impl, calls } = fakeFetch(body);
+    const result = await catalogFor(ws, impl, clock(), { apiKey: async () => 'synthetic-key' }).list('acme/model');
+    assert.deepEqual(result.upstreamDetails.acme, { promptPrice: 2, tokensPerSecond: 110, firstTokenMs: 1300 });
+    assert.equal(result.hasApiKey, true);
+    assert.equal(calls[0].url, 'https://openrouter.ai/api/v1/models/acme/model/endpoints');
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer synthetic-key');
+    assert.equal(calls[0].options.redirect, 'error');
+    assert.equal(fs.readFileSync(ws.cacheFile, 'utf8').includes('synthetic-key'), false);
+  } finally { ws.cleanup(); }
+});
+
+test('retries unauthorized authenticated requests anonymously', async () => {
+  for (const status of [401, 403]) {
+    const ws = workspace();
+    try {
+      const calls = [];
+      const impl = async (url, options) => {
+        calls.push({ url, options });
+        return new Response(JSON.stringify(fixture), { status: calls.length === 1 ? status : 200 });
+      };
+      const result = await catalogFor(ws, impl, clock(), { apiKey: async () => 'synthetic-key' }).list('z-ai/glm-4.6');
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0].options.headers.Authorization, 'Bearer synthetic-key');
+      assert.equal(calls[1].options.headers.Authorization, undefined);
+      assert.equal(result.upstreamDetails.deepinfra.promptPrice, 0.4);
+    } finally { ws.cleanup(); }
+  }
+});
+
+test('a fresh anonymous cache is refreshed when a key becomes available', async () => {
+  const ws = workspace();
+  try {
+    let key;
+    const { impl, calls } = fakeFetch(fixture);
+    const catalog = catalogFor(ws, impl, clock(), { apiKey: async () => key });
+    assert.equal((await catalog.list('z-ai/glm-4.6')).hasApiKey, false);
+    key = 'synthetic-key';
+    assert.equal((await catalog.list('z-ai/glm-4.6')).hasApiKey, true);
+    await catalog.list('z-ai/glm-4.6');
+    assert.equal(calls.length, 2);
+  } finally { ws.cleanup(); }
+});
+
+test('AuthStorage resolves credential indirection before the catalog sends it', async () => {
+  const ws = workspace();
+  const envName = 'YUNUSPI_TEST_UPSTREAM_KEY';
+  process.env[envName] = 'resolved-synthetic-key';
+  try {
+    const { AuthStorage } = await import(pathToFileURL(path.join(root, 'core/coding-agent/dist/core/auth-storage.js')).href);
+    const storage = AuthStorage.inMemory({ openrouter: { type: 'api_key', key: `$${envName}` } });
+    const { impl, calls } = fakeFetch(fixture);
+    const catalog = catalogFor(ws, impl, clock(), { apiKey: async () => (await storage.read('openrouter'))?.key });
+    await catalog.list('z-ai/glm-4.6');
+    assert.equal(calls[0].options.headers.Authorization, 'Bearer resolved-synthetic-key');
+    assert.equal(fs.readFileSync(ws.cacheFile, 'utf8').includes('resolved-synthetic-key'), false);
+  } finally { delete process.env[envName]; ws.cleanup(); }
 });
 
 test('the request URL is built from encoded path segments', async () => {

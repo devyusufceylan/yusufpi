@@ -1,3 +1,4 @@
+import { expandHome } from './lib/path-safety.ts';
 import { sessionObservability } from './lib/session-observability.ts';
 /**
  * session-hooks — deploy verification, browser-failure recovery lines, missing-path
@@ -64,7 +65,7 @@ export default function (pi: any) {
 			const text = (Array.isArray(event.content) ? event.content : []).filter((part: any) => part?.type === "text").map((part: any) => String(part.text)).join("\n");
 			const requested = missingPathFromError(text);
 			if (!requested) return "";
-			const resolved = nodePath.resolve(cwd, requested.replace(/^~(?=\/|$)/, process.env.HOME ?? "~"));
+			const resolved = nodePath.resolve(cwd, expandHome(requested));
 			if (fs.existsSync(resolved)) return "";
 			return missingPathHint(requested, resolved, cwd);
 		} catch { return ""; }

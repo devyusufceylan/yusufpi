@@ -27,20 +27,55 @@ import { findShadowed } from "./skill-mirrors.mjs";
 // re-implemented all three and was used by exactly one caller.
 const execFileP = promisify(execFile);
 
+// Windows installs usually expose `py -3` or `python`, not `python3`. Probe
+// once, share the result across parallel files, and treat "no interpreter"
+// as unverified rather than a syntax error.
+let pythonInvocation;
+async function resolvePython() {
+  if (pythonInvocation !== undefined) return pythonInvocation;
+  // `py -3` first: the Microsoft Store `python`/`python3` aliases can open the
+  // Store instead of running an interpreter.
+  const candidates =
+    process.platform === "win32"
+      ? [
+          { command: "py", prefix: ["-3"] },
+          { command: "python", prefix: [] },
+          { command: "python3", prefix: [] },
+        ]
+      : [{ command: "python3", prefix: [] }];
+  for (const candidate of candidates) {
+    try {
+      await execFileP(candidate.command, [...candidate.prefix, "--version"], {
+        timeout: 10_000,
+        maxBuffer: 32_000,
+      });
+      return (pythonInvocation = candidate);
+    } catch {
+      /* try the next interpreter name */
+    }
+  }
+  return (pythonInvocation = null);
+}
+
 // Syntax-only checks: never import Python or start a service while verifying.
 async function checkSourceSyntax(file) {
   const options = { timeout: 30_000, maxBuffer: 1_000_000 };
   if (file.endsWith(".json")) JSON.parse(fs.readFileSync(file, "utf8"));
-  else if (file.endsWith(".py"))
+  else if (file.endsWith(".py")) {
+    const python = await resolvePython();
+    if (!python)
+      return "Python syntax was not checked: no Python interpreter found (tried py -3, python, python3)";
     await execFileP(
-      "python3",
+      python.command,
       [
+        ...python.prefix,
         "-c",
         "import ast, pathlib, sys; ast.parse(pathlib.Path(sys.argv[1]).read_bytes(), filename=sys.argv[1])",
         file,
       ],
       options,
     );
+  }
   else if (file.endsWith(".sh")) {
     // Windows starts through the Node launcher and has no /bin/bash to parse these with.
     if (process.platform !== "win32")

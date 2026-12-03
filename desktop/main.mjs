@@ -52,7 +52,7 @@ export function shellKeys(output, marker, env) {
 }
 const loginPath = process.platform === 'win32' ? Promise.resolve() : new Promise(resolve => {
   const marker = '__YUNUSPI_PATH__';
-  execFile(process.env.SHELL || '/bin/bash', ['-ilc', `printf '${marker}%s${marker}' "$PATH"; env -0`], { timeout: 6000, encoding: 'utf8', maxBuffer: 1024 * 1024, env: { ...process.env, TERM: 'dumb' } }, (_error, stdout) => {
+  execFile(process.env.SHELL || '/bin/bash', ['-ilc', `printf '${marker}%s${marker}' "$PATH"; env -0`], { timeout: 6000, encoding: 'utf8', maxBuffer: 1024 * 1024, windowsHide: true, env: { ...process.env, TERM: 'dumb' } }, (_error, stdout) => {
     const output = String(stdout ?? '');
     const found = new RegExp(`${marker}(.*?)${marker}`).exec(output)?.[1];
     if (found) {
@@ -174,7 +174,12 @@ async function modelChoicesApi() {
     settings: teamSettingsManager,
     listModels: liveModels,
     cacheFile: path.join(store.directory, 'model-choices-cache.json'),
-    upstreamCatalog: createUpstreamCatalog({ cacheDir: store.directory }),
+    upstreamCatalog: createUpstreamCatalog({ cacheDir: store.directory, apiKey: async () => {
+      await loginPath;
+      const { AuthStorage } = await coreModule('auth-storage.js');
+      const credential = await AuthStorage.create(path.join(agentDir, 'auth.json')).read('openrouter');
+      return credential && credential.type !== 'api_key' ? undefined : (credential?.key || process.env.OPENROUTER_API_KEY);
+    } }),
     modelsJsonPath: path.join(agentDir, 'models.json'),
     currentModelOf: async id => { const model = store.data.sessions.find(s => s.id === id)?.model; return model ? { provider: model.provider, id: model.id } : null; },
     emit: send,
@@ -418,7 +423,10 @@ async function dispatch(action, input = {}) {
         if (input.sha && input.sha !== status.latestCommit) throw Error('The available update changed. Check again.');
         if (!readInstalledVersion(agentDir).exists) throw Error('No installed YunusPi was found to update.');
         const node = process.env.YUNUSPI_NODE_BINARY || (!process.versions.electron ? process.execPath : 'node');
-        if (process.env.YUNUSPI_NODE_BINARY && (!path.isAbsolute(node) || path.relative(agentDir, node).split(path.sep)[0] !== '..')) throw Error('An external Node.js executable is required to update.');
+        if (process.env.YUNUSPI_NODE_BINARY) {
+          const relative = path.relative(agentDir, node);
+          if (!path.isAbsolute(node) || (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..')) throw Error('An external Node.js executable is required to update.');
+        }
         send({ type: 'update_progress', stage: 'downloading' });
         staged = await stageUpdateFromGitHub({ sha: status.latestCommit, repo: status.repo || DEFAULT_UPDATE_REPO });
         // Quiesce before spawning: the helper must never race a cancelled quit.
@@ -432,7 +440,7 @@ async function dispatch(action, input = {}) {
         // Run the core spawner under external Node, not Electron inside the tree being replaced.
         const moduleURL = pathToFileURL(path.join(root, 'core/coding-agent/src/core/updater.js')).href;
         const helper = `import {spawnDetachedUpdater} from ${JSON.stringify(moduleURL)}; const child = spawnDetachedUpdater(process.argv[1]); await new Promise((resolve,reject) => { child.once('spawn',resolve); child.once('error',reject); });`;
-        await execFileAsync(node, ['--input-type=module', '-e', helper, script], { timeout: 10_000, env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
+        await execFileAsync(node, ['--input-type=module', '-e', helper, script], { timeout: 10_000, windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
         send({ type: 'update_progress', stage: 'restarting' });
         quitReady = true; app.quit();
       } catch (error) {

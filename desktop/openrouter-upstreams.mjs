@@ -1,9 +1,8 @@
-// The OpenRouter upstreams (the companies OpenRouter routes a model to) with their prices,
-// read from OpenRouter's public endpoints listing: no key and no model tokens.
-// Served from a disk cache for a day; a failed refresh falls back to the last good list.
+// OpenRouter upstream prices and speed, cached with stale fallback on refresh failure.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { renameReplacing } from '../core/coding-agent/src/utils/platform-fs.js';
 
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*\/[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const SLUG = /^[a-z0-9][a-z0-9._-]*$/i;
@@ -30,6 +29,7 @@ function parseListing(json) {
   const endpoints = json?.data?.endpoints;
   if (!Array.isArray(endpoints)) throw new ListingError(MESSAGES.bad);
   const bySlug = new Map();
+  const tiered = new Map();
   for (const endpoint of endpoints) {
     if (typeof endpoint?.tag !== 'string') continue;
     const slug = endpoint.tag.split('/')[0].toLowerCase();
@@ -40,11 +40,17 @@ function parseListing(json) {
       completionPrice: perMillion(endpoint.pricing?.completion),
       context: Number.isFinite(endpoint.context_length) && endpoint.context_length > 0 ? endpoint.context_length : undefined,
       quantization: typeof endpoint.quantization === 'string' && endpoint.quantization ? endpoint.quantization : undefined,
+      tokensPerSecond: Number.isFinite(endpoint.throughput_last_30m?.p50) && endpoint.throughput_last_30m.p50 >= 0 ? Math.round(endpoint.throughput_last_30m.p50) : undefined,
+      firstTokenMs: Number.isFinite(endpoint.latency_last_30m?.p50) && endpoint.latency_last_30m.p50 >= 0 ? endpoint.latency_last_30m.p50 : undefined,
     };
     const kept = Object.fromEntries(Object.entries(details).filter(([, v]) => v !== undefined));
     const previous = bySlug.get(slug);
+    const isTiered = Boolean(endpoint.service_tier);
     const keptPrice = kept.promptPrice ?? Infinity, previousPrice = previous?.promptPrice ?? Infinity;
-    if (!previous || keptPrice < previousPrice) bySlug.set(slug, kept);
+    if (!previous || (tiered.get(slug) && !isTiered) || (tiered.get(slug) === isTiered && keptPrice < previousPrice)) {
+      bySlug.set(slug, kept);
+      tiered.set(slug, isTiered);
+    }
   }
   const upstreams = [...bySlug.keys()].sort((a, b) => {
     const da = bySlug.get(a), db = bySlug.get(b);
@@ -71,15 +77,15 @@ function validEntry(entry) {
 }
 
 function writeCache(file, key, entry) {
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
     const all = readCache(file);
     all[key] = entry;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
-    fs.renameSync(tmp, file);
+    renameReplacing(tmp, file);
   } catch {
-    /* the cache only saves the next request */
+    try { fs.rmSync(tmp, { force: true }); } catch {}
   }
 }
 
@@ -99,19 +105,25 @@ function answer(modelId, entry, saved, error) {
   return result;
 }
 
-export function createUpstreamCatalog({ cacheDir, fetchImpl = globalThis.fetch, now = Date.now, ttlMs = 86_400_000, timeoutMs = 8000 }) {
+export function createUpstreamCatalog({ cacheDir, fetchImpl = globalThis.fetch, apiKey = async () => undefined, now = Date.now, ttlMs = 600_000, timeoutMs = 8000 }) {
   const file = path.join(cacheDir, CACHE_FILE);
   const inflight = new Map();
 
-  async function fetchListing(modelId) {
+  async function fetchListing(modelId, credential) {
     const [author, slug] = modelId.split('/');
     const url = `${LISTING_BASE}/${encodeURIComponent(author)}/${encodeURIComponent(slug)}/endpoints`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       let response;
+      let authorized = Boolean(credential);
       try {
-        response = await fetchImpl(url, { headers: { accept: 'application/json' }, signal: controller.signal });
+        const request = key => fetchImpl(url, { headers: { accept: 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, signal: controller.signal, redirect: 'error' });
+        response = await request(credential);
+        if (credential && (response.status === 401 || response.status === 403)) {
+          authorized = false;
+          response = await request(undefined);
+        }
       } catch (error) {
         throw new ListingError(error?.name === 'AbortError' ? MESSAGES.timeout : MESSAGES.network);
       }
@@ -122,7 +134,7 @@ export function createUpstreamCatalog({ cacheDir, fetchImpl = globalThis.fetch, 
       } catch (error) {
         throw new ListingError(error?.name === 'AbortError' ? MESSAGES.timeout : MESSAGES.bad);
       }
-      return { at: now(), ...parseListing(json) };
+      return { at: now(), speedChecked: authorized, ...parseListing(json) };
     } finally {
       clearTimeout(timer);
     }
@@ -136,21 +148,27 @@ export function createUpstreamCatalog({ cacheDir, fetchImpl = globalThis.fetch, 
       const key = modelId.toLowerCase();
       const stored = readCache(file)[key];
       const cached = validEntry(stored) ? stored : null;
-      if (cached && now() - cached.at < ttlMs) return answer(modelId, cached, saved);
+      let resolved;
+      try { resolved = await apiKey(); } catch {
+        const error = 'Could not read OpenRouter credentials.';
+        return cached ? answer(modelId, cached, saved, error) : { modelId, upstreams: saved, upstreamDetails: {}, error };
+      }
+      const credential = typeof resolved === 'string' && resolved.trim() ? resolved.trim() : undefined;
+      if (cached && now() - cached.at < ttlMs && (!credential || cached.speedChecked === true)) return { ...answer(modelId, cached, saved), hasApiKey: Boolean(credential) };
 
       let request = inflight.get(key);
       if (!request) {
-        request = fetchListing(modelId)
+        request = fetchListing(modelId, credential)
           .then(entry => { writeCache(file, key, entry); return entry; })
           .finally(() => inflight.delete(key));
         inflight.set(key, request);
       }
       try {
-        return answer(modelId, await request, saved);
+        return { ...answer(modelId, await request, saved), hasApiKey: Boolean(credential) };
       } catch (error) {
         if (!(error instanceof ListingError)) throw error;
-        if (cached) return answer(modelId, cached, saved, error.message);
-        return { modelId, upstreams: saved, upstreamDetails: {}, error: error.message };
+        if (cached) return { ...answer(modelId, cached, saved, error.message), hasApiKey: Boolean(credential) };
+        return { modelId, upstreams: saved, upstreamDetails: {}, error: error.message, hasApiKey: Boolean(credential) };
       }
     },
   };

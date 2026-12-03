@@ -49,7 +49,11 @@ class BoundedCapture {
   private capturedBytes = 0;
   private truncated = false;
 
-  constructor(private readonly maxBytes: number) {}
+  private readonly maxBytes: number;
+
+  constructor(maxBytes: number) {
+    this.maxBytes = maxBytes;
+  }
 
   append(data: Buffer | string): void {
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
@@ -173,6 +177,14 @@ function defaultSpawn(
   options: SpawnOptions,
 ): WindowsTaskkillChildProcess {
   return nodeSpawn(command, args, options);
+}
+
+export async function forceWindowsProcessTree(pid: number, options?: WindowsTaskkillOptions): Promise<void> {
+  const result = await runWindowsTaskkill(pid, "force", options);
+  if (result.exitCode !== 0) {
+    const diagnostic = result.stderr.trim() || result.stdout.trim();
+    throw new Error(`taskkill.exe failed (${result.exitCode ?? result.signal ?? "no exit status"})${diagnostic ? `: ${diagnostic}` : ""}`);
+  }
 }
 
 export function runWindowsTaskkill(

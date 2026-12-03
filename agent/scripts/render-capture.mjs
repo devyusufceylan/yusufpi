@@ -943,14 +943,16 @@ export async function renderCapture(p, output, signal) {
     return renderCaptureOnce({ ...p, webgl: "software", timeoutMs: Math.floor(left) }, output, signal);
   }
 }
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (import.meta.main) {
   const controller = new AbortController();
   process.on("SIGTERM", () => controller.abort());
   try {
-    const p = JSON.parse(Buffer.from(process.argv[2], "base64url").toString());
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const p = JSON.parse(Buffer.concat(chunks).toString("utf8"));
     console.log(
       JSON.stringify(
-        await renderCapture(p, process.argv[3], controller.signal),
+        await renderCapture(p, process.argv[2], controller.signal),
       ),
     );
   } catch (e) {

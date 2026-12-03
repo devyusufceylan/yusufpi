@@ -21,12 +21,17 @@ export function endpointMetric(value: number | {p50?:number; p90?:number} | unde
  const n = typeof value === "object" && value ? value.p50 : value;
  return typeof n === "number" && Number.isFinite(n) && n >= 0 ? n : undefined;
 }
-export async function fetchEndpoints(modelId: string, signal?: AbortSignal): Promise<Endpoint[]> {
+export async function fetchEndpoints(modelId: string, signal?: AbortSignal, apiKey?: string): Promise<Endpoint[]> {
  if (!modelId || modelId.length > 512 || modelId.split("/").some(part => !part || part === "." || part === "..")) return [];
- const response = await fetch(`https://openrouter.ai/api/v1/models/${modelId.split("/").map(encodeURIComponent).join("/")}/endpoints`, {
-  signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
+ const url = `https://openrouter.ai/api/v1/models/${modelId.split("/").map(encodeURIComponent).join("/")}/endpoints`;
+ const requestSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000);
+ const request = (key?: string) => fetch(url, {
+  signal: requestSignal,
   redirect: "error",
+  ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}),
  });
+ let response = await request(apiKey);
+ if (apiKey && (response.status === 401 || response.status === 403)) response = await request();
  if (!response.ok) throw new Error(`endpoints fetch failed (HTTP ${response.status})`);
  const body = await response.json() as {data?:{id?:string;endpoints?:Endpoint[]}};
  if (body.data?.id && body.data.id !== modelId || !Array.isArray(body.data?.endpoints)) return [];

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '..');
 const tsLib = path.join(root, 'agent', 'extensions', 'lib', 'task-state');
@@ -20,15 +21,15 @@ fs.writeFileSync(process.env.PI_SUBAGENTS_ECONOMY_CONFIG, '{}');
 process.env.PI_OBSERVER_BOOK_DIR = 'off';
 for (const key of ['PI_OFFLINE', 'PI_SESSION_OBSERVER', 'PI_SUBAGENT_CHILD']) delete process.env[key];
 
-const { getTaskStateService, clearTaskStateServices, currentTaskStateService } = await import(path.join(tsLib, 'service.ts'));
-const ingest = await import(path.join(tsLib, 'ingest.ts'));
-const { buildObserverPacket } = await import(path.join(root, 'agent', 'extensions', 'lib', 'session-observer.ts'));
-const { buildSessionReport } = await import(path.join(root, 'agent', 'extensions', 'lib', 'session-report.ts'));
-const { completionGate } = await import(path.join(root, 'agent', 'extensions', 'lib', 'completion-gate.ts'));
-const { attachTaskStateSlice, attachTaskStateSliceDeep, taskSliceFocus } = await import(path.join(root, 'agent', 'extensions', 'pi-subagents', 'src', 'runs', 'shared', 'common-task.ts'));
-const { default: taskStateExtension } = await import(path.join(root, 'agent', 'extensions', 'task-state.ts'));
-const { tagGuardianRequestMessage } = await import(path.join(root, 'core', 'coding-agent', 'src', 'core', 'guardian', 'guardian-supervisor.js'));
-const { default: observerExtension } = await import(path.join(root, 'agent', 'extensions', 'lib', 'session-observer-impl.ts'));
+const { getTaskStateService, clearTaskStateServices, currentTaskStateService } = await import(pathToFileURL(path.join(tsLib, 'service.ts')).href);
+const ingest = await import(pathToFileURL(path.join(tsLib, 'ingest.ts')).href);
+const { buildObserverPacket } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'lib', 'session-observer.ts')).href);
+const { buildSessionReport } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'lib', 'session-report.ts')).href);
+const { completionGate } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'lib', 'completion-gate.ts')).href);
+const { attachTaskStateSlice, attachTaskStateSliceDeep, taskSliceFocus } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'pi-subagents', 'src', 'runs', 'shared', 'common-task.ts')).href);
+const { default: taskStateExtension } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'task-state.ts')).href);
+const { tagGuardianRequestMessage } = await import(pathToFileURL(path.join(root, 'core', 'coding-agent', 'src', 'core', 'guardian', 'guardian-supervisor.js')).href);
+const { default: observerExtension } = await import(pathToFileURL(path.join(root, 'agent', 'extensions', 'lib', 'session-observer-impl.ts')).href);
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 function clock() {

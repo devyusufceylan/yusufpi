@@ -1080,16 +1080,22 @@ export class BackgroundTaskRegistry {
           ? baseInvocation
           : shellInvocation(commandToSpawn, this.platform, this.env);
       if (outputFailure !== undefined) throw new Error(outputFailure);
-      const guarded = guardedCommand(invocation.shell, invocation.args, { mountedReady: timeoutSeconds !== undefined, cwd: ctx.cwd });
+      const guarded = guardedCommand(invocation.shell, invocation.input === undefined ? invocation.args : [...invocation.args, invocation.input], { mountedReady: timeoutSeconds !== undefined, cwd: ctx.cwd });
       this.assertAdmissionActive(options.signal);
-      const child = this.spawn(guarded.command, guarded.args, {
+      const child = this.spawn(guarded.command, invocation.input === undefined ? guarded.args : guarded.args.slice(0, -1), {
         cwd: ctx.cwd,
         detached: this.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [invocation.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         env: this.env,
         windowsHide: true,
         windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       });
+
+      if (invocation.input !== undefined) {
+        const stdin = child.stdin;
+        stdin?.once("error", () => {});
+        stdin?.write(Buffer.from(invocation.input), () => stdin.end());
+      }
 
       task.child = child;
       task.pid = child.pid;

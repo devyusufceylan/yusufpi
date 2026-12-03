@@ -263,9 +263,9 @@ function resolveContainedPath(root: string, value: string): string | undefined {
 		: undefined;
 }
 
-function resolvePluginPath(configuredPath: string, cwd: string): string {
-	if (configuredPath === "~") return path.resolve(process.env.HOME ?? "", ".");
-	if (configuredPath.startsWith("~/")) return path.resolve(process.env.HOME ?? "", configuredPath.slice(2));
+export function resolvePluginPath(configuredPath: string, cwd: string): string {
+	if (configuredPath === "~") return os.homedir();
+	if (/^~[/\\]/.test(configuredPath)) return path.resolve(os.homedir(), configuredPath.slice(2));
 	return path.isAbsolute(configuredPath) ? path.resolve(configuredPath) : path.resolve(cwd, configuredPath);
 }
 

@@ -1020,8 +1020,8 @@ function upstreamControl(row) {
   const wrap = element('div', 'route-upstreams');
   const toggle = element('button', 'route-upstream-toggle'); toggle.type = 'button'; toggle.setAttribute('aria-expanded', 'false');
   const panel = element('div', 'route-upstream-panel'); panel.hidden = true; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label', `OpenRouter upstreams for ${row.name}`);
-  const rows = element('div', 'route-upstream-rows'), status = element('p', 'route-upstream-status'); status.setAttribute('role', 'status');
-  panel.append(rows, status); wrap.append(toggle, panel);
+  const rows = element('div', 'route-upstream-rows'), status = element('p', 'route-upstream-status'), keyHint = element('p', 'route-upstream-status'); status.setAttribute('role', 'status');
+  panel.append(rows, status, keyHint); wrap.append(toggle, panel);
   const showPinned = () => { toggle.textContent = row.upstream ? `Upstream: ${row.upstream}` : 'Upstream: any'; };
   const markPinned = () => { for (const button of rows.querySelectorAll('.route-upstream-row')) button.setAttribute('aria-pressed', String(button.dataset.slug === (row.upstream || ''))); };
   const pin = slug => tryAction(async () => {
@@ -1036,13 +1036,20 @@ function upstreamControl(row) {
       const button = element('button', 'route-upstream-row'); button.type = 'button'; button.dataset.slug = slug;
       button.append(element('span', 'route-upstream-name', (typeof detail.name === 'string' && detail.name) || slug || 'Any upstream'));
       const facts = [formatPrices(detail), formatContext(detail.context), typeof detail.quantization === 'string' ? detail.quantization : ''].filter(Boolean);
-      if (facts.length) button.append(element('span', 'route-upstream-meta', facts.join(' · ')));
+      if (slug) {
+        const speed = [Number.isFinite(detail.tokensPerSecond) ? `${detail.tokensPerSecond} tok/s` : '', Number.isFinite(detail.firstTokenMs) ? `${(detail.firstTokenMs / 1000).toFixed(1)} s to first token` : ''].filter(Boolean);
+        const meta = element('span', 'route-upstream-meta');
+        meta.append(element('span', 'route-upstream-speed', speed.join(' · ') || 'speed not reported'));
+        if (facts.length) meta.append(element('span', 'route-upstream-facts', facts.join(' · ')));
+        button.append(meta);
+      }
       button.onclick = () => pin(slug);
       return button;
     }));
     const error = typeof result?.error === 'string' ? result.error : '';
     status.classList.toggle('dialog-error', Boolean(error));
     status.textContent = error || (pending ? 'Loading upstreams…' : slugs.length ? '' : 'No upstreams are listed for this model.');
+    keyHint.textContent = !pending && result?.hasApiKey === false ? 'Add an OpenRouter key to see provider speeds.' : '';
     markPinned();
   };
   toggle.onclick = () => {

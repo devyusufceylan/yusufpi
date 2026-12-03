@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
-import { resolveWithinRoot } from "../path-safety.ts";
+import { realRoot, resolveWithinRoot } from "../path-safety.ts";
 
 const MAX_FILE_BYTES = 1024 * 1024;
 export const MAX_EVIDENCE_FILES = 32;
@@ -14,7 +14,7 @@ export function taskFileObservation(cwd: string, input: string): { file: string;
   let file = relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) ? resolved : relative;
   let fd: number | undefined;
   try {
-    const root = fs.realpathSync(cwd);
+    const root = realRoot(cwd);
     const target = resolveWithinRoot(root, resolved, "evidence source");
     file = path.relative(root, target);
     fd = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);

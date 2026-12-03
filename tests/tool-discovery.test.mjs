@@ -491,11 +491,11 @@ test("capability index pages are bounded, source-backed on detail, and expose li
  assert.equal(detail.details.capability.id, "tool-catalog");
  assert.ok(
   detail.details.capability.sourceFiles.some((file) =>
-   file.endsWith("/agent/extensions/lib/tool-discovery.ts"),
+   file.endsWith(`${path.sep}${path.join("agent", "extensions", "lib", "tool-discovery.ts")}`),
   ),
  );
  assert.ok(
-  detail.details.capability.doc.endsWith("/docs/GUIDANCE-AND-DIAGNOSTICS.md"),
+  detail.details.capability.doc.endsWith(`${path.sep}${path.join("docs", "GUIDANCE-AND-DIAGNOSTICS.md")}`),
  );
  const searched = await f.call({
   kind: "capabilities",

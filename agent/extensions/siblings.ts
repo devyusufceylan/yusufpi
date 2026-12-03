@@ -62,6 +62,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import type { ExtensionAPI } from "@yunuspi/coding-agent";
+import { reachableByOthers, renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 
 const DEFAULT_DIR = path.join(os.homedir(), ".pi", "sibling-bridge");
 
@@ -81,16 +82,19 @@ function privateDirectory(directory: string): void {
 	fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
 	const info = fs.lstatSync(directory);
 	if (!info.isDirectory() || info.isSymbolicLink() || process.getuid && info.uid !== process.getuid()) throw Error("Unsafe coordination directory");
-	if ((info.mode & 0o077) !== 0) fs.chmodSync(directory,0o700);
+	if (reachableByOthers(info)) fs.chmodSync(directory,0o700);
 }
 /** Local same-user transport, not an authentication boundary against another
  * process owned by this user. Never follow entry symlinks or read unbounded data. */
 function readPeerRecord(file: string, maxBytes = 16384): any {
 	let fd: number | undefined;
 	try {
+		const entry = process.platform === "win32" ? fs.lstatSync(file) : undefined;
+		if (entry && !entry.isFile()) return;
 		fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
 		const info = fs.fstatSync(fd);
-		if (!info.isFile() || info.size > maxBytes || (info.mode & 0o022) !== 0 || process.getuid && info.uid !== process.getuid()) return;
+		if (!info.isFile() || info.size > maxBytes || reachableByOthers(info, 0o022) ||
+			(entry && (entry.dev !== info.dev || entry.ino !== info.ino))) return;
 		const buffer = Buffer.alloc(maxBytes + 1), length = fs.readSync(fd, buffer, 0, buffer.length, 0);
 		if (length > maxBytes) return;
 		return JSON.parse(buffer.subarray(0, length).toString('utf8'));
@@ -529,7 +533,7 @@ export default function siblingsExtension(pi: ExtensionAPI, options: {directory?
 				}),
 				{ mode: 0o600 },
 			);
-			fs.renameSync(tmp, p);
+			renameReplacing(tmp, p);
 			lastHeartbeat = { at: Date.now(), key };
 		} catch {
 			/* awareness must never break a session */
@@ -1024,7 +1028,7 @@ export default function siblingsExtension(pi: ExtensionAPI, options: {directory?
 					// retired recipient epoch or redirect delivery through a symlink.
 					privateDirectory(DIR); privateDirectory(INBOX_DIR);
 					const info = fs.lstatSync(directory);
-					if (!info.isDirectory() || info.isSymbolicLink() || (info.mode & 0o022) !== 0 || process.getuid && info.uid !== process.getuid()) return reject('Recipient inbox is unavailable.');
+					if (!info.isDirectory() || info.isSymbolicLink() || reachableByOthers(info, 0o022)) return reject('Recipient inbox is unavailable.');
 					publish(ctx);
 					const messageId = createHash('sha256').update(`${rootEpoch}\0${_id}\0${target.sid}\0${target.bridgeEpoch}`).digest('hex');
 					const root = coordinationRoot(ctx.cwd), now = Date.now();

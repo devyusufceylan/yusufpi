@@ -110,7 +110,7 @@ test('real CLI resolves a cached dynamic advisor with the no-tools and no-extens
   try {
     const env = { ...process.env, ...request.env, PI_OFFLINE: '1', PI_CODING_AGENT_DIR: root };
     for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
-    const args = ['--import', guard, path.join(repo, 'core/coding-agent/dist/cli.js'), ...request.args.slice(0, -1), '--mode', 'rpc'];
+    const args = ['--import', pathToFileURL(guard).href, path.join(repo, 'core/coding-agent/dist/cli.js'), ...request.args.slice(0, -1), '--mode', 'rpc'];
     const input = '{"id":"state","type":"get_state"}\n{"id":"commands","type":"get_commands"}\n';
     const broken = spawnSync(process.execPath, args, { cwd: root, env: { ...env, PI_SUBAGENT_CACHED_MODEL_PROVIDER: '' }, input, encoding: 'utf8', timeout: 45000 });
     assert.equal(broken.status, 1, broken.stdout + broken.stderr);
@@ -138,7 +138,7 @@ test('real CLI resolves a cached dynamic advisor with the no-tools and no-extens
     assert.doesNotMatch(missing.stdout, /"id":"state"/, 'an unavailable pinned route cannot start on another provider');
     config.providers.orcarouter.models = [{ ...model, id: 'fixture/advisor-v2' }];
     fs.writeFileSync(path.join(root, 'models.json'), JSON.stringify(config));
-    const near = spawnSync(process.execPath, ['--import', guard, path.join(repo, 'core/coding-agent/dist/cli.js'), ...request.args, '--mode', 'json', '--print'],
+    const near = spawnSync(process.execPath, ['--import', pathToFileURL(guard).href, path.join(repo, 'core/coding-agent/dist/cli.js'), ...request.args, '--mode', 'json', '--print'],
       { cwd: root, env: { ...env, PI_SUBAGENT_CACHED_MODEL_PROVIDER: '' }, input: '', encoding: 'utf8', timeout: 45000 });
     assert.match(near.stdout + near.stderr, /Blocked: child model does not match its selected route/,
       'a same-provider fuzzy match is denied by the native request gate');
@@ -155,7 +155,7 @@ test('an explicit configured model remains usable in isolated children when its 
   try {
     const env={...process.env,...request.env,PI_OFFLINE:'1',PI_CODING_AGENT_DIR:root};
     for(const key of Object.keys(env))if(env[key]===undefined)delete env[key];
-    const result=spawnSync(process.execPath,['--import',guard,path.join(repo,'core/coding-agent/dist/cli.js'),...request.args.slice(0,-1),'--mode','rpc'],{cwd:root,env,input:'{"id":"state","type":"get_state"}\n',encoding:'utf8',timeout:12000});
+    const result=spawnSync(process.execPath,['--import',pathToFileURL(guard).href,path.join(repo,'core/coding-agent/dist/cli.js'),...request.args.slice(0,-1),'--mode','rpc'],{cwd:root,env,input:'{"id":"state","type":"get_state"}\n',encoding:'utf8',timeout:12000});
     assert.equal(result.status,0,result.stdout+result.stderr);
     const response=result.stdout.trim().split('\n').map(line=>JSON.parse(line)).find(row=>row.id==='state');
     assert.equal(response.data.model.provider,'orcarouter');assert.equal(response.data.model.id,model.id);assert.equal(response.data.model.baseUrl,model.baseUrl);assert.equal(response.data.model.maxTokens,4096);
@@ -176,7 +176,7 @@ test('native isolated CLI preserves exact mixed-case and provider-namespaced cac
     try{
       const env={...process.env,...request.env,PI_OFFLINE:'1',PI_CODING_AGENT_DIR:root};
       for(const key of Object.keys(env))if(env[key]===undefined)delete env[key];
-      const result=spawnSync(process.execPath,['--import',guard,path.join(repo,'core/coding-agent/dist/cli.js'),...request.args.slice(0,-1),'--mode','rpc'],{cwd:root,env,input:'{"id":"state","type":"get_state"}\n{"id":"commands","type":"get_commands"}\n',encoding:'utf8',timeout:12000});
+      const result=spawnSync(process.execPath,['--import',pathToFileURL(guard).href,path.join(repo,'core/coding-agent/dist/cli.js'),...request.args.slice(0,-1),'--mode','rpc'],{cwd:root,env,input:'{"id":"state","type":"get_state"}\n{"id":"commands","type":"get_commands"}\n',encoding:'utf8',timeout:12000});
       assert.equal(result.status,0,result.stdout+result.stderr);
       const responses=result.stdout.trim().split('\n').map(line=>JSON.parse(line)),state=responses.find(row=>row.id==='state').data;
       assert.equal(state.model.provider,provider);assert.equal(state.model.id,id);assert.equal(state.model.baseUrl,model.baseUrl);assert.equal(state.thinkingLevel,'high');assert.equal(state.model.compat.supportsDeveloperRole,false);assert.equal(state.messageCount,0);

@@ -77,8 +77,21 @@ function usageOf(snapshot: ReturnType<typeof processSnapshot>, rootPid: number, 
     ...(includeOutputOwners ? { outputOwners } : {}) };
 }
 
+/** The tree is read from /proc, which only Linux has. Elsewhere there is no
+ * measurement: `mb` is null, never zero, and no memory budget is enforced. */
+let reportedUnmeasured = false;
+function unmeasured(platform: NodeJS.Platform) {
+  if (platform === "linux") return false;
+  if (!reportedUnmeasured) {
+    reportedUnmeasured = true;
+    console.warn(`Memory guard: process-tree memory is not measured on ${platform}; heavy jobs run without a memory budget.`);
+  }
+  return true;
+}
+
 /** Inspect resident memory and ownership with a fresh process tree. */
-export function treeUsage(rootPid: number, includeIdentities = false, outputLinks: readonly string[] = []) {
+export function treeUsage(rootPid: number, includeIdentities = false, outputLinks: readonly string[] = [], platform = process.platform) {
+  if (unmeasured(platform)) return { mb: null, pids: [rootPid] } as { mb: number | null; pids: number[]; identities?: Record<number, string>; outputOwners?: number[] };
   return usageOf(processSnapshot(outputLinks), rootPid, includeIdentities, outputLinks.length > 0);
 }
 
@@ -99,7 +112,8 @@ function memorySample(maxAgeMs: number) {
 }
 
 /** Kill the tree at `budgetMb`, or when the host drops under `floorMb` free. Returns a stop function. */
-export function watchMemory(rootPid: number, budgetMb: number, onExceed: (message: string, pids: number[]) => void, options: { floorMb?: number; intervalMs?: number } = {}): () => void {
+export function watchMemory(rootPid: number, budgetMb: number, onExceed: (message: string, pids: number[]) => void, options: { floorMb?: number; intervalMs?: number; platform?: NodeJS.Platform } = {}): () => void {
+  if (unmeasured(options.platform ?? process.platform)) return () => {};
   const floorMb = options.floorMb ?? 1024;
   const intervalMs = options.intervalMs ?? 1000;
   const rootIdentity = processIdentity(rootPid);

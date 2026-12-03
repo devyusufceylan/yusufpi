@@ -53,7 +53,27 @@ import {
 import piVectorMemory from '../agent/extensions/pi-vector-memory.ts';
 
 const tmpRoot = () => fs.mkdtempSync(path.join(os.tmpdir(), 'project-memory-'));
-const cleanup = (t, dir) => t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const liveStores = [];
+const trackedStore = (file, options) => {
+  const store = openProjectStore(file, options);
+  const close = store.close.bind(store);
+  let closed = false;
+  store.close = () => { if (!closed) { closed = true; close(); } };
+  liveStores.push({ file, store });
+  return store;
+};
+// Hooks run in registration order, so removing the temp dir can run before a
+// store's own close hook. Windows refuses to delete an open SQLite file, so the
+// removal hook closes every store still open inside the directory first.
+const cleanup = (t, dir) => t.after(() => {
+  for (let i = liveStores.length - 1; i >= 0; i--) {
+    const { file, store } = liveStores[i];
+    if (file !== dir && !file.startsWith(dir + path.sep)) continue;
+    try { store.close(); } catch { /* already closed */ }
+    liveStores.splice(i, 1);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 const testEnv = (dir) => ({ PI_PROJECTS_DIR: path.join(dir, 'projects') });
 const waitFor = async (ready, tries = 100) => {
   for (let i = 0; i < tries; i++) {
@@ -222,7 +242,7 @@ test('shared roots never receive a generated id file, and a planted temp-root id
 // ---------------------------------------------------------------------------
 
 const openTestStore = (dir, projectId = 'prj_test') =>
-  openProjectStore(path.join(dir, 'projects', projectId, 'memory.sqlite'), { projectId });
+  trackedStore(path.join(dir, 'projects', projectId, 'memory.sqlite'), { projectId });
 
 test('store round-trips chunks with full metadata', (t) => {
   const dir = tmpRoot();
@@ -329,10 +349,10 @@ test('store persists across reopen; unembedded ids backfill', (t) => {
   const dir = tmpRoot();
   cleanup(t, dir);
   const dbPath = path.join(dir, 'projects', 'prj_x', 'memory.sqlite');
-  const first = openProjectStore(dbPath, { projectId: 'prj_x' });
+  const first = trackedStore(dbPath, { projectId: 'prj_x' });
   first.upsertChunk({ id: 'k', project_id: 'prj_x', source_type: 'todo', text: 'persist me', content_hash: 'hk' });
   first.close();
-  const second = openProjectStore(dbPath, { projectId: 'prj_x' });
+  const second = trackedStore(dbPath, { projectId: 'prj_x' });
   t.after(() => second.close());
   assert.equal(second.getChunk('k').text, 'persist me');
   assert.deepEqual(second.unembeddedIds(), ['k']);
@@ -951,8 +971,8 @@ test('two handles coexist on one DB file', (t) => {
   const dir = tmpRoot();
   cleanup(t, dir);
   const dbPath = path.join(dir, 'projects', 'prj_duo', 'memory.sqlite');
-  const a = openProjectStore(dbPath, { projectId: 'prj_duo' });
-  const b = openProjectStore(dbPath, { projectId: 'prj_duo' });
+  const a = trackedStore(dbPath, { projectId: 'prj_duo' });
+  const b = trackedStore(dbPath, { projectId: 'prj_duo' });
   t.after(() => { a.close(); b.close(); });
   a.upsertChunk({ id: 'from-a', project_id: 'prj_duo', source_type: 'todo', text: 'written via handle A', content_hash: 'ha' });
   b.upsertChunk({ id: 'from-b', project_id: 'prj_duo', source_type: 'todo', text: 'written via handle B', content_hash: 'hb' });
@@ -1242,7 +1262,7 @@ test('schema v2 upgrades keep legacy vectors searchable without a rewrite', (t) 
   const dir = tmpRoot();
   cleanup(t, dir);
   const dbPath = path.join(dir, 'projects', 'prj_mig', 'memory.sqlite');
-  const first = openProjectStore(dbPath, { projectId: 'prj_mig' });
+  const first = trackedStore(dbPath, { projectId: 'prj_mig' });
   first.upsertChunk({
     id: 'old', project_id: 'prj_mig', source_type: 'decision',
     text: 'Historical architectural evidence for migration', content_hash: 'h-old',
@@ -1252,7 +1272,7 @@ test('schema v2 upgrades keep legacy vectors searchable without a rewrite', (t) 
   const raw = new DatabaseSync(dbPath);
   raw.exec("DROP TABLE atoms; UPDATE meta SET value='2' WHERE key='schema_version'");
   raw.close();
-  const migrated = openProjectStore(dbPath, { projectId: 'prj_mig' });
+  const migrated = trackedStore(dbPath, { projectId: 'prj_mig' });
   t.after(() => migrated.close());
   assert.equal(migrated.getMeta('schema_version'), '3');
   assert.equal(migrated.getChunk('old').text, 'Historical architectural evidence for migration');

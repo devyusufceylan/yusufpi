@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Type } from 'typebox';
 import { isProjectReviewSource } from '../../scripts/workspace-facts.mjs';
+import { canonicalPath, containsPath, realRoot } from './path-safety.ts';
 import { registerContinuationSource, resumesElsewhere } from './continuation-notice.ts';
 import { isSessionStopped } from './session-stop.ts';
 import { authoredReviewSnippets, authoredReviewSignals } from './authored-review.ts';
@@ -138,8 +139,8 @@ export function validateReviewEvidence(root: string, value: unknown): { paths: s
 			continue;
 		}
 		try {
-			const real = fs.realpathSync(absolute);
-			if (!insideRoot(root, real)) { rejected.push(`${file}: resolves outside project root`); continue; }
+			const real = realRoot(absolute);
+			if (!insideRoot(canonicalPath(root), real)) { rejected.push(`${file}: resolves outside project root`); continue; }
 		} catch {
 			rejected.push(`${file}: could not resolve file`);
 			continue;
@@ -338,8 +339,7 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
     const scanned = new Map<string, ReturnType<typeof authoredReviewSignals> | 'skipped' | 'missing'>();
     for (const file of files) try {
       const target = path.join(root, file), stat = fs.lstatSync(target), size = stat.size;
-      const relative = path.relative(fs.realpathSync(root), fs.realpathSync(target));
-      if (!stat.isFile() || relative.startsWith('../') || path.isAbsolute(relative) || size > 256000 || size > budget) { scanned.set(file, 'skipped'); continue; }
+      if (!stat.isFile() || !containsPath(canonicalPath(root), realRoot(target)) || size > 256000 || size > budget) { scanned.set(file, 'skipped'); continue; }
       budget -= size;
       scanned.set(file, authoredReviewSignals(file, authoredReviewSnippets('write', {content:fs.readFileSync(target,'utf8')})));
     } catch { scanned.set(file, 'missing'); /* Deleted/unreadable source is handled by the reviewer. */ }
@@ -647,7 +647,7 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
       releaseShared();
       hashes = {}; reviewedHashes = {};
       releaseShared = registerSharedQualityReview(ctx,{owner:api,available:()=>enabled() && capable() && active,settle:(context,signal)=>api.settled({},context,signal),snapshot:summary});
-      cancel(); active = true; paused = true; pauseReason = 'reload'; root = path.resolve(ctx.cwd); baseline = undefined; revision = 0; changed = []; reports = []; reviewed = -1; disposition = ''; reason = ''; rounds = 0; refunded = 0; followups = 0; task = ''; delivered = ''; noted = ''; testsWaitSettled = 0; testsWaitNeed = ''; history = []; graph = 'Project graph unavailable; inspect source and label missing context.';
+      cancel(); active = true; paused = true; pauseReason = 'reload'; root = canonicalPath(ctx.cwd); baseline = undefined; revision = 0; changed = []; reports = []; reviewed = -1; disposition = ''; reason = ''; rounds = 0; refunded = 0; followups = 0; task = ''; delivered = ''; noted = ''; testsWaitSettled = 0; testsWaitNeed = ''; history = []; graph = 'Project graph unavailable; inspect source and label missing context.';
       patterns.clear();
       policyFindings = [];
       scopeOverflow = false; dispatchGap = ''; reviewUnavailable = false; reviewedEvidence = ''; reviewedEvidencePaths = []; evidenceRejected = [];
@@ -727,15 +727,21 @@ export function createQualityReviewLifecycle(pi: any, options: { shadow?: boolea
       if (!['write','edit'].includes(event.toolName) || event.isError && !event.details?.fileMutation) return;
       const raw = event.details?.fileMutation?.resolved ?? event.input?.path;
       if (typeof raw !== 'string') return;
-      const file = path.relative(root || ctx.cwd,path.resolve(ctx.cwd,raw));
+      // The scan keys files by their canonical root and "/" separators. An
+      // absolute receipt may still use an 8.3 or aliased spelling of that root;
+      // links inside the project keep their own name.
+      const base = canonicalPath(root || ctx.cwd);
+      let target = path.resolve(canonicalPath(ctx.cwd),raw);
+      if (!containsPath(base,target)) target = canonicalPath(target);
+      const file = path.relative(base,target).split(path.sep).join('/');
       // Native mutation receipts cover paths outside the bounded scan. Each
       // successful edit invalidates a review, even a same-size/same-stat write.
-      if (!file.startsWith('../') && !path.isAbsolute(file) && isProjectReviewSource(file)) {
+      if (file !== '..' && !file.startsWith('../') && !path.isAbsolute(file) && isProjectReviewSource(file)) {
         const earlier = patterns.get(file) ?? [];
         // The discovery pass that runs with every native write/edit already owns
         // scanned paths. Charge the receipt only for content it has not accounted
         // for, so a single edit cannot bump the review revision twice.
-        const current = reviewContentHash(path.resolve(root || ctx.cwd,file));
+        const current = reviewContentHash(path.resolve(base,file));
         if (!(current && hashes[file] === current)) {
           invalidate([file], `native:${event.toolCallId}`);
           if (current) hashes[file] = current;

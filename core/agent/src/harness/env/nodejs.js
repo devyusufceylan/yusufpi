@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { constants, createWriteStream } from "node:fs";
 import { access, appendFile, lstat, mkdir, mkdtemp, readdir, realpath, rename, rm, writeFile, } from "node:fs/promises";
 import { homedir, constants as osConstants, tmpdir } from "node:os";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve, win32 } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { ExecutionError, err, FileError, ok, toError, } from "../types.js";
@@ -152,6 +152,25 @@ function isLegacyWslBashPath(path) {
 }
 function getBashShellConfig(shell) {
     return isLegacyWslBashPath(shell) ? { shell, args: ["-s"], commandTransport: "stdin" } : { shell, args: ["-c"] };
+}
+export function getShellCommandInvocation({ shell, args, commandTransport }, command, platform = process.platform) {
+    if (commandTransport === "stdin") {
+        return { args, input: command };
+    }
+    if (platform === "win32") {
+        const bash = /^bash(?:\.exe)?$/i.test(win32.basename(shell));
+        // Node escapes quotes and backslashes on the Windows command line, so each can count twice.
+        const tooLong = command.length + (command.match(/["\\]/g)?.length ?? 0) > 30_000;
+        if (tooLong && !bash) {
+            throw new Error("Windows limits command lines to 32,767 characters. For commands over 30,000 characters, use Git Bash or run a script file.");
+        }
+        // Git Bash halves a pair of backslashes while reading its command line; stdin arrives as written.
+        if (bash && (tooLong || command.includes("\\\\"))) {
+            // One group, read whole before it runs, with its own stdin: a command that reads input cannot eat the script.
+            return { args: ["-s"], input: `{\n${command}\n} </dev/null\n` };
+        }
+    }
+    return { args: [...args, command] };
 }
 async function getShellConfig(customShellPath) {
     if (customShellPath) {
@@ -463,19 +482,19 @@ export class NodeExecutionEnv {
                 });
             };
             try {
-                const commandFromStdin = shellConfig.value.commandTransport === "stdin";
-                child = spawn(shellConfig.value.shell, commandFromStdin ? shellConfig.value.args : [...shellConfig.value.args, command], {
+                const { args, input } = getShellCommandInvocation(shellConfig.value, command);
+                child = spawn(shellConfig.value.shell, args, {
                     cwd,
                     detached: process.platform !== "win32",
                     env: getShellEnv(this.shellEnv, options?.env, options?.inheritEnv),
-                    stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
+                    stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
                     windowsHide: true,
                 });
                 if (child.pid)
                     this.activeChildPids.add(child.pid);
-                if (commandFromStdin) {
+                if (input !== undefined) {
                     child.stdin?.on("error", () => { });
-                    child.stdin?.end(command);
+                    child.stdin?.end(input);
                 }
             }
             catch (error) {

@@ -1,3 +1,13 @@
+## 0.65.0 — Windows saves sessions again, a failing OpenRouter host is left behind, and provider speeds show
+
+- Windows: saving a session no longer stops with `EPERM: operation not permitted, fsync`, saved conversations open in the desktop again, and queued messages are recovered after a restart. Windows has no directory flush and no POSIX file modes, and the code that assumed both now allows for that.
+- Windows: file paths with drive letters, spaces and short `NAME~1` spellings are handled in the file, search, memory, review and cleanup tools. A shell command with paired backslashes, or one near the 32,767-character limit, reaches Git Bash as written. Background jobs, subagent workers, process shutdown, Python and Git lookup, locks and reminders work. The repository checks out with LF line endings; clone an older Windows checkout again.
+- When the one OpenRouter host you pinned for a model cannot serve it, the session moves to OpenRouter's other hosts and says which host it left: at once when OpenRouter reports no allowed provider or endpoint, and after one retry for rate limits, server errors, stalls and timeouts. Sign-in, credit, request and context errors never move it. The move lasts until you pick a model or change the host; your saved choice is not touched. Price and speed can differ on another host.
+- When a request still fails and another signed-in provider offers the same model id, a note names it. YunusPi does not change billing accounts by itself.
+- The desktop model picker and `/provider` show each OpenRouter host's output speed and time to first token (median of the last 30 minutes). OpenRouter sends these figures only to requests that carry an API key; without one the picker says so.
+
+On Windows, memory budgets for heavy jobs are not enforced, the cost of a subagent run that crashed is not recovered, and `workspace_search` and `sqlite_probe` ask for Linux or WSL2.
+
 ## 0.64.0 — Sessions that know what ran before a crash, edits that do not wait for slow checks, and a status line that says what is happening
 
 - A tool call writes a start marker before it runs, and each result in a parallel batch is saved as soon as that tool finishes. A turn that stops part way through is rebuilt from those records: a call that started may have taken effect and needs a check, a call that never started can be retried, and an older session without markers reports an unknown outcome. The first prompt is saved when it is sent.

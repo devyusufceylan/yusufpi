@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
 const repo = path.resolve(import.meta.dirname, '..');
 
@@ -40,7 +41,7 @@ test('the session model launches in a native child with its exact catalog spelli
       try {
         const env = { ...process.env, ...launch.env, PI_OFFLINE: '1' };
         for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
-        const child = spawnSync(process.execPath, ['--import', guard, path.join(repo, 'core/coding-agent/dist/cli.js'),
+        const child = spawnSync(process.execPath, ['--import', pathToFileURL(guard).href, path.join(repo, 'core/coding-agent/dist/cli.js'),
           ...launch.args.slice(0, -1), '--mode', 'rpc'], { cwd: root, env,
           input: '{"type":"get_state","id":"state"}\n', encoding: 'utf8', timeout: 45000 });
         assert.equal(child.status, 0, child.stdout + child.stderr);

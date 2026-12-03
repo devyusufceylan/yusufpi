@@ -230,13 +230,27 @@ test('a desktop worker is stopped with taskkill on its whole tree on Windows and
     return { instance, calls, killed, child };
   };
   const win = worker('win32');
-  win.instance.terminate('SIGTERM');
-  win.instance.terminate('SIGKILL');
-  assert.deepEqual(win.calls.slice(1).map(call => [call[0], call[1]]), [['taskkill', ['/PID', '777', '/T', '/F']], ['taskkill', ['/PID', '777', '/T', '/F']]]);
+  const systemRoot = process.env.SystemRoot;
+  process.env.SystemRoot = 'C:\\Windows';
+  try {
+    win.instance.terminate('SIGTERM');
+    win.instance.terminate('SIGKILL');
+  } finally {
+    if (systemRoot === undefined) delete process.env.SystemRoot;
+    else process.env.SystemRoot = systemRoot;
+  }
+  const taskkill = ['C:\\Windows\\System32\\taskkill.exe', ['/PID', '777', '/T', '/F']];
+  assert.deepEqual(win.calls.slice(1).map(call => [call[0], call[1]]), [taskkill, taskkill]);
   assert.deepEqual(win.killed, []);
   const posix = worker('linux');
-  posix.instance.terminate('SIGTERM');
-  posix.instance.terminate('SIGKILL');
-  assert.deepEqual(posix.killed, ['SIGTERM', 'SIGKILL']);
+  // The group signal is recorded, never sent: pid 777 stands for the fake child only.
+  const signals = [], original = process.kill;
+  process.kill = (pid, signal) => { signals.push([pid, signal]); return true; };
+  try {
+    posix.instance.terminate('SIGTERM');
+    posix.instance.terminate('SIGKILL');
+  } finally { process.kill = original; }
+  assert.deepEqual(signals, [[-777, 'SIGTERM'], [-777, 'SIGKILL']]);
+  assert.deepEqual(posix.killed, []);
   assert.equal(posix.calls.length, 1);
 });

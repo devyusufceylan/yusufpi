@@ -2860,7 +2860,7 @@
       {
         "name": "catalog-status",
         "source": "agent/extensions/live-models.ts",
-        "line": 1888
+        "line": 1889
       },
       {
         "name": "claude-cache",
@@ -2880,7 +2880,7 @@
       {
         "name": "curator",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 3300
+        "line": 3302
       },
       {
         "name": "effort",
@@ -2905,7 +2905,7 @@
       {
         "name": "google-account",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 3342
+        "line": 3344
       },
       {
         "name": "graph",
@@ -3020,7 +3020,7 @@
       {
         "name": "provider",
         "source": "agent/extensions/provider-cmd.ts",
-        "line": 829
+        "line": 827
       },
       {
         "name": "provider-health",
@@ -3045,7 +3045,7 @@
       {
         "name": "search",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 3390
+        "line": 3392
       },
       {
         "name": "self",
@@ -3130,7 +3130,7 @@
       {
         "name": "websearch",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 3041
+        "line": 3043
       }
     ],
     "commandDynamicOwners": [
@@ -3205,7 +3205,7 @@
       {
         "name": "bash",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 726,
+        "line": 759,
         "kind": "sdk-factory",
         "evidence": "createBashToolDefinition() supplies the builtin bash definition"
       },
@@ -3308,14 +3308,14 @@
       {
         "name": "fetch_content",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 197,
+        "line": 198,
         "kind": "configured-default",
         "configurable": true
       },
       {
         "name": "get_search_content",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 198,
+        "line": 199,
         "kind": "configured-default",
         "configurable": true
       },
@@ -3370,37 +3370,37 @@
       {
         "name": "memory_forget",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2588,
+        "line": 2595,
         "kind": "literal"
       },
       {
         "name": "memory_read",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2448,
+        "line": 2455,
         "kind": "literal"
       },
       {
         "name": "memory_restore",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2731,
+        "line": 2738,
         "kind": "literal"
       },
       {
         "name": "memory_search",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2830,
+        "line": 2837,
         "kind": "literal"
       },
       {
         "name": "memory_status",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2985,
+        "line": 2992,
         "kind": "literal"
       },
       {
         "name": "memory_write",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2100,
+        "line": 2107,
         "kind": "literal"
       },
       {
@@ -3436,7 +3436,7 @@
       {
         "name": "process",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 830,
+        "line": 867,
         "kind": "literal"
       },
       {
@@ -3448,13 +3448,13 @@
       {
         "name": "project_tests",
         "source": "agent/extensions/lib/project-tests.ts",
-        "line": 847,
+        "line": 849,
         "kind": "literal"
       },
       {
         "name": "quality_review",
         "source": "agent/extensions/lib/quality-review.ts",
-        "line": 816,
+        "line": 822,
         "kind": "literal"
       },
       {
@@ -3466,7 +3466,7 @@
       {
         "name": "render_see",
         "source": "agent/extensions/render-and-wait.ts",
-        "line": 242,
+        "line": 258,
         "kind": "literal"
       },
       {
@@ -3478,7 +3478,7 @@
       {
         "name": "scratchpad",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2261,
+        "line": 2268,
         "kind": "literal"
       },
       {
@@ -3490,7 +3490,7 @@
       {
         "name": "session_coordinate",
         "source": "agent/extensions/siblings.ts",
-        "line": 981,
+        "line": 985,
         "kind": "literal"
       },
       {
@@ -3514,7 +3514,7 @@
       {
         "name": "source_check",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 196,
+        "line": 197,
         "kind": "configured-default",
         "configurable": true
       },
@@ -3641,7 +3641,7 @@
       {
         "name": "web_search",
         "source": "agent/extensions/pi-web-access/index.ts",
-        "line": 195,
+        "line": 196,
         "kind": "configured-default",
         "configurable": true
       },
@@ -3746,37 +3746,37 @@
       {
         "name": "memory_forget",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2588,
+        "line": 2595,
         "kind": "literal"
       },
       {
         "name": "memory_read",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2448,
+        "line": 2455,
         "kind": "literal"
       },
       {
         "name": "memory_restore",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2731,
+        "line": 2738,
         "kind": "literal"
       },
       {
         "name": "memory_search",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2830,
+        "line": 2837,
         "kind": "literal"
       },
       {
         "name": "memory_status",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2985,
+        "line": 2992,
         "kind": "literal"
       },
       {
         "name": "memory_write",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2100,
+        "line": 2107,
         "kind": "literal"
       },
       {
@@ -3800,7 +3800,7 @@
       {
         "name": "process",
         "source": "agent/extensions/managed-bash.ts",
-        "line": 830,
+        "line": 867,
         "kind": "literal"
       },
       {
@@ -3812,13 +3812,13 @@
       {
         "name": "project_tests",
         "source": "agent/extensions/lib/project-tests.ts",
-        "line": 847,
+        "line": 849,
         "kind": "literal"
       },
       {
         "name": "quality_review",
         "source": "agent/extensions/lib/quality-review.ts",
-        "line": 816,
+        "line": 822,
         "kind": "literal"
       },
       {
@@ -3830,7 +3830,7 @@
       {
         "name": "render_see",
         "source": "agent/extensions/render-and-wait.ts",
-        "line": 242,
+        "line": 258,
         "kind": "literal"
       },
       {
@@ -3842,7 +3842,7 @@
       {
         "name": "scratchpad",
         "source": "agent/extensions/pi-memory/index.ts",
-        "line": 2261,
+        "line": 2268,
         "kind": "literal"
       },
       {
@@ -3854,7 +3854,7 @@
       {
         "name": "session_coordinate",
         "source": "agent/extensions/siblings.ts",
-        "line": 981,
+        "line": 985,
         "kind": "literal"
       },
       {
@@ -3991,7 +3991,7 @@
           "registration receives the SDK createBashToolDefinition() for the active cwd"
         ],
         "lines": [
-          729
+          762
         ],
         "knownNames": [
           "bash",
@@ -4091,10 +4091,10 @@
           "registration uses configurable toolNames; checked-in defaults are enumerated"
         ],
         "lines": [
-          1575,
-          2161,
-          2317,
-          2707
+          1577,
+          2163,
+          2319,
+          2709
         ],
         "knownNames": [
           "fetch_content",
@@ -6395,6 +6395,12 @@
       },
       {
         "source": "agent/extensions/lib/decision-models.ts",
+        "signals": [
+          "wrapper/adapter"
+        ]
+      },
+      {
+        "source": "agent/extensions/lib/guarded-process.ts",
         "signals": [
           "wrapper/adapter"
         ]

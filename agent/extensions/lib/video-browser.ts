@@ -2,13 +2,15 @@
  * clock for pointers, clicks, callouts and sound. Uses the existing guarded
  * process owner and browser isolation rather than a logged-in profile. */
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FFMPEG_FLAGS, inputArgs, inputFile, integer, number, outputFolder, probe, produced, run } from './media-process.ts';
 import { runGuarded, type Progress } from './guarded-process.ts';
 import { isolatedBrowserEnvironment } from './browser-session.ts';
 import { createRenderQueue } from './render-queue.ts';
 const acquire = createRenderQueue(2);
-const WORKER = new URL('../../scripts/video-browser.mjs', import.meta.url).pathname;
+const WORKER = fileURLToPath(new URL('../../scripts/video-browser.mjs', import.meta.url));
 const ACTIONS = ['move', 'click', 'tap', 'highlight', 'scroll', 'type', 'press', 'mark', 'wait_text'];
 
 export function planBrowserTake(params: any) {
@@ -60,7 +62,7 @@ export async function videoBrowser(params: any, cwd: string, signal?: AbortSigna
     dir = await outputFolder(params.outputDir, cwd);
     // Chromium creates a Unix-domain socket under TMPDIR. Keep this private
     // path short even when the video/output project is deeply nested.
-    profile = await fs.mkdtemp('/tmp/pi-take-');
+    profile = await fs.mkdtemp(path.join(os.tmpdir(), 'pi-take-'));
     request = path.join(dir, 'take-request.json');
     await fs.writeFile(request, JSON.stringify({ ...plan, url: params.url, local, out: dir }));
     let result: any;

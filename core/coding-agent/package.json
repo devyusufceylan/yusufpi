@@ -1,6 +1,6 @@
 {
   "name": "@yunuspi/coding-agent",
-  "version": "0.64.0",
+  "version": "0.65.0",
   "description": "Coding agent CLI with read, bash, edit, write tools and session management",
   "type": "module",
   "piConfig": {
@@ -27,6 +27,10 @@
       "types": "./dist/core/session-accounting.d.ts",
       "import": "./dist/core/session-accounting.js"
     },
+    "./platform-fs": {
+      "types": "./dist/utils/platform-fs.d.ts",
+      "import": "./dist/utils/platform-fs.js"
+    },
     "./session-write-lock": {
       "types": "./dist/utils/session-write-lock.d.ts",
       "import": "./dist/utils/session-write-lock.js"
@@ -43,10 +47,10 @@
     "build": "node ../../scripts/build-core.mjs"
   },
   "dependencies": {
-    "@yunuspi/chord": "0.64.0",
-    "@yunuspi/agent-core": "0.64.0",
-    "@yunuspi/ai": "0.64.0",
-    "@yunuspi/tui": "0.64.0",
+    "@yunuspi/chord": "0.65.0",
+    "@yunuspi/agent-core": "0.65.0",
+    "@yunuspi/ai": "0.65.0",
+    "@yunuspi/tui": "0.65.0",
     "@silvia-odwyer/photon-node": "0.3.4",
     "chalk": "5.6.2",
     "cross-spawn": "7.0.6",

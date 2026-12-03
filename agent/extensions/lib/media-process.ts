@@ -3,6 +3,7 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { canonicalMutationPath, containsPath, selfMutationDenial } from "./self-mutation-guard.ts";
+import { hasProtocolPrefix } from "./path-safety.ts";
 
 // Container-only demuxers: no playlists, concat scripts or remote protocols.
 export const INPUT_FLAGS = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,webm,avi,wav,mp3,flac,ogg,aac,aiff,flv,mpeg,mpegts"];
@@ -19,7 +20,7 @@ export function integer(value: unknown, fallback: number, min: number, max: numb
   return n;
 }
 export function textPath(value: unknown): string {
-  if (typeof value !== "string" || !value || value.length > 4096 || /[\x00-\x1f]/.test(value) || /^[a-z][a-z0-9+.-]*:/i.test(value)) throw new Error("Use a local filesystem path, not a URL or protocol");
+  if (typeof value !== "string" || !value || value.length > 4096 || /[\x00-\x1f]/.test(value) || hasProtocolPrefix(value)) throw new Error("Use a local filesystem path, not a URL or protocol");
   return value;
 }
 export async function inputFile(value: unknown, cwd: string): Promise<string> {

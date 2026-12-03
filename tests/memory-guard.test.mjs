@@ -91,7 +91,17 @@ test("overlapping memory checks share a sample and explicit ownership checks rea
   assert.equal(scans, 3);
 });
 
-test("tree usage counts a process and its children", async () => {
+const linuxOnly = { skip: process.platform !== "linux" && "process-tree memory is read from /proc" };
+
+test("a platform without /proc reports no measurement instead of zero", (t) => {
+  const warn = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(guard.treeUsage(4242, true, [], "win32"), { mb: null, pids: [4242] });
+  guard.watchMemory(4242, 1, () => assert.fail("nothing was measured"), { intervalMs: 1, platform: "win32" })();
+  assert.equal(warn.mock.callCount(), 1, "said once");
+  assert.match(warn.mock.calls[0].arguments[0], /not measured on win32/);
+});
+
+test("tree usage counts a process and its children", linuxOnly, async () => {
   const child = spawn("sh", ["-c", "node -e 'const b = Buffer.alloc(120 * 1024 * 1024, 1); setTimeout(() => {}, 4000)' & wait"], { stdio: "ignore" });
   try {
     await new Promise((r) => setTimeout(r, 1200));
@@ -101,7 +111,7 @@ test("tree usage counts a process and its children", async () => {
   } finally { child.kill("SIGKILL"); }
 });
 
-test("a job over its budget is stopped with an actionable reason", async () => {
+test("a job over its budget is stopped with an actionable reason", linuxOnly, async () => {
   const child = spawn("node", ["-e", "const b = Buffer.alloc(300 * 1024 * 1024, 1); setTimeout(() => {}, 20000)"], { stdio: "ignore" });
   const message = await new Promise((resolve) => {
     const stop = guard.watchMemory(child.pid, 150, (text, pids) => { stop(); for (const pid of pids) process.kill(pid, "SIGKILL"); resolve(text); }, { intervalMs: 100 });

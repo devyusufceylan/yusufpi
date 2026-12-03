@@ -9,6 +9,7 @@ import { StringDecoder } from "node:string_decoder";
 import { guardedCommand } from "./self-mutation-guard.ts";
 import { memoryBudgetMb, watchMemory, treeUsage } from "./memory-guard.ts";
 import { ownProcessGroup, processIdentity } from "./process-owner.ts";
+import { stopBrowserTree } from "./browser-session.ts";
 
 export type Progress = (text: string) => void;
 const OUTPUT_CLEANUP_RETRY_MS = 75;
@@ -21,7 +22,9 @@ export async function runGuarded(command: string, args: string[], options: { cwd
     throw new Error("Invalid timeoutMs: use 0 for unlimited or a finite non-negative deadline within 2147483647ms");
   }
   // Heavy local work yields to whatever the person is doing at the keyboard.
-  const niced = options.nice ? { command: "nice", args: ["-n", String(options.nice), command, ...args] } : { command, args };
+  // `nice` exists only on POSIX; Windows has no priority wrapper here and runs
+  // the executable directly.
+  const niced = options.nice && process.platform !== "win32" ? { command: "nice", args: ["-n", String(options.nice), command, ...args] } : { command, args };
   const target = options.guard === false ? niced : guardedCommand(niced.command, niced.args, { gpu: options.gpu, cwd: options.cwd });
   options.signal?.throwIfAborted();
   return new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
@@ -44,6 +47,14 @@ export async function runGuarded(command: string, args: string[], options: { cwd
     };
     const kill = () => {
       if (!child.pid) return;
+      // Windows has no process groups and no /proc identity. taskkill /T
+      // walks the live parent/child tree, so a running leader ends its
+      // Chromium/ffmpeg descendants too. A reaped pid may be reused, so only
+      // the live leader authorizes the tree kill.
+      if (process.platform === "win32") {
+        if (!leaderExited) stopBrowserTree(child.pid, "SIGKILL");
+        return;
+      }
       // Snapshot descendants before killing their parent: detached workers can
       // own another process group while still inheriting this job's pipes.
       if (childIdentity && (!leaderExited || outputLinks.length > 0)) {

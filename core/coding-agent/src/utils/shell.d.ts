@@ -1,3 +1,4 @@
+export { getShellCommandInvocation } from "@yunuspi/agent-core/harness/env/nodejs";
 export interface ShellConfig {
     shell: string;
     args: string[];

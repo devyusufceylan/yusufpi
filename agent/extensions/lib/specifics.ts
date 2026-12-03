@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describeBinary } from "./binary-read.ts";
+import { expandHome } from "./path-safety.ts";
 import type { Finding } from "./office-read.ts";
 
 export type Evidence = { text: string; compact: string; words: Set<string>; datesFull: Set<string>; datesDay: Set<string>; datesBare: Set<string>; times: Set<number>; numbers: Set<string> };
@@ -205,7 +206,7 @@ export async function collectEvidence(branch: unknown[], options: { cwd: string;
   for (const raw of references) {
     if (files >= MAX_FILES || total >= MAX_TOTAL || options.signal?.aborted) break;
     try {
-      const file = path.resolve(options.cwd, raw.replace(/^~(?=\/)/, process.env.HOME ?? "~"));
+      const file = path.resolve(options.cwd, expandHome(raw));
       if (produced.has(file)) continue;
       const stat = fs.statSync(file);
       if (!stat.isFile() || stat.size === 0 || stat.size > 8_000_000) continue;

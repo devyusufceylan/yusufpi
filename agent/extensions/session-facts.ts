@@ -28,7 +28,7 @@ import type { ExtensionAPI } from "@yunuspi/coding-agent";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectSessionCost, collectSessionMetrics } from "@yunuspi/coding-agent/session-accounting";
 import { DEFAULT_TEAM_CONFIG, loadTeamConfig, type RunBudget, type TeamSettings } from "./lib/team.ts";
 import { codexQuotaText, readCodexUsageFor, sessionIdOf, usesCodex } from "./lib/codex-usage.ts";
@@ -126,7 +126,10 @@ export function whereLine(cwd: string, home = homedir()): string {
 	const resolvedHome = resolve(home);
 	const start = Date.now();
 	const left = (): number => Math.max(0, WHERE_LIMIT_MS - (Date.now() - start));
-	const shortFolder = folder === resolvedHome || folder.startsWith(`${resolvedHome}/`) ? `~${folder.slice(resolvedHome.length)}` : folder;
+	const relativeFolder = relative(resolvedHome, folder);
+	const shortFolder = relativeFolder === "" ? "~"
+		: relativeFolder === ".." || relativeFolder.startsWith(`..${sep}`) || isAbsolute(relativeFolder) ? folder
+		: `~/${relativeFolder.split(sep).join("/")}`;
 	let kind: string;
 	let signs: string[] = [];
 	const top = gitText(folder, ["rev-parse", "--show-toplevel"], left);

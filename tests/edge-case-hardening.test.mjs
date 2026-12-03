@@ -9,12 +9,22 @@ import { pathToFileURL } from "node:url";
 
 // Isolate home/agent state BEFORE dynamic imports compute their directories.
 const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "edge-hardening-"));
+const previousHome = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
 process.env.HOME = path.join(scratchRoot, "home");
+// os.homedir() reads USERPROFILE on Windows; isolate both so the scan never
+// reaches the real home directory.
+process.env.USERPROFILE = process.env.HOME;
 fs.mkdirSync(process.env.HOME, { recursive: true });
 process.env.PI_CODING_AGENT_DIR = path.join(scratchRoot, "agent");
 fs.mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true });
 delete process.env.PI_CHECKPOINTS;
 delete process.env.PI_SUBAGENTS_ECONOMY_CONFIG;
+test.after(() => {
+  for (const [key, value] of Object.entries(previousHome)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 const template = path.resolve(import.meta.dirname, "..");
 const agent = [path.join(template, "agent"), path.resolve(template, "..")].find(
@@ -120,6 +130,10 @@ test("harness bus reports handler_error with no subscribers, stays silent otherw
 });
 
 test("skill scan reports unreadable directories and keeps collected skills", async (t) => {
+  if (process.platform === "win32") {
+    t.skip("chmod 000 does not make a directory unreadable on Windows");
+    return;
+  }
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "skills-edge-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, "ok"));

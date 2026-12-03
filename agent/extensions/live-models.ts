@@ -51,7 +51,8 @@ import type {
 	ProviderConfig,
 	ProviderModelConfig,
 } from "@yunuspi/coding-agent";
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -334,7 +335,7 @@ function saveCache(
 			if (current && current.ts > next.ts) next = current;
 			cache.providers[providerId] = { ...next, ...(Object.keys(probes).length ? { probes } : {}) };
 			writeFileSync(tmp, JSON.stringify(cache, null, 2), { mode: 0o600 });
-			renameSync(tmp, CACHE_FILE);
+			renameReplacing(tmp, CACHE_FILE);
 		} finally {
 			try { rmSync(tmp, { force: true }); } finally { release(); }
 		}
@@ -1373,7 +1374,7 @@ function refreshDirectory(signal: AbortSignal, explicit = false): Promise<boolea
 		try {
 			const raw = await fetchJson(DIRECTORY_URL, AbortSignal.any([signal, AbortSignal.timeout(DIRECTORY_TIMEOUT_MS)]));
 			writeFileSync(tmp, JSON.stringify(scopedDirectory(distillDirectory(raw, Date.now()), wanted)), { mode: 0o600 });
-			renameSync(tmp, DIRECTORY_FILE);
+			renameReplacing(tmp, DIRECTORY_FILE);
 			return true;
 		} catch {
 			rmSync(tmp, { force: true });

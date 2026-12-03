@@ -163,7 +163,15 @@ const chunkCount = (file, projectId) => {
 function live(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-live-'));
   const env = { PI_PROJECTS_DIR: path.join(root, 'projects'), PI_NEEDLE_DISK_CACHE: 'off' };
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const sessions = [];
+  // Each session closes its stores on shutdown, so shut them all down before
+  // removing the root (Windows cannot delete an open SQLite file).
+  t.after(() => {
+    for (const { hooks, ctx } of sessions) {
+      try { hooks.get('session_shutdown')?.({}, ctx); } catch { /* already closed */ }
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
   const project = (dir, id) => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, '.pi-project-id'), id);
@@ -178,7 +186,7 @@ function live(t) {
     piVectorMemory({ on: (name, fn) => hooks.set(name, fn), registerTool: () => {}, registerCommand() {} }, { env, embedder: local() });
     const ctx = { cwd, sessionManager: { getSessionId: () => `named-${path.basename(cwd)}` } };
     hooks.get('session_start')({}, ctx);
-    t.after(() => { try { hooks.get('session_shutdown')({}, ctx); } catch { /* already closed */ } });
+    sessions.push({ hooks, ctx });
     return { hooks, ctx };
   };
   return { root, env, project, remember, start };

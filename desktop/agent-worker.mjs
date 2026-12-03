@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { randomUUID } from 'node:crypto';
+import { win32 } from 'node:path';
 
 // LF framing preserves U+2028/U+2029 inside JSON. Chunk lists make fragmented
 // image/results linear in size, and the byte bound prevents unbounded retention.
@@ -86,7 +87,7 @@ export class AgentWorker extends EventEmitter {
     this.failure = error instanceof Error ? error : Error(String(error));
     this.busy = false;
     this.fail(this.failure);
-    void this.stop();
+    void this.stop().catch(() => {});
   }
   fail(error) {
     for (const { reject, timer } of this.pending.values()) { clearTimeout(timer); reject(error); }
@@ -137,7 +138,17 @@ export class AgentWorker extends EventEmitter {
   // whole tree goes with taskkill. On POSIX the worker owns a process group.
   terminate(signal) {
     if (this.platform === 'win32' && this.child.pid) {
-      this.spawnProcess('taskkill', ['/PID', String(this.child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => this.child.kill());
+      if (this.dead || this.exitResult) return;
+      const fallback = () => { if (!this.dead && !this.exitResult) this.child.kill(); };
+      const systemRoot = process.env.SystemRoot || process.env.WINDIR;
+      if (!systemRoot || !win32.isAbsolute(systemRoot)) { fallback(); return; }
+      const taskkill = win32.join(systemRoot, 'System32', 'taskkill.exe');
+      let killer;
+      try { killer = this.spawnProcess(taskkill, ['/PID', String(this.child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); }
+      catch { fallback(); return; }
+      killer.once('error', fallback);
+      killer.once('exit', code => { if (code !== 0) fallback(); });
+      killer.unref();
       return;
     }
     if (this.platform !== 'win32' && this.child.pid) {
@@ -155,7 +166,12 @@ export class AgentWorker extends EventEmitter {
       this.child.stdin.end();
       const term = setTimeout(() => this.terminate('SIGTERM'), 7000);
       const kill = setTimeout(() => this.terminate('SIGKILL'), 12_000);
-      try { await this.exited; } finally { clearTimeout(term); clearTimeout(kill); }
+      let deadline;
+      const expired = new Promise((_, reject) => {
+        deadline = setTimeout(() => reject(Error('The session worker did not stop.')), 14_000);
+      });
+      try { await Promise.race([this.exited, expired]); }
+      finally { clearTimeout(term); clearTimeout(kill); clearTimeout(deadline); }
     })();
     return this.stopPromise;
   }

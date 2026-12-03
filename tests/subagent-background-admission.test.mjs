@@ -27,7 +27,7 @@ async function fixture(t, { occupied = true, timeoutMs, unavailable = false, rep
   const reportPath = path.join(root, 'report.md');
   const resultPath = path.join(root, 'result.json');
   const markerPath = path.join(root, 'invocations');
-  const childPath = path.join(root, 'fixture-pi');
+  const childPath = path.join(root, 'fixture-pi.cjs');
   const agentDir = path.join(root, 'agent');
   const artifactsDir = path.join(root, 'artifacts');
   fs.mkdirSync(asyncDir);
@@ -219,7 +219,7 @@ test('an unavailable child admission store is a terminal local error without a r
   await run.exited();
 });
 
-for (const [report, reportStatus] of [['untouched', 'missing'], ['write', 'written'], ['shutdown', 'written']]) {
+for (const [report, reportStatus] of [['untouched', 'missing'], ['write', 'written'], ['shutdown', process.platform === 'win32' ? 'missing' : 'written']]) {
   test(`timeout recovery records an admitted ${report} report as ${reportStatus}`, { timeout: 40_000 }, async t => {
     const run = await fixture(t, { occupied: false, timeoutMs: 1500, report });
     const receipt = await run.result();
@@ -231,7 +231,7 @@ for (const [report, reportStatus] of [['untouched', 'missing'], ['write', 'writt
     assert.equal(row.timeoutRecovery.reportStatus, reportStatus);
     assert.equal(row.effects.settlementDiagnostic.requiredOutput.kind, 'file-only');
     assert.equal(row.effects.settlementDiagnostic.requiredOutput.missing, reportStatus === 'missing');
-    assert.equal(run.report(), report === 'untouched' ? previousReport : childReport);
+    assert.equal(run.report(), reportStatus === 'missing' ? previousReport : childReport);
   });
 }
 

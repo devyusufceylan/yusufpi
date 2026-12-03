@@ -57,14 +57,24 @@ function readLease(p) {
   }
 }
 
-/** pid liveness on linux: /proc/<pid> existence (kill -0 can hit EPERM races). */
+/** pid liveness: /proc on linux, kill(pid, 0) elsewhere (EPERM means alive). */
 function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return true; // unknown owner -> be conservative
   if (pid === process.pid) return true;
+  if (process.platform === "linux") {
+    try {
+      return fs.existsSync(`/proc/${pid}`);
+    } catch {
+      return true;
+    }
+  }
   try {
-    return fs.existsSync(`/proc/${pid}`);
-  } catch {
+    process.kill(pid, 0);
     return true;
+  } catch (error) {
+    if (error?.code === "EPERM") return true;
+    if (error?.code === "ESRCH") return false;
+    return true; // unknown signal result -> be conservative
   }
 }
 

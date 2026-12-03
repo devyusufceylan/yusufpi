@@ -588,7 +588,26 @@ function verifyArchive(zipPath, expected = []) {
 }
 
 // ── main ──────────────────────────────────────────────────────────────
+// The archive is built and verified by the system Info-ZIP tools. Check both
+// before any staging so a missing tool fails once, by name, up front.
+function requireArchiveTools() {
+  const missing = ["zip", "unzip"].filter((tool) => {
+    try {
+      execFileSync(tool, ["-v"], { stdio: "ignore" });
+      return false;
+    } catch {
+      return true;
+    }
+  });
+  if (missing.length === 0) return;
+  throw new Error(
+    `harness-backup needs the ${missing.join(" and ")} command-line ${missing.length === 1 ? "tool, which is" : "tools, which are"} not available on this machine. ` +
+      "Install Info-ZIP (on Windows, run this from WSL2 or install Info-ZIP for Windows), then retry.",
+  );
+}
+
 function main() {
+  requireArchiveTools();
   const desktop = resolveDesktop();
   const piVer = piVersion();
   const nodeVer = process.version;
@@ -717,7 +736,7 @@ function main() {
   }
 }
 
-try { main(); } catch {
-  err("harness-backup failed before staging: check output directory and zip/unzip availability");
+try { main(); } catch (e) {
+  err(`harness-backup failed before staging: ${e instanceof Error ? e.message : String(e)}`);
   process.exitCode = 1;
 }

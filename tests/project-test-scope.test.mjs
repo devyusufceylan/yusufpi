@@ -10,6 +10,9 @@ const agent=[path.join(root,'agent'),path.resolve(root,'..')].find(p=>fs.existsS
 const schema='data:text/javascript,'+encodeURIComponent('export const Type=new Proxy({}, {get:()=>()=>({})});');
 register('data:text/javascript,'+encodeURIComponent(`export function resolve(n,c,next){return n==='typebox'?{url:${JSON.stringify(schema)},shortCircuit:true}:next(n,c);}`),import.meta.url);
 const {projectCheckCommand,createProjectTestLifecycle,andChainChecks}=await import(pathToFileURL(path.join(agent,'extensions/lib/project-tests.ts')));
+// The product resolves real paths before touching a file; compare the same way
+// so a symlinked temp dir or a Windows drive path still matches the stub.
+const samePath=(left,right)=>{try{return fs.realpathSync.native(left)===fs.realpathSync.native(right);}catch{return false;}};
 
 test('non-check shell calls scan on result only; real checks still bind the current tree before execution',async t=>{
  const cwd=fs.mkdtempSync(path.join(os.tmpdir(),'test-scan-count-')),tools={};let scans=0;
@@ -38,8 +41,8 @@ test('verification rescans reuse unchanged bytes and invalidate a same-size rewr
  const api=createProjectTestLifecycle({registerTool:d=>tools[d.name]=d,getActiveTools:()=>['project_tests','bash'],appendEntry(){}});
  const open=fs.openSync,read=fs.readFileSync;
  let sourceReads=0;
- fs.openSync=(filename,...args)=>{if(filename===file)sourceReads++;return open(filename,...args);};
- fs.readFileSync=(filename,...args)=>{if(filename===file)sourceReads++;return read(filename,...args);};
+ fs.openSync=(filename,...args)=>{if(samePath(filename,file))sourceReads++;return open(filename,...args);};
+ fs.readFileSync=(filename,...args)=>{if(samePath(filename,file))sourceReads++;return read(filename,...args);};
  t.after(()=>{fs.openSync=open;fs.readFileSync=read;api.shutdown();fs.rmSync(cwd,{recursive:true,force:true});});
  const mtime=new Date('2025-01-01T00:00:00.000Z');
  fs.writeFileSync(file,'const n=1;\n');
@@ -71,7 +74,7 @@ test('one disappearing source keeps independent file metadata and marks the scan
  fs.mkdirSync(path.join(cwd,'sub'));
  for(const file of [racing,path.join(cwd,'survives.js'),path.join(cwd,'sub','other.js')])fs.writeFileSync(file,'const n=1;\n');
  const lstat=fs.promises.lstat;
- fs.promises.lstat=(filename,...args)=>filename===racing
+ fs.promises.lstat=(filename,...args)=>samePath(filename,racing)
    ? Promise.reject(Object.assign(new Error('fixture source vanished'),{code:'ENOENT'}))
    : lstat(filename,...args);
  t.after(()=>{fs.promises.lstat=lstat;fs.rmSync(cwd,{recursive:true,force:true});});
@@ -291,7 +294,7 @@ test('an AND chain that exits 0 earns a receipt for every check in it; masked or
  const assess=()=>tools.project_tests.execute('assess',{action:'assess',disposition:'required',reason:'Build plus the dedicated stronghold and civic tests cover the map change.',commands:['make -s -j2','./build/onehour --forttest','./build/onehour --civictest']},undefined,undefined,ctx);
  await edit(1);
  // Run before any plan exists, then declared: the observed chain is adopted without a rerun.
- await run(`cd ${cwd} && make -s -j2 && ./build/onehour --forttest && ./build/onehour --civictest && git status --short`,'pre');
+ await run(`cd "${cwd}" && make -s -j2 && ./build/onehour --forttest && ./build/onehour --civictest && git status --short`,'pre');
  await assess();
  assert.equal(api.snapshot().need,null,'a passing chain run before the plan satisfies the exact planned commands');
  await edit(2);
@@ -314,11 +317,11 @@ test('a bounded or linted check piped through tail runs under pipefail, and a ru
  t.after(()=>{api.shutdown();fs.rmSync(cwd,{recursive:true,force:true});});
  await api.restore(ctx);api.input({source:'interactive',text:'Fix and verify the suite'});
  for(const command of [
-  `cd ${cwd} && timeout 900 python -m pytest -q -p no:cacheprovider 2>&1 | tail -4`,
-  `cd ${cwd} && timeout 900 python3 -m unittest discover -s tests -t . -q 2>&1 | tail -6`,
-  `cd ${cwd} && timeout 110 python3 -m unittest tests.test_a tests.test_b -q 2>&1 | tail -4`,
-  `cd ${cwd} && ruff check . --output-format concise 2>&1 | tail -5`,
-  `cd ${cwd} && timeout 60 python3 -m pytest -q 2>&1 | tail -4 && echo done && git status --short`,
+  `cd "${cwd}" && timeout 900 python -m pytest -q -p no:cacheprovider 2>&1 | tail -4`,
+  `cd "${cwd}" && timeout 900 python3 -m unittest discover -s tests -t . -q 2>&1 | tail -6`,
+  `cd "${cwd}" && timeout 110 python3 -m unittest tests.test_a tests.test_b -q 2>&1 | tail -4`,
+  `cd "${cwd}" && ruff check . --output-format concise 2>&1 | tail -5`,
+  `cd "${cwd}" && timeout 60 python3 -m pytest -q 2>&1 | tail -4 && echo done && git status --short`,
  ]){
   const event={toolName:'bash',toolCallId:'pipe',input:{command}};
   await api.call(event,ctx);

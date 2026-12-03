@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
@@ -319,7 +320,7 @@ export function promotePendingResultFile(resultsDir: string, sessionId: string, 
 	try {
 		// POSIX rename replaces the destination atomically. Deleting it first lets a
 		// losing promoter unlink the result that another promoter just published.
-		fs.renameSync(pendingPath, resultPath);
+		renameReplacing(pendingPath, resultPath);
 		return existingResultFile(resultPath) ? "promoted" : "pending";
 	} catch (error) {
 		const code = (error as NodeJS.ErrnoException).code;

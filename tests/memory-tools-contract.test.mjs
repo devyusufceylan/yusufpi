@@ -98,12 +98,12 @@ test("the system prompt names the project memory file only once it exists", asyn
     fs.mkdirSync(cwd);
     const ctx = { cwd, sessionManager: { getSessionId: () => "session-12345678" } };
     const header = async () => (await events.get("before_agent_start")({ prompt: "start", systemPrompt: "" }, ctx)).systemPrompt;
-    const file = (text) => text.match(/^- Project memory: .*?(\/\S+\.md)/m)?.[1];
+    const file = (text) => text.match(/^- Project memory: .*?((?:[A-Za-z]:[\\/]|\/)\S+\.md)/m)?.[1];
     const before = await header();
     assert.match(before, /^- Project memory: not created yet; its first write goes to \S+\.md\.$/m, "a missing file is not offered for reading");
     await tools.get("memory_write").execute("id", { target: "project", content: "fact" }, undefined, undefined, ctx);
     const after = await header();
-    assert.match(after, /^- Project memory: \/\S+\.md$/m);
+    assert.match(after, /^- Project memory: (?:[A-Za-z]:[\\/]|\/)\S+\.md$/m);
     assert.equal(file(after), file(before), "the same path before and after the first write");
     assert.ok(fs.existsSync(file(after)));
   } finally {

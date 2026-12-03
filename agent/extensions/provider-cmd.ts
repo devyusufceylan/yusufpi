@@ -244,9 +244,11 @@ async function fetchEndpointsOrWarn(
 ): Promise<Endpoint[] | undefined> {
 	let eps: Endpoint[];
 	try {
-		eps = await fetchEndpoints(model.id);
-	} catch (err) {
-		ctx.ui.notify(`/provider: ${(err as Error).message}`, "error");
+		// The key only adds speed figures: without one the listing still answers.
+		const key = await ctx.modelRegistry?.getApiKeyForProvider?.("openrouter")?.catch(() => undefined);
+		eps = await fetchEndpoints(model.id, undefined, key);
+	} catch {
+		ctx.ui.notify("/provider: could not fetch OpenRouter endpoints.", "error");
 		return undefined;
 	}
 	if (eps.length === 0) {
@@ -276,13 +278,13 @@ function endpointLine(e: Endpoint): string {
 	const latency = endpointMetric(e.latency_last_30m);
 	const tps = endpointMetric(e.throughput_last_30m);
 	const up = e.uptime_last_30m ?? e.uptime_month;
+	const speed = [tps === undefined ? undefined : `${Math.round(tps)} tok/s`, latency === undefined ? undefined : `${(latency / 1000).toFixed(1)} s to first token`].filter(Boolean);
 	return [
 		e.tag,
 		e.provider_name ?? "?",
 		`$${priceText(e.pricing?.prompt)}/${priceText(e.pricing?.completion)}/M`,
 		`ctx ${e.context_length ?? "?"}`,
-		`ms ${latitude(latency)}`,
-		tps ? `tps ${Math.round(tps)}` : "-",
+		...(speed.length ? speed : ["speed not reported"]),
 		up === undefined ? "-" : `up ${up}%`,
 		e.supports_tool_choice === false ? "no-tools" : "tools",
 	].join(" · ");
@@ -291,10 +293,6 @@ function endpointLine(e: Endpoint): string {
 function priceText(value: string | undefined): string {
 	const price = perMillion(value);
 	return Number.isFinite(price) ? price.toFixed(3) : "?";
-}
-
-function latitude(v: number | undefined): string {
-	return v === undefined ? "?" : String(Math.round(v * 10) / 10);
 }
 
 function uptimeOf(e: Endpoint): number {

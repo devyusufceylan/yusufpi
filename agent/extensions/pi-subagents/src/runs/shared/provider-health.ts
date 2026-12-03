@@ -65,6 +65,7 @@ import { isLocalModelResolutionFailure } from "./local-model-failure.ts";
  */
 
 import * as fs from "node:fs";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 import { createHash } from "node:crypto";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -462,9 +463,9 @@ function tryAcquireLock(lockDir: string): (() => void) | undefined {
 	} catch (err) {
 		if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
 		try {
-			if (Date.now() - fs.statSync(lockDir).mtimeMs > STALE_LOCK_MS) fs.rmSync(lockDir, { recursive: true, force: true });
-		} catch {
-			/* a disappearing lock is transient; the caller's deadline bounds a persistent stat error */
+			if (Date.now() - fs.statSync(lockDir).mtimeMs > STALE_LOCK_MS) fs.rmSync(lockDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 		}
 		return undefined;
 	}
@@ -510,7 +511,7 @@ function commitHealth<T>(file: string, mutator: (state: ProviderHealthState) => 
 	expireStaleFailures(state, state.updatedAt);
 	const tmp = `${file}.${process.pid}.tmp`;
 	fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
-	fs.renameSync(tmp, file);
+	renameReplacing(tmp, file);
 	return result;
 }
 

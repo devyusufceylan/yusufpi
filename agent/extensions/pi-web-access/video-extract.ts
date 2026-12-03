@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, basename, join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { activityMonitor } from "./activity.ts";
 import { canAttachImages } from "./feature-config.ts";
 import { isGeminiWebAvailable, queryWithCookies } from "./gemini-web.ts";
@@ -100,17 +101,28 @@ function loadVideoConfig(): VideoConfig {
 	return cachedVideoConfig;
 }
 
+/** Local input forms: POSIX absolute, relative, drive-letter, UNC and file URLs. */
+function isLocalPathInput(input: string): boolean {
+	return (
+		input.startsWith("/") ||
+		input.startsWith("./") ||
+		input.startsWith("../") ||
+		input.startsWith("file://") ||
+		/^[A-Za-z]:[\\/]/.test(input) ||
+		input.startsWith("\\\\")
+	);
+}
+
 export function isVideoFile(input: string): VideoFileInfo | null {
 	const config = loadVideoConfig();
 	if (!config.enabled) return null;
 
-	const isFilePath = input.startsWith("/") || input.startsWith("./") || input.startsWith("../") || input.startsWith("file://");
-	if (!isFilePath) return null;
+	if (!isLocalPathInput(input)) return null;
 
 	let filePath = input;
 	if (input.startsWith("file://")) {
 		try {
-			filePath = decodeURIComponent(new URL(input).pathname);
+			filePath = fileURLToPath(input);
 		} catch {
 			return null;
 		}

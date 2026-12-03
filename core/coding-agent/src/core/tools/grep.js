@@ -129,6 +129,8 @@ export function createGrepToolDefinition(cwd, options) {
                             return lines;
                         };
                         const args = ["--json", "--line-number", "--color=never", "--hidden"];
+                        if (process.platform === "win32")
+                            args.push("--crlf");
                         if (ignoreCase)
                             args.push("--ignore-case");
                         if (literal)
@@ -136,7 +138,7 @@ export function createGrepToolDefinition(cwd, options) {
                         if (glob)
                             args.push("--glob", glob);
                         args.push("--", pattern, searchPath);
-                        const child = spawn(rgPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+                        const child = spawn(rgPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
                         const rl = createInterface({ input: child.stdout });
                         let stderr = "";
                         let matchCount = 0;

@@ -78,9 +78,11 @@ test('atoms sized for a truncating backend keep every character inside its cover
 test('indexFile with a local embedder stores atoms the local model can read in full', async (t) => {
   install(t);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-coverage-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const store = openProjectStore(path.join(dir, 'memory.sqlite'), { projectId: 'prj_cov' });
+  // Registered first so the close runs before the directory removal (Windows
+  // cannot delete a directory while the SQLite file is still open).
   t.after(() => store.close());
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const paragraphs = Array.from({ length: 6 }, (_, i) => `Paragraph ${i} explains topic${i} in enough words to matter. `.repeat(8)).join('\n\n');
   const embedder = needleMemoryEmbedder();
   const result = await indexFile(store, 'prj_cov', { path: 'docs/long.md', content: `# Long\n\n${paragraphs}` }, { embedder });

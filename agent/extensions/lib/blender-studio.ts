@@ -10,6 +10,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { Readable, Transform } from "node:stream";
 import { canonicalMutationPath, containsPath, selfMutationDenial } from "./self-mutation-guard.ts";
+import { hasProtocolPrefix } from "./path-safety.ts";
 import { runGuarded, throttled, type Progress } from "./guarded-process.ts";
 import { memoryBudgetMb } from "./memory-guard.ts";
 import { FFMPEG_FLAGS, produced, run, inputArgs, probe, integer, number } from "./media-process.ts";
@@ -53,7 +54,7 @@ async function workspaceRoot(cwd: string) { return fs.realpath(cwd); }
 
 /** Any readable local file (a .blend may live outside the workspace, e.g. a shared asset library). */
 export async function readablePath(value: unknown, cwd: string): Promise<string> {
-  if (typeof value !== "string" || !value.trim() || /[\x00-\x1f]/.test(value) || /^[a-z][a-z0-9+.-]*:/i.test(value)) throw new Error("Use a local filesystem path, not a URL");
+  if (typeof value !== "string" || !value.trim() || /[\x00-\x1f]/.test(value) || hasProtocolPrefix(value)) throw new Error("Use a local filesystem path, not a URL");
   const file = canonicalMutationPath(value, await workspaceRoot(cwd));
   const stat = await fs.stat(file).catch(() => { throw new Error(`${file} does not exist`); });
   if (!stat.isFile()) throw new Error(`${file} is not a file`);
@@ -62,7 +63,7 @@ export async function readablePath(value: unknown, cwd: string): Promise<string>
 
 /** Writes stay inside the workspace and outside the harness. */
 export async function writablePath(value: unknown, cwd: string, mustBeDir = false): Promise<string> {
-  if (typeof value !== "string" || !value.trim() || /[\x00-\x1f]/.test(value) || /^[a-z][a-z0-9+.-]*:/i.test(value)) throw new Error("output path must be a local path inside the workspace, not a URL");
+  if (typeof value !== "string" || !value.trim() || /[\x00-\x1f]/.test(value) || hasProtocolPrefix(value)) throw new Error("output path must be a local path inside the workspace, not a URL");
   const root = await workspaceRoot(cwd);
   const target = canonicalMutationPath(value, root);
   if (!containsPath(root, target)) throw new Error("Output must be inside the current workspace");

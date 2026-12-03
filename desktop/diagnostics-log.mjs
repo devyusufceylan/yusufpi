@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { renameReplacing } from '../core/coding-agent/src/utils/platform-fs.js';
 
 export function createDiagnosticsLog(dir, { maxBytes = 512 * 1024, now = () => new Date(), home = os.homedir() } = {}) {
   const file = path.join(dir, 'diagnostics.log');
@@ -15,7 +16,7 @@ export function createDiagnosticsLog(dir, { maxBytes = 512 * 1024, now = () => n
         if (home) value = value.split(home).join('~');
         value = value.replace(/[\r\n]+/g, ' | ').replace(/\t/g, ' ').slice(0, 2000);
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-        try { if (fs.statSync(file).size > maxBytes) fs.renameSync(file, `${file}.1`); }
+        try { if (fs.statSync(file).size > maxBytes) renameReplacing(file, `${file}.1`); }
         catch (error) { if (error.code !== 'ENOENT') throw error; }
         fs.appendFileSync(file, `${now().toISOString()}\t${kind}\t${value}\n`, { mode: 0o600 });
       } catch {}
