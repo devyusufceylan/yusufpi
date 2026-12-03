@@ -368,7 +368,9 @@ export async function checkForUpdates(options = {}) {
   const key = `${repo}@${branch}`;
   const cached = cache.checks[key] && typeof cache.checks[key] === "object" ? cache.checks[key] : null;
   const cachedAt = cached && typeof cached.checkedAt === "string" ? Date.parse(cached.checkedAt) : Number.NaN;
-  const fresh = Boolean(cached) && Number.isFinite(cachedAt) && Date.now() - cachedAt < ttlMs;
+  const installedAt = installed.installedAt ? Date.parse(installed.installedAt) : Number.NaN;
+  const staleAfterInstall = Number.isFinite(installedAt) && Number.isFinite(cachedAt) && installedAt > cachedAt;
+  const fresh = Boolean(cached) && Number.isFinite(cachedAt) && !staleAfterInstall && Date.now() - cachedAt < ttlMs;
   const state = {
     latestCommit: fresh && typeof cached.latestCommit === "string" ? cached.latestCommit : null,
     latestVersion: fresh && typeof cached.latestVersion === "string" ? cached.latestVersion : null,

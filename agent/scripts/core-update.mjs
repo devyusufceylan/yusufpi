@@ -137,7 +137,7 @@ function main() {
     for (const flag of flags) if (!['--check', '--latest'].includes(flag)) throw Error(USAGE);
     const run = latest
       ? runGithubUpdate({ agentDir: defaultAgentDir(), log: json ? () => {} : (line) => console.log(line) })
-      : checkAgentUpdate({ agentDir: defaultAgentDir() });
+      : checkAgentUpdate({ agentDir: defaultAgentDir(), force: true });
     run.then((result) => {
       if (json) console.log(JSON.stringify(result, null, 2));
       else if (latest) console.log(result.installed ? `Updated to ${result.sha.slice(0, 12)}.` : 'Already up to date.');
