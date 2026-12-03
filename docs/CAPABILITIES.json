@@ -2845,12 +2845,12 @@
       {
         "name": "bg",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 629
+        "line": 634
       },
       {
         "name": "bg-clear",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 663
+        "line": 668
       },
       {
         "name": "budget",
@@ -2925,7 +2925,7 @@
       {
         "name": "kill",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 718
+        "line": 723
       },
       {
         "name": "lens-allow-edit",
@@ -2980,7 +2980,7 @@
       {
         "name": "logs",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 686
+        "line": 691
       },
       {
         "name": "memory-prime",
@@ -3115,7 +3115,7 @@
       {
         "name": "tasks",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 655
+        "line": 660
       },
       {
         "name": "team",
@@ -3212,25 +3212,25 @@
       {
         "name": "bg_kill",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 886,
+        "line": 891,
         "kind": "literal"
       },
       {
         "name": "bg_logs",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 843,
+        "line": 848,
         "kind": "literal"
       },
       {
         "name": "bg_run",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 754,
+        "line": 759,
         "kind": "literal"
       },
       {
         "name": "bg_status",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 815,
+        "line": 820,
         "kind": "literal"
       },
       {
@@ -3539,7 +3539,7 @@
       {
         "name": "subagent",
         "source": "agent/extensions/pi-subagents/src/extension/index.ts",
-        "line": 815,
+        "line": 816,
         "kind": "definition"
       },
       {
@@ -3674,25 +3674,25 @@
       {
         "name": "bg_kill",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 886,
+        "line": 891,
         "kind": "literal"
       },
       {
         "name": "bg_logs",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 843,
+        "line": 848,
         "kind": "literal"
       },
       {
         "name": "bg_run",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 754,
+        "line": 759,
         "kind": "literal"
       },
       {
         "name": "bg_status",
         "source": "agent/extensions/pi-background-tasks/src/extension.ts",
-        "line": 815,
+        "line": 820,
         "kind": "literal"
       },
       {
@@ -4044,7 +4044,7 @@
           "registration receives the source-owned subagent definition"
         ],
         "lines": [
-          866
+          867
         ],
         "knownNames": [
           "subagent"
@@ -4147,7 +4147,7 @@
       }
     ],
     "coverage": {
-      "sourceFiles": 690,
+      "sourceFiles": 691,
       "registrationSites": 64,
       "indirectRegistrationSites": 20,
       "stableRegistrationRows": 81,
