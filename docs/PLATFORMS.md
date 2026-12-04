@@ -24,8 +24,9 @@ Install Git for Windows and Node.js, then follow the PowerShell lines in [INSTAL
 What differs from Linux:
 
 - **No sandbox.** Linux wraps every command the agent runs in bubblewrap so it cannot touch the harness's own files. Windows has no equivalent, so commands run directly. A command that names the harness folder (`%USERPROFILE%\.pi\agent`) is refused, and the write and edit tools keep the same folder off limits. This check reads the command text; it cannot see a path a script builds while it runs. Use WSL2 when you want the isolated runtime.
-- **Linux-only tools.** `sandbox_run` and desktop control (`computer_use`) need Linux. They say so when called.
+- **Linux-only tools.** `sandbox_run`, desktop control (`computer_use`), `workspace_search` and `sqlite_probe` need Linux. They say so when called.
 - **The shell tool** uses Git Bash.
+- **Not measured.** Heavy jobs run without a memory budget, and the cost of a subagent run that crashed is not recovered into the session total.
 
 `yunuspi doctor` reports the isolation state and the optional programs with their `winget` lines.
 

@@ -4,6 +4,12 @@ import path from 'node:path';
 import {spawnSync, spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import test from 'node:test';
+// This script drives a POSIX install: mode bits, bin symlinks, an extensionless
+// npm shim and flock. The Windows installer is covered by install-windows.test.mjs.
+if (process.platform === 'win32') test('POSIX installer checks', {skip: 'POSIX install layout'}, () => {});
+else await posixInstallerChecks();
+async function posixInstallerChecks() {
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'yunuspi-installer-test-'));
 const repo=path.join(root,'repo'), script=path.join(repo,'scripts/install.mjs');
 const source=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -84,3 +90,4 @@ assert.equal(automatic.length,2,'only the newest two automatic backups are retai
 assert(fs.existsSync(manual),'manually named backups are never pruned');
 console.log('installer checks passed: owned-source preview/build/launcher, offline npm, backups, active-session refusal, and path safety');
 }finally{fs.rmSync(root,{recursive:true,force:true});}
+}

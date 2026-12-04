@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const lib = path.join(import.meta.dirname, '..', 'agent', 'extensions', 'lib', 'task-state');
-const { emptyGraph, applyEvent, reduce, requirementState, isStatusTransitionAllowed } = await import(path.join(lib, 'reducer.ts'));
-const ingest = await import(path.join(lib, 'ingest.ts'));
-const projections = await import(path.join(lib, 'projections.ts'));
-const store = await import(path.join(lib, 'store.ts'));
-const { TaskStateService, clearTaskStateServices } = await import(path.join(lib, 'service.ts'));
+const { emptyGraph, applyEvent, reduce, requirementState, isStatusTransitionAllowed } = await import(pathToFileURL(path.join(lib, 'reducer.ts')).href);
+const ingest = await import(pathToFileURL(path.join(lib, 'ingest.ts')).href);
+const projections = await import(pathToFileURL(path.join(lib, 'projections.ts')).href);
+const store = await import(pathToFileURL(path.join(lib, 'store.ts')).href);
+const { TaskStateService, clearTaskStateServices } = await import(pathToFileURL(path.join(lib, 'service.ts')).href);
 
 const ctx = (taskId = 'task-x') => ({ sessionId: 'sid-test', taskId, ts: 1000 });
 const opened = (taskId = 'task-x', ts = 1000) => ({

@@ -1,3 +1,4 @@
+import { forceWindowsProcessTree } from "../../../../pi-background-tasks/src/core/windows-taskkill.ts";
 import { spawnSync } from "node:child_process";
 import type { ProcessTreeTerminalV1 } from "../../shared/types.ts";
 
@@ -72,18 +73,22 @@ export interface OwnedProcessTreeController {
 
 export function createOwnedProcessTreeController(
 	pid: number,
-	options: { termGraceMs?: number; killVerifyMs?: number } = {},
+	options: { termGraceMs?: number; killVerifyMs?: number; platform?: NodeJS.Platform; taskkill?: typeof forceWindowsProcessTree } = {},
 ): OwnedProcessTreeController {
 	let termination: Promise<ProcessTreeTerminalV1> | undefined;
-	const posixGroupOwned = process.platform !== "win32";
-	const target = posixGroupOwned ? -pid : pid;
+	const windows = (options.platform ?? process.platform) === "win32";
+	const target = -pid;
 
 	const terminate = (): Promise<ProcessTreeTerminalV1> => {
 		if (termination) return termination;
 		termination = (async () => {
-			if (!posixGroupOwned) {
-				signalProcess(target, "SIGTERM");
-				return { state: "unknown", reason: "unsupported-platform" };
+			if (windows) {
+				try {
+					await (options.taskkill ?? forceWindowsProcessTree)(pid);
+					return { state: "observed", mechanism: "windows-taskkill", processId: pid, verifiedAt: Date.now() };
+				} catch (error) {
+					return { state: "unknown", reason: "signal-failed", diagnostic: diagnostic(error) };
+				}
 			}
 			const term = signalProcess(target, "SIGTERM");
 			if (term !== "sent" && term !== "absent") {
@@ -108,5 +113,10 @@ export function createOwnedProcessTreeController(
 		return termination;
 	};
 
-	return { terminate, finishAfterWriterClose: terminate };
+	return {
+		terminate,
+		finishAfterWriterClose: () => termination ?? (windows
+			? Promise.resolve({ state: "unknown", reason: "verification-failed", diagnostic: "The Windows writer exited before its descendants could be verified." })
+			: terminate()),
+	};
 }

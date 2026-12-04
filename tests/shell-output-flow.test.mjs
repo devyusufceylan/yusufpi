@@ -32,7 +32,8 @@ test('real shell output keeps beginning/end within budget and exact private UTF-
   assert.match(result.content[0].text,/middle output omitted/);assert.ok(!result.content[0].text.includes('\uFFFD'));
   assert.ok(result.details.truncation.outputBytes<=2048);assert.equal(result.details.truncation.totalBytes,Buffer.byteLength(text));
   assert.equal(fs.readFileSync(result.details.fullOutputPath,'utf8'),text);
-  assert.equal(fs.statSync(result.details.fullOutputPath).mode&0o777,0o600);
+  // Windows reports fixed mode bits; the folder's ACL is the boundary there.
+  if(process.platform!=='win32')assert.equal(fs.statSync(result.details.fullOutputPath).mode&0o777,0o600);
  }finally{remove(result);}
 });
 
@@ -69,7 +70,8 @@ test('real shell tail keeps evidence from a very long newline-terminated final l
 // before writing to the other pipe. No sleep assumes a particular I/O order.
 async function interleavedUtf8(run) {
  const dir=fs.mkdtempSync(path.join(scratch,'pipe-utf8-'));
- const glyph=Buffer.from('🧪'), gates=[path.join(dir,'stdout'),path.join(dir,'stderr')];
+ // Forward slashes: the spawn hook finds the child by this text, which escaping must not change on Windows.
+ const glyph=Buffer.from('🧪'), gates=['stdout','stderr'].map(name=>path.join(dir,name).replaceAll('\\','/'));
  const fragments=[Buffer.concat([Buffer.from('x'.repeat(300)+'stdout:'),glyph.subarray(0,2)]),
   Buffer.from('|stderr|'),Buffer.concat([glyph.subarray(2),Buffer.from('|tail'),Buffer.from([0xe2,0x82])])];
  const script=`const fs=require('node:fs'); const waits=${JSON.stringify(gates)};

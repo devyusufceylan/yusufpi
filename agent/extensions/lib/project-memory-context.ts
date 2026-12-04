@@ -34,8 +34,8 @@ export const PROJECT_RECALL_CHARS = 6_000;
 
 const MAX_REQUEST_CHARS = 20_000;
 const REQUEST_WORDS = /[\p{L}\p{N}][\p{L}\p{N}._-]*/gu;
-/** Absolute or home-relative path written in the message. */
-const REQUEST_PATHS = /(?:~|\/)[^\s"'`<>()[\]{}]*/g;
+/** Absolute (POSIX or drive-letter) or home-relative path written in the message. */
+const REQUEST_PATHS = /(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|~|\/)[^\s"'`<>()[\]{}]*/g;
 
 /** Projects the registry has seen, newest root first, deduplicated by id. Unreadable or missing roots are skipped. */
 export function knownProjects(env: Record<string, string | undefined> = process.env): KnownProject[] {

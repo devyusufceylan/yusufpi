@@ -444,6 +444,33 @@ dialog.dialog.settings {
   text-align: end;
 }
 
+.route-upstream-speed {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.route-upstream-facts::before {
+  content: " · ";
+}
+
+/* Narrow: speed and price each take a line under the provider's name. */
+@media (max-width: 640px) {
+  .route-upstream-meta {
+    flex-basis: 100%;
+    margin-inline-start: 0;
+    text-align: start;
+  }
+
+  .route-upstream-speed,
+  .route-upstream-facts {
+    display: block;
+  }
+
+  .route-upstream-facts::before {
+    content: none;
+  }
+}
+
 .dialog p.route-upstream-status {
   margin: 0;
   padding: var(--s-2) var(--s-3);

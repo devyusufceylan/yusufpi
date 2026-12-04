@@ -44,6 +44,8 @@ import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapp
 import { collectSessionStats, readCostEvidence } from "./session-accounting.js";
 import { GuardianSupervisor, tagGuardianRequestMessage } from "./guardian/guardian-supervisor.js";
 import { sessionObservability, withSessionObservability } from "./session-observability.js";
+import { upstreamFailure, withoutUpstreamPin } from "./upstream-failover.js";
+import { routeRefusal, upstreamOfRouting } from "./model-preferences.js";
 import { desktopInputDelivered, existingDesktopQueueRecovery, isDesktopInputId, markDesktopInputDelivered, writeDesktopQueueRecovery } from "./desktop-queue-recovery.js";
 const DESKTOP_QUEUED_INPUT = Symbol("Desktop queued input");
 function tagDesktopInput(message, input) {
@@ -128,6 +130,8 @@ export class AgentSession {
     // Retry state
     _retryAbortController = undefined;
     _retryAttempt = 0;
+    // Pinned OpenRouter hosts this session has moved away from, by model.
+    _upstreamFailovers = new Map();
     // Bash execution state
     _bashAbortControllers = new Set();
     _pendingBashMessages = [];
@@ -1004,7 +1008,30 @@ export class AgentSession {
             return undefined;
         }
         const { message: msg, providerRequest } = response;
-        if (this._isRetryableError(msg, providerRequest)) {
+        const requestedModel = providerRequest?.model ?? this.model;
+        const retryable = this._isRetryableError(msg, providerRequest);
+        const failure = !isContextOverflow(msg, requestedModel?.contextWindow ?? 0) && upstreamFailure(msg, requestedModel);
+        const key = `${requestedModel?.provider}/${requestedModel?.id}`;
+        if (this.settingsManager.getRetrySettings().enabled && failure && !this._upstreamFailovers.has(key) &&
+            (failure.immediate || this._retryAttempt > 0)) {
+            const slug = upstreamOfRouting(requestedModel.compat.openRouterRouting);
+            const widened = withoutUpstreamPin(requestedModel);
+            this._upstreamFailovers.set(key, slug);
+            // Only while the session still holds the pin that failed: a newer choice stays.
+            if (this.model?.provider === requestedModel.provider && this.model?.id === requestedModel.id &&
+                upstreamOfRouting(this.model.compat?.openRouterRouting) === slug)
+                this.agent.state.model = widened;
+            if (this._retryAttempt > 0)
+                this._emit({ type: "auto_retry_end", success: false, attempt: this._retryAttempt, finalError: msg.errorMessage });
+            this._retryAttempt = 0;
+            this._piRateLimitLoopStart = undefined;
+            const notice = `${slug} could not serve ${requestedModel.id} (${failure.reason}). Continuing this session on OpenRouter's other providers; price and speed may differ. Your saved choice is unchanged.`;
+            this.sessionManager.appendCustomEntry("upstream-failover", { provider: "openrouter", model: requestedModel.id, upstream: slug, reason: failure.reason, message: notice });
+            this._extensionUIContext?.notify(notice, "warning");
+            this.agent.state.messages = this.agent.state.messages.filter((message) => message !== msg);
+            return providerRequest ? { providerRequest: { ...providerRequest, model: widened } } : {};
+        }
+        if (retryable || failure) {
             const retry = await this._prepareRetry(msg, providerRequest);
             if (retry) return retry;
         }
@@ -1019,6 +1046,14 @@ export class AgentSession {
         }
         if (await this._checkCompaction(msg)) {
             return {};
+        }
+        if (msg.stopReason === "error" && requestedModel) {
+            // A hint only: a runtime without a snapshot has nothing to suggest.
+            const alternative = this._modelRuntime.getAvailableSnapshot?.().find((model) =>
+                model.provider !== requestedModel.provider && model.id === requestedModel.id &&
+                this._modelRuntime.hasConfiguredAuth(model.provider) && !routeRefusal(model.provider, model.id));
+            if (alternative)
+                this._extensionUIContext?.notify(`${alternative.provider} also serves ${requestedModel.id}. To switch, pick ${alternative.provider}/${alternative.id} in the model picker.`, "info");
         }
         // The agent loop drains both queues before emitting agent_end. Any messages
         // here were queued by agent_end extension handlers and need a continuation.
@@ -1742,6 +1777,7 @@ export class AgentSession {
         }
         const previousModel = this.model;
         const thinkingLevel = this._getThinkingLevelForModelSwitch(model);
+        this._upstreamFailovers.clear();
         this.agent.state.model = model;
         this.sessionManager.appendModelChange(model.provider, model.id);
         if (options.persist) {
@@ -1794,6 +1830,7 @@ export class AgentSession {
         const next = scopedModels[nextIndex];
         const thinkingLevel = this._getThinkingLevelForModelSwitch(next.model, next.thinkingLevel);
         // Apply model
+        this._upstreamFailovers.clear();
         this.agent.state.model = next.model;
         this.sessionManager.appendModelChange(next.model.provider, next.model.id);
         if (options.persist) {
@@ -1821,6 +1858,7 @@ export class AgentSession {
         const nextIndex = direction === "forward" ? (currentIndex + 1) % len : (currentIndex - 1 + len) % len;
         const nextModel = availableModels[nextIndex];
         const thinkingLevel = this._getThinkingLevelForModelSwitch(nextModel);
+        this._upstreamFailovers.clear();
         this.agent.state.model = nextModel;
         this.sessionManager.appendModelChange(nextModel.provider, nextModel.id);
         if (options.persist) {
@@ -2510,13 +2548,25 @@ export class AgentSession {
         if (!currentModel) {
             return;
         }
-        const refreshedModel = this._modelRuntime.getModel(currentModel.provider, currentModel.id);
+        const registryModel = this._modelRuntime.getModel(currentModel.provider, currentModel.id);
+        const refreshedModel = registryModel && this._keepUpstreamFailover(registryModel);
         if (!refreshedModel || refreshedModel === currentModel) {
             return;
         }
         this.agent.state.model = refreshedModel;
         if (clampThinkingLevel(refreshedModel, this.thinkingLevel) !== this.thinkingLevel)
             this.setThinkingLevel(this.thinkingLevel);
+    }
+    /** A registry copy carries the saved pin again; keep the wider route until that choice changes. */
+    _keepUpstreamFailover(model) {
+        const key = `${model.provider}/${model.id}`;
+        const failed = this._upstreamFailovers.get(key);
+        if (!failed)
+            return model;
+        if (upstreamOfRouting(model.compat?.openRouterRouting) === failed)
+            return withoutUpstreamPin(model);
+        this._upstreamFailovers.delete(key);
+        return model;
     }
     _bindExtensionCore(runner) {
         const getCommands = () => {

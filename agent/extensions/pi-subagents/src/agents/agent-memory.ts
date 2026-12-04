@@ -115,7 +115,11 @@ export function resolveMemoryDir(
 			existingAncestor = parent;
 		}
 		const ancestorStat = fs.lstatSync(existingAncestor);
-		if (!ancestorStat.isDirectory() || ancestorStat.isSymbolicLink() || fs.realpathSync(existingAncestor) !== existingAncestor) {
+		if (!ancestorStat.isDirectory() || ancestorStat.isSymbolicLink()) {
+			return { error: "memory root must not contain a symlink ancestor" };
+		}
+		const ancestorReal = fs.realpathSync(existingAncestor);
+		if (process.platform === "win32" ? path.relative(existingAncestor, ancestorReal) !== "" : ancestorReal !== existingAncestor) {
 			return { error: "memory root must not contain a symlink ancestor" };
 		}
 		const rootReal = fs.existsSync(resolvedRoot) ? fs.realpathSync(resolvedRoot) : resolvedRoot;

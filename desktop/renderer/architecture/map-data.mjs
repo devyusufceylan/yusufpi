@@ -198,6 +198,8 @@ export const extensions = [
     'Configures provider routes, pins and per-model settings.'),
   standalone('question', 'Question', 'question.ts', 'web', 'model',
     'Asks another model one focused question.'),
+  standalone('ask-user', 'Ask user', 'ask-user.ts', 'runtime', 'tool-run',
+    'Puts a choice to the user and takes the recommended option when no answer comes.', ['agent/extensions/lib/ask-user.ts']),
   standalone('reminders', 'Reminders', 'reminders.ts', 'goals', 'context',
     'Adds timed checks and reminders at the right moment in a turn.'),
   standalone('thinking', 'Thinking levels', 'thinking.ts', 'runtime', 'model',

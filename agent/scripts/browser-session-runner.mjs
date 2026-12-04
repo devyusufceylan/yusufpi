@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { inspectPageState } from "./render-page-state.mjs";
 import { inspectNoiseState } from './render-noise-state.mjs';
 import { createBrowserLease } from "./browser-session-lease.mjs";
@@ -1353,5 +1354,5 @@ export async function runBrowserSession(input, output) {
     await close();
   }
 }
-if (process.argv[1] === new URL(import.meta.url).pathname)
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url)))
   await runBrowserSession(process.stdin, process.stdout);

@@ -2,7 +2,7 @@
 // semantic-radar/extract.mjs — function extraction + feature vectors via web-tree-sitter.
 // Zero LLM, zero deps beyond the wasm grammars pi-lens already ships.
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -31,7 +31,7 @@ let _wts = null;
 async function loadWts() {
   if (_wts) return _wts;
   const req = createRequire(path.join(HERE, "..", "dist", "index.js"));
-  _wts = await import(req.resolve("web-tree-sitter"));
+  _wts = await import(pathToFileURL(req.resolve("web-tree-sitter")).href);
   return _wts;
 }
 

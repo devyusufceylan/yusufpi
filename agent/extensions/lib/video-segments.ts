@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { FFMPEG_FLAGS, INPUT_FLAGS, inputArgs, integer, number, run } from './media-process.ts';
 import { canonicalMutationPath, selfMutationDenial } from './self-mutation-guard.ts';
 import { acquireCatalogCacheLock } from './catalog-cache-lock.ts';
+import { fileURLToPath } from 'node:url';
 
 export function planSegments(totalFrames: number, fps: number, segmentSeconds = 60, range?: [number, number]) {
   if (!Number.isSafeInteger(totalFrames) || totalFrames < 1 || !Number.isInteger(fps) || fps < 1 || fps > 60) throw Error('Invalid segment frame clock');
@@ -113,7 +114,7 @@ export async function renderSegments(params: any, dir: string, spec: any, totalF
   const size = Number.isSafeInteger(spec.width) && Number.isSafeInteger(spec.height) ? { width: scaled(spec.width), height: scaled(spec.height) } : undefined;
   const maxSegments = integer(params.maxSegments, 3, 1, 16, 'maxSegments');
   const settings = { range: request.range ?? [0, totalFrames - 1], scale: request.scale, crf: request.crf ?? 18, fps: spec.fps, segmentSeconds: params.segmentSeconds ?? 60, master: params.master !== false,
-    composition: request.composition ?? 'Main', muted: request.muted === true, renderer: await fileDigest(new URL('../../scripts/video-render.mjs', import.meta.url).pathname, signal) };
+    composition: request.composition ?? 'Main', muted: request.muted === true, renderer: await fileDigest(fileURLToPath(new URL('../../scripts/video-render.mjs', import.meta.url)), signal) };
   const key = await videoFingerprint(dir, settings, signal);
   const cache = canonicalMutationPath(path.join(dir, '.video-cache', `segments-${key}`), dir);
   const denial = selfMutationDenial(cache, dir); if (denial) throw Error(denial);

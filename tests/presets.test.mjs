@@ -89,7 +89,7 @@ test('each boost alone is a short standard; bare boosts survey and may honestly 
     assert.deepEqual(goal.boosts, [id]);
   }
   assert.match(ps.createPresetChainGoal({ presets: ['3d'], task: '' }).text, /survey this project for existing 3D[\s\S]*say so in one line/);
-  assert.match(ps.createPresetChainGoal({ presets: ['video'], task: 'x' }).text, /skills\/cinetic\/SKILL\.md/);
+  assert.ok(ps.createPresetChainGoal({ presets: ['video'], task: 'x' }).text.includes(path.resolve(import.meta.dirname, '../agent/skills/cinetic/SKILL.md')));
   for (const id of ['3d', 'video']) assert.doesNotMatch(ps.createPresetChainGoal({ presets: [id], task: 'x' }).text, /desloppify|codebase/i);
   const noslop = ps.createPresetChainGoal({ presets: ['noslop'], task: '  the   settings\npage  ' });
   assert.match(noslop.text, /Focus: the settings page\. Fronts outside it are waived/);

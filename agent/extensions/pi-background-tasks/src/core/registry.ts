@@ -1,4 +1,5 @@
 import { isPersistentService, servicePort, taskTriggersCompletion } from "./service-policy.ts";
+import { stallLine, stallThresholdMs, watchStall } from "./stall-watch.ts";
 import { guardedCommand } from "../../../lib/self-mutation-guard.ts";
 import { createMountedReadyParser } from "../../../lib/guard-readiness.ts";
 import { fileSizeLimitPrefix, getDiskLimits, watchDisk } from "../../../lib/disk-guard.ts";
@@ -143,7 +144,8 @@ interface WindowsKillState {
 }
 
 export interface CompletionNotificationMessage {
-  customType: "background-task-notification";
+  /** "background-task-stall" is a one-line warning about a running task; it settles nothing. */
+  customType: "background-task-notification" | "background-task-stall";
   content: string;
   display: true;
   details: BgTaskSnapshot;
@@ -1080,16 +1082,22 @@ export class BackgroundTaskRegistry {
           ? baseInvocation
           : shellInvocation(commandToSpawn, this.platform, this.env);
       if (outputFailure !== undefined) throw new Error(outputFailure);
-      const guarded = guardedCommand(invocation.shell, invocation.args, { mountedReady: timeoutSeconds !== undefined, cwd: ctx.cwd });
+      const guarded = guardedCommand(invocation.shell, invocation.input === undefined ? invocation.args : [...invocation.args, invocation.input], { mountedReady: timeoutSeconds !== undefined, cwd: ctx.cwd });
       this.assertAdmissionActive(options.signal);
-      const child = this.spawn(guarded.command, guarded.args, {
+      const child = this.spawn(guarded.command, invocation.input === undefined ? guarded.args : guarded.args.slice(0, -1), {
         cwd: ctx.cwd,
         detached: this.platform !== "win32",
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [invocation.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
         env: this.env,
         windowsHide: true,
         windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       });
+
+      if (invocation.input !== undefined) {
+        const stdin = child.stdin;
+        stdin?.once("error", () => {});
+        stdin?.write(Buffer.from(invocation.input), () => stdin.end());
+      }
 
       task.child = child;
       task.pid = child.pid;
@@ -1119,6 +1127,7 @@ export class BackgroundTaskRegistry {
         }
       };
       const armExecutionTimeout = () => {
+        this.watchForStall(task);
         if (timeoutSeconds === undefined || task.finalized || task.killKind !== undefined) return;
         task.timeoutHandle = setTimeout(() => expire(`Timed out after ${String(timeoutSeconds)}s`), timeoutSeconds * 1000);
       };
@@ -1520,6 +1529,7 @@ export class BackgroundTaskRegistry {
     if (!task.stream || task.stream.destroyed) return;
     const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data, "utf8");
     if (buffer.length === 0) return;
+    task.lastOutputAt = Date.now();
     if (task.telemetryWrapped) {
       // Wrapped Pi agents stream control lines on stdout (telemetry + activity); child
       // stderr is raw diagnostics and is always passed through to the transcript verbatim.
@@ -2173,6 +2183,32 @@ export class BackgroundTaskRegistry {
     }
   }
 
+  /** Tell the parent once per silence that a running task has produced nothing; services are quiet by design. */
+  private watchForStall(task: BgTask): void {
+    if (task.stopStallWatch || !task.notifyOnCompletion || task.service === true) return;
+    task.lastOutputAt = Date.now();
+    task.stopStallWatch = watchStall({
+      thresholdMs: stallThresholdMs(this.env),
+      lastOutputAt: () => task.lastOutputAt ?? task.startTime,
+      active: () => task.status === "running" && !task.finalized && !this.shuttingDown,
+      onStall: (silentMs) => {
+        try {
+          this.sendCompletionNotification(
+            {
+              customType: "background-task-stall",
+              content: stallLine(taskDisplayName(task), task.id, silentMs),
+              display: true,
+              details: snapshot(task),
+            },
+            { deliverAs: "followUp", triggerTurn: taskTriggersCompletion(task) },
+          );
+        } catch (error) {
+          console.warn(`[background-tasks] Stall note for ${task.id} not delivered: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
+    });
+  }
+
   private notifyCompletion(task: BgTask): void {
     if (!task.notifyOnCompletion || task.notified || this.shuttingDown) return;
     task.notified = true;
@@ -2234,6 +2270,8 @@ export class BackgroundTaskRegistry {
     task.finalized = true;
     if (task.timeoutHandle) clearTimeout(task.timeoutHandle);
     task.stopDiskWatch?.();
+    task.stopStallWatch?.();
+    task.stopStallWatch = undefined;
     if (task.killEscalationTimer !== undefined) {
       clearTimeout(task.killEscalationTimer);
       task.killEscalationTimer = undefined;

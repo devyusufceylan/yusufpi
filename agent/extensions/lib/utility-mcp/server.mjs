@@ -48,6 +48,9 @@ function dispatch(request) {
   if (!ready) return error(id, -32000, 'Initialization required');
   if (method === 'tools/list') return result(id, { tools: TOOLS });
   if (method !== 'tools/call') return error(id, -32601, 'Method not found');
+  // The workers run probe.py/local_operations.py, which need Linux process
+  // controls and Unix-only modules (resource, SIGALRM, /proc/self/fd).
+  if (process.platform === 'win32') return result(id, failure('workspace_search and sqlite_probe need Linux or WSL2. On Windows use the read, grep and find tools instead.'));
   let args;
   try { args = validate(params.name, params.arguments ?? {}); }
   catch (e) { return result(id, failure(e.message)); }

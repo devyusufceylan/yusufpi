@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 export async function waitCondition(p, signal) {
   const start = Date.now();
   const finish = (status, evidence) => ({
@@ -101,7 +103,7 @@ export async function waitCondition(p, signal) {
   }
   return finish(signal?.aborted ? "cancelled" : "timeout", last);
 }
-if (process.argv[1] === new URL(import.meta.url).pathname) {
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))) {
   const c = new AbortController();
   process.on("SIGTERM", () => c.abort());
   try {

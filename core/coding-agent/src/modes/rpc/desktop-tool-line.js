@@ -53,7 +53,8 @@ function describeTool(tool) {
 export function shortPath(path, limit = 44) {
   const text = String(path ?? '');
   if (text.length <= limit) return text;
-  const parts = text.split('/').filter(Boolean);
-  const tail = parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : text;
+  const parts = text.split(/[\\/]/).filter(Boolean);
+  const separator = text.includes('\\') ? '\\' : '/';
+  const tail = parts.length > 2 ? `…${separator}${parts.slice(-2).join(separator)}` : text;
   return tail.length <= limit ? tail : `…${tail.slice(-(limit - 1))}`;
 }

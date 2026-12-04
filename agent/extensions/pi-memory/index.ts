@@ -787,7 +787,7 @@ export interface ScratchpadItem {
 
 export function parseScratchpad(content: string): ScratchpadItem[] {
 	const items: ScratchpadItem[] = [];
-	const lines = content.split("\n");
+	const lines = content.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
 		const match = line.match(/^- \[([ xX])\] (.+)$/);
@@ -846,6 +846,10 @@ interface RecoveryRecord {
 	restoredAt?: string;
 }
 
+/** The line ending the file was saved with, so a CRLF scratchpad stays CRLF. */
+const scratchpadLineEnding = (content: string): string =>
+	content.includes("\r\n") ? "\r\n" : "\n";
+
 export function scratchpadAdd(
 	content: string,
 	text: string,
@@ -854,8 +858,9 @@ export function scratchpadAdd(
 	if (!content.trim()) {
 		return serializeScratchpad([{ done: false, text, meta }]);
 	}
-	const base = content.replace(/\n+$/, "");
-	return `${base}\n${meta}\n- [ ] ${text}\n`;
+	const eol = scratchpadLineEnding(content);
+	const base = content.replace(/(?:\r?\n)+$/, "");
+	return `${base}${eol}${meta}${eol}- [ ] ${text}${eol}`;
 }
 
 export function scratchpadToggle(
@@ -863,7 +868,8 @@ export function scratchpadToggle(
 	needle: string,
 	done: boolean,
 ): { content: string; matched: boolean } {
-	const lines = content.split("\n");
+	const eol = scratchpadLineEnding(content);
+	const lines = content.split(/\r?\n/);
 	const lower = needle.toLowerCase();
 	for (let i = 0; i < lines.length; i++) {
 		const m = lines[i].match(SCRATCHPAD_ITEM_REGEX);
@@ -871,7 +877,7 @@ export function scratchpadToggle(
 		if ((m[1].toLowerCase() === "x") === done) continue;
 		if (!m[2].toLowerCase().includes(lower)) continue;
 		lines[i] = `- [${done ? "x" : " "}] ${m[2]}`;
-		return { content: lines.join("\n"), matched: true };
+		return { content: lines.join(eol), matched: true };
 	}
 	return { content, matched: false };
 }
@@ -880,7 +886,8 @@ export function scratchpadClearDone(content: string): {
 	content: string;
 	removed: number;
 } {
-	const lines = content.split("\n");
+	const eol = scratchpadLineEnding(content);
+	const lines = content.split(/\r?\n/);
 	const out: string[] = [];
 	let removed = 0;
 	for (const line of lines) {
@@ -898,7 +905,7 @@ export function scratchpadClearDone(content: string): {
 		}
 		out.push(line);
 	}
-	return { content: out.join("\n"), removed };
+	return { content: out.join(eol), removed };
 }
 
 // ---------------------------------------------------------------------------

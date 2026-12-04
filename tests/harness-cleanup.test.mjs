@@ -50,7 +50,7 @@ test('malformed or mismatched closed receipts still fail closed before deleting 
   }
 });
 
-test('scheduled cleanup shares the installation lease and serializes competing cleaners', async t => {
+test('scheduled cleanup shares the installation lease and serializes competing cleaners', {skip: process.platform === 'win32' && 'the scheduled wrapper is a flock shell script'}, async t => {
   const f = await fixture(t);
   const logs = path.join(f.home, '.pi/agent/logs');
   await fs.mkdir(logs, { recursive: true });
@@ -69,4 +69,14 @@ test('scheduled cleanup shares the installation lease and serializes competing c
   const allowed = run('--shared', 'harness-session.lock');
   assert.equal(allowed.status, 0, allowed.stderr);
   assert.equal(await fs.readFile(invoked, 'utf8'), 'ran');
+});
+
+test('a harness root reached through a link is refused on every platform rule', async (t) => {
+  const base = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'harness-link-'));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  await fs.mkdir(path.join(base, 'real', '.pi'), { recursive: true });
+  await fs.symlink(path.join(base, 'real'), path.join(base, 'linked'), 'junction');
+  for (const platform of ['linux', 'win32']) {
+    await assert.rejects(cleanupHarness({ home: path.join(base, 'linked'), platform }), /must not be a symlink/);
+  }
 });

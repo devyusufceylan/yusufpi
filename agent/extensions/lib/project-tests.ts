@@ -11,6 +11,7 @@ import { tokenizeSimple } from './bash-routing.ts';
 import { commandArgv, isTestLikeCommand, joinCheckBody, peelCheckPrefix, PIPED_FILTER } from './task-state/ingest.ts';
 import { registerContinuationSource, resumesElsewhere } from './continuation-notice.ts';
 import { isSessionStopped } from './session-stop.ts';
+import { canonicalPath } from './path-safety.ts';
 import { attributeWorkspacePath, recordWorkspaceMutation } from './workspace-write-lease.ts';
 import { containsPath } from './path-safety.ts';
 
@@ -742,7 +743,8 @@ export function createProjectTestLifecycle(pi: any, options: { shadow?: boolean;
         // Successful native receipts cover paths beyond the bounded scan.
         const raw = mutationPath;
         if (['write', 'edit'].includes(event.toolName) && (!event.isError || event.details?.fileMutation) && typeof raw === 'string') {
-          const relative = path.relative(state.root || ctx.cwd, path.resolve(ctx.cwd, raw));
+          // The scan keys files by their canonical root and "/" separators; Windows spells both differently.
+          const relative = path.relative(canonicalPath(state.root || ctx.cwd), canonicalPath(path.resolve(ctx.cwd, raw))).split(path.sep).join('/');
           if (!relative.startsWith('../') && !path.isAbsolute(relative) && isProjectTestSource(relative) && (before === state.revision || !state.changed.includes(relative))) {
             const current = projectContentHash(state.root || ctx.cwd, relative, sourceDigests);
             if (!current || current !== previousHash) {

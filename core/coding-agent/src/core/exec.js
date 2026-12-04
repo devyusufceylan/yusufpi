@@ -1,6 +1,5 @@
 /** Shared command execution utilities for extensions and custom tools. */
-import { spawn } from "node:child_process";
-import { waitForChildProcess } from "../utils/child-process.js";
+import { spawnProcess, waitForChildProcess } from "../utils/child-process.js";
 import { killProcessTree, trackDetachedChildPid, untrackDetachedChildPid } from "../utils/shell.js";
 
 /** Execute a command with owned process-tree cancellation and timeout. */
@@ -12,7 +11,7 @@ export async function execCommand(command, args, cwd, options) {
     if (options?.signal?.aborted) {
         return { stdout: "", stderr: "Command aborted", code: 1, killed: true };
     }
-    const proc = spawn(command, args, {
+    const proc = spawnProcess(command, args, {
         cwd,
         shell: false,
         detached: process.platform !== "win32",

@@ -475,7 +475,7 @@ let tarProbe;
 function hasTar() {
   if (tarProbe !== undefined) return tarProbe;
   try {
-    const probe = spawnSync("tar", ["--version"], { encoding: "utf8", timeout: 10_000 });
+    const probe = spawnSync("tar", ["--version"], { encoding: "utf8", timeout: 10_000, windowsHide: true });
     tarProbe = !probe.error && probe.status === 0;
   } catch {
     tarProbe = false;
@@ -491,13 +491,13 @@ function runPowershell(command) {
   return spawnSync(
     process.platform === "win32" ? "powershell.exe" : "pwsh",
     ["-NoProfile", "-NonInteractive", "-Command", command],
-    { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024 },
+    { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true },
   );
 }
 
 function listArchive(archivePath, kind) {
   if (kind === "tar.gz") {
-    const listing = spawnSync("tar", ["-tzf", archivePath], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024 });
+    const listing = spawnSync("tar", ["-tzf", archivePath], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
     if (listing.error) throw listing.error;
     if (listing.status !== 0) throw new Error(`Archive listing failed: ${(listing.stderr || "").trim().slice(0, 400) || listing.status}`);
     return listing.stdout.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
@@ -505,7 +505,7 @@ function listArchive(archivePath, kind) {
   const powershell = runPowershell(
     `Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::OpenRead(${powershellQuote(archivePath)}).Entries | ForEach-Object { $_.FullName }`,
   );
-  const listing = powershell.error ? spawnSync("tar", ["-tf", archivePath], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024 }) : powershell;
+  const listing = powershell.error ? spawnSync("tar", ["-tf", archivePath], { encoding: "utf8", timeout: 120_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }) : powershell;
   if (listing.error) throw listing.error;
   if (listing.status !== 0) throw new Error(`Archive listing failed: ${(listing.stderr || "").trim().slice(0, 400) || listing.status}`);
   return listing.stdout.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
@@ -513,7 +513,7 @@ function listArchive(archivePath, kind) {
 
 function extractArchive(archivePath, destination, kind) {
   const tarArgs = kind === "tar.gz" ? ["-xzf", archivePath, "-C", destination] : ["-xf", archivePath, "-C", destination];
-  const extracted = spawnSync("tar", tarArgs, { encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024 });
+  const extracted = spawnSync("tar", tarArgs, { encoding: "utf8", timeout: 600_000, maxBuffer: 64 * 1024 * 1024, windowsHide: true });
   if (!extracted.error && extracted.status === 0) return;
   if (kind === "zip" && process.platform === "win32") {
     const fallback = runPowershell(
@@ -633,7 +633,7 @@ function cleanupStaged() {
   catch (error) { log("staged source kept: " + reason(error)); }
 }
 function runNode(args, extraEnv) {
-  const result = spawnSync(process.execPath, args, { encoding: "utf8", env: Object.assign({}, process.env, extraEnv || {}), maxBuffer: MAX_OUTPUT });
+  const result = spawnSync(process.execPath, args, { encoding: "utf8", env: Object.assign({}, process.env, extraEnv || {}), maxBuffer: MAX_OUTPUT, windowsHide: true });
   if (result.stdout) log(result.stdout.trim());
   if (result.stderr) log(result.stderr.trim());
   if (result.error) throw result.error;

@@ -5,12 +5,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { selectAutoTeamPlan } from '../core/coding-agent/src/core/auto-model.js';
+import { renameReplacing } from '../core/coding-agent/src/utils/platform-fs.js';
 
 const text = (value, max) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) throw Error('Invalid input.');
   return value.trim();
 };
 const entryOf = model => ({ provider: model.provider, id: model.id, ...(typeof model.name === 'string' && model.name ? { name: model.name } : {}), ...(model.cost ? { cost: model.cost } : {}), ...(model.contextWindow ? { contextWindow: model.contextWindow } : {}) });
+
+function writeJson(file, contents) {
+  const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    fs.writeFileSync(tmp, contents, { mode: 0o600 });
+    renameReplacing(tmp, file);
+  } catch (error) {
+    try { fs.rmSync(tmp, { force: true }); } catch {}
+    throw error;
+  }
+}
 
 export function createModelChoices({ prefs, settings, listModels, cacheFile, modelsJsonPath, currentModelOf, emit, upstreamCatalog }) {
   // prefs = the core's model-preferences.js namespace; settings() -> SettingsManager.
@@ -25,19 +37,15 @@ export function createModelChoices({ prefs, settings, listModels, cacheFile, mod
   }
   function writeDiskCache(models) {
     try {
-      const tmp = `${cacheFile}.${process.pid}.${randomUUID()}.tmp`;
       fs.mkdirSync(path.dirname(cacheFile), { recursive: true });
-      fs.writeFileSync(tmp, JSON.stringify({ models }), { mode: 0o600 });
-      fs.renameSync(tmp, cacheFile);
+      writeJson(cacheFile, JSON.stringify({ models }));
     } catch { /* the cache only speeds the next start */ }
   }
   function readModelsJson() {
     try { return JSON.parse(fs.readFileSync(modelsJsonPath, 'utf8')); } catch (error) { if (error.code === 'ENOENT') return {}; throw Error('models.json is not valid JSON; fix it before changing the upstream.'); }
   }
   function writeModelsJson(json) {
-    const tmp = `${modelsJsonPath}.${process.pid}.${randomUUID()}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(json, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, modelsJsonPath);
+    writeJson(modelsJsonPath, JSON.stringify(json, null, 2));
   }
   async function build(models, stale, sessionId) {
     const manager = await settings();

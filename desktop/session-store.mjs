@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { renameReplacing } from '../core/coding-agent/src/utils/platform-fs.js';
 
 const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const STATES = new Set(['open', 'closed', 'archived']);
@@ -100,7 +101,7 @@ export class SessionStore {
       fs.fsyncSync(descriptor);
       fs.closeSync(descriptor);
       descriptor = undefined;
-      fs.renameSync(temporary, this.file);
+      renameReplacing(temporary, this.file);
       temporaryExists = false;
       clearTimeout(this.draftTimer);
       this.draftTimer = undefined;

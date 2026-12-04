@@ -34,6 +34,12 @@ test('the built-in notes cover every area a session needs judgment in', () => {
   assert.match(WORKING_NOTES, /Time is part of the result\. Before a job with several pieces, lay out which are independent, which need another piece's result and which touch the same file, then launch the independent ones in one call\./);
   assert.match(WORKING_NOTES, /The longest chain of pieces that depend on each other sets the finish time: shorten it first\./);
   assert.match(WORKING_NOTES, /Never queue pieces behind one subagent or one file when they could be built in files of their own and joined once\./);
+  // Every request is a paid round trip: lookups are batched, in the main notes and in a child's.
+  const BATCH = 'Each response you send is a separate paid request that re-reads your whole context. Put every lookup you already know you need (reads, searches, listings, checks: read_many, grep, find, ls, bash) into ONE response as parallel tool calls, and read the whole relevant part of a file at once instead of paging through it. Chain calls only when one needs the result of another.';
+  assert.ok(WORKING_NOTES.includes(BATCH));
+  assert.ok(DELEGATED_NOTES.includes(BATCH));
+  // Questions go through ask_user, recommended option first; the owner's 60 s auto-accept lives in the tool.
+  assert.match(WORKING_NOTES, /Put the question through the ask_user tool with the option you recommend first; if the user does not answer within 60 s that option is taken/);
   assert.match(WORKING_NOTES, /The user's own words outrank every design default/);
   assert.match(WORKING_NOTES, /compare old and new screenshots/);
   assert.match(WORKING_NOTES, /checked or unchecked checklist item/);
@@ -154,7 +160,7 @@ test('a delegated child gets the short notes after its role prompt, with the sam
   const appended = buildSystemPrompt({ cwd: '/work/project', appendSystemPrompt: 'You are a worker.' });
   assert.ok(appended.includes(DELEGATED_NOTES), 'a child whose role was appended to the base prompt gets the short form too');
   assert.doesNotMatch(appended, /Working notes \(/);
-  assert.ok(DELEGATED_NOTES.length < 3_200, `the short form stays short (${DELEGATED_NOTES.length} chars)`);
+  assert.ok(DELEGATED_NOTES.length < 3_700, `the short form stays short (${DELEGATED_NOTES.length} chars)`);
   for (const anchor of ['The brief is the whole assignment', 'Never invent', 'waiting for the session that gave you the task', 'what was verified'])
     assert.ok(DELEGATED_NOTES.includes(anchor), anchor);
   const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yp-notes-child-'));

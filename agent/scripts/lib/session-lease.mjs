@@ -39,10 +39,16 @@ function exclusivePid(dir) {
   return parsePid(ifPresent(() => fs.readFileSync(path.join(dir, 'exclusive'), 'utf8'))?.trim() ?? '');
 }
 
-function dropGate(gate, owner) {
-  remove(path.join(gate, owner));
+// rmdir only ever removes an empty directory, so a gate another process has
+// just populated survives.
+function removeEmptyGate(gate) {
   try { fs.rmdirSync(gate); }
   catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; }
+}
+
+function dropGate(gate, owner) {
+  remove(path.join(gate, owner));
+  removeEmptyGate(gate);
 }
 
 // Serialize the short check/publish and stale-removal operations. A populated
@@ -58,6 +64,9 @@ function tryGate(dir) {
       if (!pid || isLive(pid)) return;
       dropGate(gate, owner);
     }
+    // A releaser that died between unlink and rmdir leaves an empty gate.
+    // POSIX renames over it; Windows refuses, so clear it first.
+    if (!owners.length) removeEmptyGate(gate);
   }
   const staged = fs.mkdtempSync(path.join(dir, `.gate-${process.pid}-`));
   const owner = path.basename(staged);

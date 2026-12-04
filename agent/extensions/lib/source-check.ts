@@ -2,10 +2,10 @@
  * LLM calls. Native parsers receive a stable source snapshot on stdin. */
 import path from 'node:path';
 import os from 'node:os';
-import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 
 import { readSourceFiles } from '../pi-lens/context-code.mjs';
+import { trustedExecutable } from '../../scripts/workspace-facts.mjs';
 import {codeNoiseSupported, inspectCodeNoise} from './code-noise.mjs';
 import {codeSlop, familyOf, findDuplicates, neighborSources} from './code-quality.ts';
 import {auditable, auditSource} from './code-audit.ts';
@@ -34,9 +34,10 @@ except (ValueError,RecursionError) as e:
  print(str(e));sys.exit(1)
 `;
 const specs: Record<string,{command:string;args:string[]}> = {
-  '.py':{command:'python3',args:['-I','-S','-c',PYTHON]},
-  '.pyi':{command:'python3',args:['-I','-S','-c',PYTHON]},
-  '.toml':{command:'python3',args:['-I','-S','-c',TOML]},
+  // -X utf8: -I ignores the environment, and a Windows console codepage would misread the source.
+  '.py':{command:'python3',args:['-I','-S','-X','utf8','-c',PYTHON]},
+  '.pyi':{command:'python3',args:['-I','-S','-X','utf8','-c',PYTHON]},
+  '.toml':{command:'python3',args:['-I','-S','-X','utf8','-c',TOML]},
   '.sh':{command:'bash',args:['--noprofile','--norc','-n']},
   '.bash':{command:'bash',args:['--noprofile','--norc','-n']},
   '.rb':{command:'ruby',args:['--disable=gems','-c']},
@@ -56,32 +57,34 @@ function noiseActivity(noise: any) {
   });} catch { /* Activity visibility must not change the source-check outcome. */ }
 }
 
-/** Ignore relative/project PATH entries and interpreter startup variables.
- * Never resolve an executable from the workspace or its dependencies. */
-async function executable(command: string, cwd: string) {
-  const root = await fs.realpath(cwd);
-  for (const directory of [...new Set((process.env.PATH ?? '/usr/bin:/bin').split(path.delimiter))]) {
-    if (!path.isAbsolute(directory)) continue;
-    try {
-      const candidate = await fs.realpath(path.join(directory,command));
-      const relative = path.relative(root,candidate);
-      if (relative === '' || relative !== '..' && !relative.startsWith('..'+path.sep) && !path.isAbsolute(relative)) continue;
-      if (!(await fs.stat(candidate)).isFile()) continue;
-      await fs.access(candidate,1);
-      return candidate;
-    } catch { /* A missing or inaccessible PATH candidate does not rule out later trusted directories. */ }
+/** Resolve the parser outside the workspace and its dependencies, with the
+ * program names and install places each platform actually has. */
+export async function nativeParser(ext: string, cwd: string, {platform = process.platform, env = process.env}: {platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv} = {}) {
+  const spec = specs[ext];
+  const windows = platform === 'win32';
+  // Windows has no python3.exe from python.org: its launcher is "py -3", then "python".
+  const names = windows && spec.command === 'python3'
+    ? [['py','-3'],['python'],['python3']] : [[spec.command]];
+  // Git for Windows keeps bash.exe off PATH.
+  const fallbackDirectories = windows && spec.command === 'bash'
+    ? [env.ProgramFiles, env['ProgramFiles(x86)']].filter(Boolean).map(base => path.join(base!,'Git','bin')) : [];
+  for (const [name,...prefix] of names) {
+    const command = await trustedExecutable(name,cwd,{env,platform,fallbackDirectories});
+    if (command) return {command,args:[...prefix,...spec.args]};
   }
   return undefined;
 }
 
 async function nativeCheck(ext: string, source: string, cwd: string, timeout: number, signal?: AbortSignal): Promise<Outcome> {
   const spec = specs[ext];
-  const command = await executable(spec.command,cwd);
+  const parser = await nativeParser(ext,cwd);
   cancelled(signal);
-  if (!command) return {status:'unavailable',checker:spec.command,diagnostics:[`${spec.command} is not installed outside the workspace`]};
+  if (!parser) return {status:'unavailable',checker:spec.command,diagnostics:[`${spec.command} is not installed outside the workspace`]};
   return new Promise((resolve,reject) => {
     let output = '', stopped = false, finished = false;
-    const child = spawn(command,spec.args,{cwd:os.tmpdir(),env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8',LC_ALL:'C.UTF-8'},stdio:['pipe','pipe','pipe']});
+    // Windows programs load their libraries from their own folder; libuv adds SystemRoot and the profile variables.
+    const searchPath = process.platform === 'win32' ? path.dirname(parser.command) : '/usr/bin:/bin';
+    const child = spawn(parser.command,parser.args,{cwd:os.tmpdir(),env:{PATH:searchPath,LANG:'C.UTF-8',LC_ALL:'C.UTF-8'},stdio:['pipe','pipe','pipe'],windowsHide:true});
     const timer = setTimeout(() => {stopped=true;child.kill('SIGKILL');},timeout);
     const abort = () => {stopped=true;child.kill('SIGKILL');};
     signal?.addEventListener('abort',abort,{once:true});

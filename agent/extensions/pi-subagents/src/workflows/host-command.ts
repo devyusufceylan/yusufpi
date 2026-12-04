@@ -1,9 +1,8 @@
-import { guardedCommand, SELF_MUTATION_ALLOWED } from "../../../lib/self-mutation-guard.ts";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { quoteExecutableForShell } from "../runs/shared/acceptance.ts";
+import { guardedVerifyShell, quoteExecutableForShell } from "../runs/shared/acceptance.ts";
 import { createOwnedProcessTreeController, type OwnedProcessTreeController } from "../runs/background/owned-process-tree.ts";
 import { resolveSingleOutputClaimPath } from "../runs/shared/single-output.ts";
 import { DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS, runFileSystemOperationWithRetry } from "../shared/file-system-retry.ts";
@@ -142,15 +141,6 @@ function writeExplicitOutput(outputParent: string, outputPath: string, capture: 
 	}
 }
 
-function terminateProcessTree(pid: number, controller: OwnedProcessTreeController): Promise<ProcessTreeTerminal> {
-	if (process.platform !== "win32") return controller.terminate();
-	return new Promise<ProcessTreeTerminal>((resolve) => {
-		const cleanup = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-		cleanup.once("error", () => { void controller.terminate().then(resolve); });
-		cleanup.once("close", () => { void controller.terminate().then(resolve); });
-	});
-}
-
 export async function executeWorkflowHostCommand(input: {
 	key: string;
 	params: WorkflowHostCommandParams;
@@ -174,12 +164,12 @@ export async function executeWorkflowHostCommand(input: {
 
 	return new Promise((resolve, reject) => {
 		const commandText = quoteExecutableForShell(input.params.command);
-		const guarded = SELF_MUTATION_ALLOWED ? { command: commandText, args: [] } : guardedCommand("/bin/sh", ["-c", commandText], { cwd: input.cwd });
+		const guarded = guardedVerifyShell(commandText, input.cwd);
 		const child = spawn(guarded.command, guarded.args, {
 			cwd: input.cwd,
 			env: process.env,
-			shell: SELF_MUTATION_ALLOWED,
-			stdio: ["ignore", "pipe", "pipe"],
+			shell: guarded.shell,
+			stdio: [guarded.input === undefined ? "ignore" : "pipe", "pipe"],
 			windowsHide: true,
 			detached: process.platform !== "win32",
 		});
@@ -189,7 +179,7 @@ export async function executeWorkflowHostCommand(input: {
 			if (settled) return;
 			timedOut = reason === "timeout";
 			stopped = reason === "abort";
-			if (processTree && child.pid !== undefined) termination ??= terminateProcessTree(child.pid, processTree);
+			if (processTree && child.pid !== undefined) termination ??= processTree.terminate();
 			else {
 				child.kill("SIGTERM");
 				termination ??= Promise.resolve({ state: "unknown", reason: "missing-process-id" });
@@ -200,6 +190,8 @@ export async function executeWorkflowHostCommand(input: {
 		const onAbort = () => terminate("abort");
 		if (input.signal.aborted) onAbort();
 		else input.signal.addEventListener("abort", onAbort, { once: true });
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(guarded.input);
 		child.stdout.on("data", (chunk: Buffer) => {
 			stdout = appendBounded(stdout, chunk, MAX_PREVIEW_BYTES);
 			capture = appendBounded(capture, chunk, MAX_CAPTURE_BYTES);
@@ -214,7 +206,7 @@ export async function executeWorkflowHostCommand(input: {
 			clearTimeout(timeout);
 			input.signal.removeEventListener("abort", onAbort);
 			const terminal = termination ? await termination : await processTree?.finishAfterWriterClose();
-			const cleanupError = process.platform !== "win32" && terminal?.state === "unknown" ? terminal.reason : undefined;
+			const cleanupError = terminal?.state === "unknown" && (termination || process.platform !== "win32") ? ("diagnostic" in terminal ? terminal.diagnostic : undefined) ?? terminal.reason : undefined;
 			const state = timedOut ? "timed-out" : stopped ? "stopped" : exitCode === 0 && !spawnError && !cleanupError ? "passed" : "failed";
 			const error = spawnError instanceof Error ? spawnError.message : spawnError ? String(spawnError) : cleanupError ? `Process-tree cleanup failed: ${cleanupError}.` : state === "timed-out" ? `Command timed out after ${input.params.timeoutMs}ms.` : state === "stopped" ? "Command stopped because the workflow was aborted." : state === "failed" ? `Command exited with code ${exitCode ?? "unknown"}.` : undefined;
 			try {

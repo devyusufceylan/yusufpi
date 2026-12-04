@@ -1,5 +1,10 @@
 import type { Context } from "../context.ts";
 import { type ExecutionEnv, ExecutionError, FileError, type FileInfo, type Result, type ShellExecOptions, type ShellExecResult } from "../types.ts";
+export declare function getShellCommandInvocation(config: {
+    shell: string;
+    args: string[];
+    commandTransport?: "argv" | "stdin";
+}, command: string, platform?: NodeJS.Platform): { args: string[]; input?: string };
 export declare class NodeExecutionEnv implements ExecutionEnv {
     cwd: string;
     private shellPath?;

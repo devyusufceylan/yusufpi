@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 
 const root = path.resolve(import.meta.dirname, '..');
 const sub = path.join(root, 'agent/extensions/pi-subagents/src');
-const { recordChild, endOwnChildren, endOrphans, signalOwnChildrenAtExit, stillRunningNote, keepStillRunningNote } = await import(pathToFileURL(path.join(sub, 'runs/shared/nothing-left-running.ts')).href);
+const { recordChild, endOwnChildren, endOrphans, signalOwnChildrenAtExit, stillRunningNote, stillRunningUpdate, withStillRunningUpdate } = await import(pathToFileURL(path.join(sub, 'runs/shared/nothing-left-running.ts')).href);
 const { readProcessState } = await import(pathToFileURL(path.join(sub, 'shared/process-start-identity.ts')).href);
 
 const identityOf = (pid) => readProcessState(pid).startIdentity;
@@ -223,17 +223,30 @@ test('a malformed owner or an unreadable folder never throws', async (t) => {
 	assert.doesNotThrow(() => recordChild({ kind: 'foreground', pid: 999999999, group: false }, { dir }));
 });
 
-test('the still-running note read after a worker finished names only workers still out, or goes', () => {
+test('a still-running note is never rewritten: a line after the newest message names the workers that finished', () => {
 	const note = (jobs) => ({ role: 'custom', customType: 'subagents-still-running', content: stillRunningNote(jobs, 600_000), details: { jobs }, timestamp: 600_000 });
 	const a = { asyncId: 'a', name: 'scout', startedAt: 0 };
 	const b = { asyncId: 'b', name: 'builder', startedAt: 0 };
 	const user = { role: 'user', content: 'hi' };
-	assert.equal(keepStillRunningNote(user, () => false), user, 'other messages pass unchanged');
 	const both = note([a, b]);
-	assert.equal(keepStillRunningNote(both, () => true), both, 'nothing finished: the note is untouched');
-	const cut = keepStillRunningNote(both, (id) => id === 'b');
-	assert.match(cut.content, /builder/);
-	assert.doesNotMatch(cut.content, /scout/);
-	assert.deepEqual(cut.details.jobs, [b]);
-	assert.equal(keepStillRunningNote(both, () => false), undefined, 'every worker finished: no note is sent');
+	const history = [user, both, { role: 'assistant', content: 'ok' }, { role: 'user', content: 'go on' }];
+	assert.equal(stillRunningUpdate([user], () => false), undefined, 'no note, nothing to update');
+	assert.equal(stillRunningUpdate(history, () => true), undefined, 'nothing finished: nothing to say');
+	const some = stillRunningUpdate(history, (id) => id === 'b');
+	assert.match(some, /scout finished\. The other workers named there are still out\./);
+	assert.doesNotMatch(some, /builder/);
+	assert.match(stillRunningUpdate(history, () => false), /scout; builder finished\. No worker named there is still out\./);
+	assert.equal(stillRunningUpdate([note([a]), { role: 'user', content: 'x' }, note([b])], (id) => id === 'b'), undefined, 'only the newest note counts');
+});
+
+test('requests before and after a worker finished share the same history byte for byte', () => {
+	const note = { role: 'custom', customType: 'subagents-still-running', content: stillRunningNote([{ name: 'scout', startedAt: 0 }], 600_000), details: { jobs: [{ asyncId: 'a', name: 'scout', startedAt: 0 }] }, timestamp: 600_000 };
+	const history = [{ role: 'user', content: 'start' }, { role: 'assistant', content: 'working' }, note, { role: 'user', content: 'next' }];
+	const before = withStillRunningUpdate(history, () => true) ?? history;
+	const grown = [...history, { role: 'assistant', content: 'more' }, { role: 'user', content: 'again' }];
+	const after = withStillRunningUpdate(grown, () => false);
+	assert.ok(after, 'the finished worker is named');
+	assert.equal(JSON.stringify(after.slice(0, history.length)), JSON.stringify(before.slice(0, history.length)), 'the note and everything before it are untouched');
+	assert.equal(after.at(-1).customType, 'subagents-still-running-update');
+	assert.deepEqual(after.slice(0, -1), grown);
 });

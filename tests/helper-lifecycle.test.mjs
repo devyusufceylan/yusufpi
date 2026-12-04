@@ -191,9 +191,8 @@ test('only core-provenanced interactive and RPC inputs receive one structured ad
 	};
 	const rewritten = await f.emit('context', batch);
 	assert.deepEqual(rewritten.messages.filter((message) => message.customType === 'prompt-analysis-context').map((message) => message.details.requestId), ['request-a', 'request-b']);
-	assert.equal(rewritten.messages[1].role, 'custom');
-	assert.equal(rewritten.messages[3].role, 'custom');
-	const firstContext = rewritten.messages[1].content[0].text;
+	assert.deepEqual(rewritten.messages.map((message) => message.role), ['user', 'user', 'custom', 'custom'], 'the advisories follow the newest message, in request order');
+	const firstContext = rewritten.messages[2].content[0].text;
 	const full = JSON.parse(firstContext.split('\n')[1]);
 	for (const key of ['deliverables', 'dependencies', 'references', 'suggestedCapabilities', 'expectedTools', 'expectedSkills', 'completionConditions', 'ambiguities']) assert.ok(key in full, key);
 	assert.equal(full.needsMemory, true);
@@ -479,6 +478,33 @@ test('only the newest user request keeps its advisory in later provider payloads
 		requestMessages: [...requestMessages, { requestId: 'turn-c', turnId: 'turn-turn-c', messageIndex: 3 }],
 	});
 	assert.equal(later, undefined, 'an older advisory is never re-inserted once a newer request exists');
+});
+
+test('the advisory sits after the newest message, so consecutive requests share their earlier history byte for byte', async (t) => {
+	const f = fixture();
+	t.after(() => f.emit('session_shutdown'));
+	await f.emit('session_start', { reason: 'new' });
+	await f.emit('input', input({ prompt: promptA, requestId: 'turn-a' }));
+	await settleMicroAnalyses();
+	const user = { role: 'user', content: [{ type: 'text', text: promptA }] };
+	const requestMessages = [{ requestId: 'turn-a', turnId: 'turn-turn-a', messageIndex: 0 }];
+	const history = [user];
+	const sent = [];
+	for (const step of ['first request', 'after a tool result', 'after another tool result']) {
+		const result = await f.emit('context', { messages: history, requestMessages });
+		const payload = result?.messages ?? history;
+		assert.deepEqual(payload.filter((message) => message.customType === 'prompt-analysis-context').map((message) => message.details.requestId), ['turn-a'], step);
+		assert.equal(payload.at(-1).customType, 'prompt-analysis-context', `${step}: the advisory is the last message`);
+		sent.push({ history: JSON.stringify(history), payload: JSON.stringify(payload.slice(0, history.length)) });
+		history.push({ role: 'assistant', content: [{ type: 'text', text: `step ${history.length}` }] }, { role: 'user', content: [{ type: 'text', text: `tool result ${history.length}` }] });
+	}
+	// The request after a user's next prompt: the earlier turn's advisory leaves the tail, never the history.
+	await f.emit('input', input({ prompt: promptB, requestId: 'turn-b' }));
+	await settleMicroAnalyses();
+	const nextHistory = [...history, { role: 'user', content: [{ type: 'text', text: promptB }] }];
+	const next = await f.emit('context', { messages: nextHistory, requestMessages: [...requestMessages, { requestId: 'turn-b', turnId: 'turn-turn-b', messageIndex: nextHistory.length - 1 }] });
+	for (const request of sent) assert.equal(request.payload, request.history, 'the history a request carried is exactly the start of the next request');
+	assert.equal(JSON.stringify(next.messages.slice(0, nextHistory.length)), JSON.stringify(nextHistory));
 });
 
 test('startup and reload restore only the active branch, never an abandoned task', async (t) => {

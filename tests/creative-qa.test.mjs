@@ -197,6 +197,6 @@ test("qaFolder creates a missing workspace output folder instead of failing with
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const output = await qa.qaFolder("build/ui-review/pass1", dir, "ui-review", "matrix");
   assert.ok(fs.statSync(output).isDirectory());
-  assert.equal(path.dirname(output), path.join(fs.realpathSync(dir), "build/ui-review/pass1"));
+  assert.equal(path.dirname(output), path.join(fs.realpathSync.native(dir), "build/ui-review/pass1"));
   await assert.rejects(() => qa.qaFolder("../outside", dir, "ui-review", "matrix"), /inside the current workspace/);
 });

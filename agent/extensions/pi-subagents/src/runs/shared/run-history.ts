@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { resolveInstalledPiPackageRoot, resolvePiPackageRoot } from "./pi-spawn.ts";
 import { DEFAULT_FILE_SYSTEM_RETRY_DELAYS_MS, waitForFileSystemRetry } from "../../shared/file-system-retry.ts";
 import * as fs from "node:fs";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 import * as path from "node:path";
 import { getAgentDir, lastAssistantStopReason, PI_CODING_AGENT_PACKAGE_ROOT_ENV } from "../../shared/utils.ts";
 import { isUnexplainedProcessSignal } from "./process-signal.ts";
@@ -283,7 +284,7 @@ function writePrivateHistory(historyPath: string, lines: string[]): void {
 	const tmp = `${historyPath}.${process.pid}.${randomUUID()}.tmp`;
 	try {
 		fs.writeFileSync(tmp, lines.length ? `${lines.join("\n")}\n` : "", { encoding: "utf-8", mode: PRIVATE_FILE_MODE, flag: "wx" });
-		fs.renameSync(tmp, historyPath);
+		renameReplacing(tmp, historyPath);
 	} finally { try { fs.unlinkSync(tmp); } catch {} }
 }
 

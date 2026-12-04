@@ -16,6 +16,7 @@
 
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 import * as path from "node:path";
 import { writeAtomicJson } from "../../shared/atomic-json.ts";
 import { POLL_INTERVAL_MS } from "../../shared/types.ts";
@@ -28,7 +29,7 @@ function writeJsonToExistingDir(filePath: string, payload: object): void {
 	const tempPath = path.join(path.dirname(filePath), `.${path.basename(filePath)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
 	try {
 		fs.writeFileSync(tempPath, JSON.stringify(payload, null, 2), { encoding: "utf-8", flag: "wx" });
-		fs.renameSync(tempPath, filePath);
+		renameReplacing(tempPath, filePath);
 	} finally {
 		fs.rmSync(tempPath, { force: true });
 	}

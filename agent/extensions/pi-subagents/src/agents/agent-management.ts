@@ -124,6 +124,10 @@ function sanitizeName(name: string): string {
 	return name.toLowerCase().trim().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "").replace(/-+/g, "-").replace(/^-+|-+$/g, "");
 }
 
+function isWindowsDeviceName(name: string): boolean {
+	return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(name);
+}
+
 function parsePackageConfig(value: unknown): { packageName?: string; error?: string } {
 	return parsePackageName(value, "config.package");
 }
@@ -964,6 +968,7 @@ export function handleCreate(params: ManagementParams, ctx: ManagementContext): 
 	if (typeof cfg.description !== "string" || !cfg.description.trim()) return result("config.description is required and must be a non-empty string.", true);
 	const name = sanitizeName(cfg.name);
 	if (!name) return result("config.name is invalid after sanitization. Use letters, numbers, spaces, or hyphens.", true);
+	if (isWindowsDeviceName(name)) return result("config.name is a reserved Windows device name.", true);
 	const parsedPackage = parsePackageConfig(cfg.package);
 	if (parsedPackage.error) return result(parsedPackage.error, true);
 	const runtimeName = buildRuntimeName(name, parsedPackage.packageName);
@@ -1032,6 +1037,7 @@ export function handleUpdate(params: ManagementParams, ctx: ManagementContext): 
 	if (hasKey(cfg, "name")) {
 		newLocalName = sanitizeName(cfg.name as string);
 		if (!newLocalName) return result("config.name is invalid after sanitization.", true);
+		if (isWindowsDeviceName(newLocalName)) return result("config.name is a reserved Windows device name.", true);
 	}
 	let newPackageName = target.packageName;
 	if (hasKey(cfg, "package")) {

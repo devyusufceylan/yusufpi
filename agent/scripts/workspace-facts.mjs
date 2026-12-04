@@ -8,6 +8,31 @@ import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 const exec = promisify(execFile);
+
+// Windows ships WSL launchers named bash.exe that run another operating system.
+const WSL_BASH = /\\(?:windows\\(?:system32|sysnative)|microsoft\\windowsapps)\\bash\.exe$/i;
+
+/** A program the workspace cannot shadow: absolute PATH entries only, never a
+ * file inside the workspace. On Windows only a native .exe counts, because a
+ * .cmd or .bat shim would need a shell. Undefined when there is none. */
+export async function trustedExecutable(command, cwd, { env = process.env, platform = process.platform, fallbackDirectories = [] } = {}) {
+  const windows = platform === "win32";
+  const root = await fs.realpath(cwd);
+  const searched = env.PATH ?? env.Path ?? (windows ? "" : "/usr/bin:/bin");
+  for (const directory of new Set([...searched.split(path.delimiter), ...fallbackDirectories])) {
+    // On Windows "\\tools" counts as absolute but follows the current drive.
+    if (!path.isAbsolute(directory) || (process.platform === "win32" && !/^(?:[A-Za-z]:|[\\/]{2})/.test(directory))) continue;
+    try {
+      const candidate = await fs.realpath(path.join(directory, windows ? `${command}.exe` : command));
+      const relative = path.relative(root, candidate);
+      if (relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))) continue;
+      if (windows && WSL_BASH.test(candidate)) continue;
+      if (!(await fs.stat(candidate)).isFile()) continue;
+      await fs.access(candidate, constants.X_OK);
+      return candidate;
+    } catch { /* A missing or inaccessible candidate does not rule out later trusted directories. */ }
+  }
+}
 const MARKERS = [
   "package.json",
   "pnpm-workspace.yaml",
@@ -354,11 +379,19 @@ export async function workspaceFacts(cwd, signal) {
     GIT_NO_LAZY_FETCH: "1",
     GIT_ALLOW_PROTOCOL: "",
   });
+  // The fixed POSIX PATH finds nothing on Windows: resolve git.exe from the
+  // user's PATH, outside the workspace, and run it by its full path.
+  let gitCommand = "git";
+  if (process.platform === "win32") {
+    gitCommand = await trustedExecutable("git", root);
+    if (gitCommand) env.PATH = path.dirname(gitCommand);
+  }
   const git = async (args) => {
     operationSignal.throwIfAborted();
     try {
+      if (!gitCommand) throw Object.assign(new Error("git unavailable"), { code: "ENOENT" });
       const r = await exec(
-        "git",
+        gitCommand,
         [
           "--no-pager",
           "--no-optional-locks",
@@ -873,6 +906,9 @@ export function isProjectReviewSource(file) {
   );
 }
 
+/** How a discovered file is told apart from its later versions without reading it. */
+export const statFingerprint = stat => `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+
 /** Local test setup and source metadata only. Never executes project code,
  * imports a config, reads secrets or follows a symlink. A bounded scan cannot
  * establish absence or ownership of every test/change in a large workspace. */
@@ -956,7 +992,7 @@ export async function projectTestFacts(cwd, signal, options = {}) {
           const stat = outcome.value;
           if (!stat.isFile()) { result.truncated = true; continue; }
           const { relative, testSource, reviewSource } = batch[index];
-          const fingerprint = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`;
+          const fingerprint = statFingerprint(stat);
           if (testSource) result.sources[relative] = fingerprint;
           if (reviewSource) result.reviewSources[relative] = fingerprint;
           if (TEST_PATH.test(relative) && result.tests.length < 40)

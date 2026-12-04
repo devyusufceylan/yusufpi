@@ -1,13 +1,13 @@
 import { guardedCommand } from "../../../../lib/self-mutation-guard.ts";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { type ChildProcessWithoutNullStreams } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { finished } from "node:stream/promises";
 import type { ExternalProcessStatus } from "../../shared/types.ts";
 import { createOwnedProcessTreeController, type OwnedProcessTreeController } from "../background/owned-process-tree.ts";
 import { omitExtensionBindingsEnv } from "./extension-bindings.ts";
-import {
+import { externalCliSpawners,
 	invalidateExternalCliPreflight,
 	preflightExternalCli,
 	type ExternalCliPreflightResult,
@@ -142,15 +142,6 @@ function classifyInvalidation(error: string): "auth" | "permission" | "launch" {
 	return "launch";
 }
 
-function terminateExternalProcessTree(pid: number, controller: OwnedProcessTreeController): Promise<unknown> {
-	if (process.platform !== "win32") return controller.terminate();
-	return new Promise((resolve) => {
-		const cleanup = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
-		cleanup.once("error", () => { void controller.terminate().then(resolve); });
-		cleanup.once("close", () => { void controller.terminate().then(resolve); });
-	});
-}
-
 export function runExternalCli(input: {
 	command: string;
 	args?: string[];
@@ -240,7 +231,7 @@ export function runExternalCli(input: {
 		let settled = false;
 		let processTree: OwnedProcessTreeController | undefined;
 		let processPid: number | undefined;
-		let termination: Promise<unknown> | undefined;
+		let termination: ReturnType<OwnedProcessTreeController["terminate"]> | undefined;
 		const flushProgress = () => {
 			if (!latestProgress) return;
 			input.onParserProgress?.(latestProgress);
@@ -263,13 +254,13 @@ export function runExternalCli(input: {
 			if (settled || timedOut || stopped || parserError) return;
 			timedOut = reason === "timeout";
 			stopped = reason === "stop";
-			if (processTree && processPid !== undefined) termination = terminateExternalProcessTree(processPid, processTree);
+			if (processTree && processPid !== undefined) termination = processTree.terminate();
 		};
 		const failParser = (error: unknown) => {
 			if (parserError) return;
 			parserError = error instanceof Error ? error : new Error(String(error));
 			if (input.preflight) invalidateExternalCliPreflight(input.command, input.preflight, "parser");
-			if (processTree && processPid !== undefined) termination = terminateExternalProcessTree(processPid, processTree);
+			if (processTree && processPid !== undefined) termination = processTree.terminate();
 		};
 		const parseLine = (line: Buffer, byteLength = line.length): boolean => {
 			if (!input.parser || parserError) return false;
@@ -329,7 +320,7 @@ export function runExternalCli(input: {
 			appendPendingLine(chunk.subarray(start));
 		};
 		const guarded = guardedCommand(preflight?.binaryPath ?? input.command, input.args ?? [], { cwd: input.cwd });
-		const child = spawn(guarded.command, guarded.args, {
+		const child = externalCliSpawners().spawn(guarded.command, guarded.args, {
 			cwd: input.cwd,
 			env,
 			stdio: ["pipe", "pipe", "pipe"],
@@ -383,8 +374,7 @@ export function runExternalCli(input: {
 			input.registerTimeout?.(undefined);
 			input.registerStop?.(undefined);
 			void (async () => {
-				if (termination) await termination;
-				else if (processTree) await processTree.finishAfterWriterClose();
+				const tree = termination ? await termination : await processTree?.finishAfterWriterClose();
 				const endedAt = Date.now();
 				const externalProcess: ExternalProcessStatus = {
 					...initialProcess,
@@ -400,11 +390,12 @@ export function runExternalCli(input: {
 				input.onProcess?.(externalProcess);
 				const stderr = stderrTail.text().trim();
 				const parserFailure = parserError?.message ?? (parserTerminal?.state === "failed" ? parserTerminal.error ?? "External CLI parser reported terminal failure." : undefined);
-				const error = stopped
+				const cleanupError = termination && tree?.state === "unknown" ? `Process-tree cleanup failed: ${tree.diagnostic ?? tree.reason}` : undefined;
+				const error = cleanupError ?? (stopped
 					? input.stopMessage ?? "Subagent stopped by user."
 					: timedOut
 						? input.timeoutMessage ?? "Subagent timed out."
-						: spawnError?.message ?? parserFailure ?? (exitCode === 0 ? undefined : stderr || `External CLI exited with code ${exitCode}.`);
+						: spawnError?.message ?? parserFailure ?? (exitCode === 0 ? undefined : stderr || `External CLI exited with code ${exitCode}.`));
 				if (error && input.preflight && !parserError) invalidateExternalCliPreflight(input.command, input.preflight, classifyInvalidation(error));
 				const result: ExternalCliRunResult = {
 					output: (!parserError && parserTerminal?.state === "completed" ? parserTerminal.output ?? "" : stdoutTail.text()).trim(),

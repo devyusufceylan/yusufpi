@@ -14,6 +14,7 @@ import { priorArtIntent, PRIOR_ART_TOOLS } from './prior-art.ts';
 import { seoTaskIntent } from './seo-policy.ts';
 import { currentExecutionProfile, adaptiveExecutionEnabled, classifyExecution } from './adaptive-execution.ts';
 import { wireWarmth } from './wire-warmth.ts';
+import { uiPromptCue } from './ui-doctrine.ts';
 
 import { choices } from "./tool-schema.ts";
 /** Multi-stage re-rank: large shortlists go straight to batched Jev;
@@ -105,6 +106,8 @@ export const CORE_TOOLS = new Set([
   'session_self','subagent','bg_wait','quality_review','skill_review',
   // Registered only when the user set team.advisor; then it is meant to be asked, not discovered.
   'ask_advisor',
+  // The one way to put a question with options to the person; the working notes name it, so it is never discovered late.
+  'ask_user',
   // These readers are dependencies of existing context/safety hook owners.
   'project_intel','project_tests','obs_read','checkpoint_read','todo',
   'project_report','module_report','symbol_search','context_slice',
@@ -136,6 +139,8 @@ export const INTENT_BUNDLES: ReadonlyArray<{ skill: string; tools: readonly stri
   // Office files are read, built and verified through one tool pair instead of hand-written OOXML or a script per file.
   { skill: 'office-documents', tools: ['office_doc', 'deliverable_check'] },
 ];
+/** What checks interface work by looking at it. */
+const UI_CHECK_TOOLS = ['browser_session', 'render_see', 'ui_explore', 'visual_review', 'image_understand', 'creative_direct'];
 // Intents without a skill route: quality work stages the measurement tools,
 // commits stage the pre-commit review, copy and docs stage the prose check.
 // `acting` marks a pattern that already contains its own action verb (log in, fill out), so it is tested
@@ -176,7 +181,7 @@ const DIRECT_BUNDLES: ReadonlyArray<{ pattern: RegExp; tools: readonly string[];
   { pattern: /\b(?:git(?:hub)?|commit(?:ting)?|pull request|open (?:a )?pr|push (?:it|the|this|to)|ready to (?:merge|ship)|pre-?commit|repository history|release (?:process|pipeline|version|tag))\b/i, tools: ['git_info'] },
   // Visual UI work is verified by rendering it: stage the browser tools with
   // the first turn instead of waiting for a late discovery heuristic.
-  { pattern: /\b(?:(?:re-?design|restyle|re-?skin|revamp|remake|moderni[sz]e|beautify|polish|improve|fix|build|create|make|update|rework)\w*\s+(?:[\w'-]+\s+){0,3}(?:user interfaces?|ui|ux|front-?end|web ?(?:app|page|site)s?|landing pages?|websites?|dashboards?|layouts?|css|themes?|mascots?|animations?|visuals?)|(?:user interface|ui|ux|front-?end|visual) (?:re-?design|overhaul|polish|revamp|refresh))\b/i, tools: ['browser_session', 'render_see', 'ui_explore', 'visual_review', 'image_understand', 'creative_direct'] },
+  { pattern: /\b(?:(?:re-?design|restyle|re-?skin|revamp|remake|moderni[sz]e|beautify|polish|improve|fix|build|create|make|update|rework)\w*\s+(?:[\w'-]+\s+){0,3}(?:user interfaces?|ui|ux|front-?end|web ?(?:app|page|site)s?|landing pages?|websites?|dashboards?|layouts?|css|themes?|mascots?|animations?|visuals?)|(?:user interface|ui|ux|front-?end|visual) (?:re-?design|overhaul|polish|revamp|refresh))\b/i, tools: UI_CHECK_TOOLS },
 ];
 const WEB_TARGET = /\b(?:websites?|web ?pages?|landing pages?|home ?pages?|sites?|pages?|html|css|tailwind|react|vue|svelte|components?|ui|front-?end|layout|app screens?)\b/i;
 const IMAGE_ASK = /\b(?:this|these|attached|like|match\w*|same|similar|based on|from|recreate|replicate|clone|turn|convert|build|make|implement|copy)\b/i;
@@ -207,6 +212,10 @@ export function intentBundleTools(prompt: unknown, images = 0): string[] {
     if (routed || pictured) for (const name of bundle.tools) out.add(name);
   }
   for (const bundle of DIRECT_BUNDLES) if ((!bundle.tools.includes('seo_toolkit') || seoTaskIntent(text).relevant) && (bundle.acting ? clauses : segments).some(part => bundle.pattern.test(part))) for (const name of bundle.tools) if (name !== 'git_info' || !pipelineGitExcluded(text)) out.add(name);
+  // Clearly-UI work gets the visual tools with its first request: added after the first web-file write
+  // they change the tool list mid-task and re-bill the cached prefix.
+  // Read from the whole request: "Polish the dashboard" has no action clause for the bundles above to match.
+  if (uiPromptCue(text).strength === 'strong') for (const name of UI_CHECK_TOOLS) out.add(name);
   // Open-ended work stages the scouting tools up front: the agent will not search for tools it does not know it needs.
   if (priorArtIntent(text)) for (const name of PRIOR_ART_TOOLS) out.add(name);
   for (const part of clauses) {

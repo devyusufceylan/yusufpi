@@ -1,7 +1,15 @@
+import { createRequire } from "node:module";
 import { guardedCommand } from "../../../../lib/self-mutation-guard.ts";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+
+export function externalCliSpawners(platform = process.platform): { spawn: typeof spawn; spawnSync: typeof spawnSync } {
+	if (platform !== "win32") return { spawn, spawnSync };
+	const require = createRequire(import.meta.resolve("@yunuspi/coding-agent/platform-fs"));
+	const crossSpawn: typeof spawn & { sync: typeof spawnSync } = require("cross-spawn");
+	return { spawn: crossSpawn, spawnSync: crossSpawn.sync };
+}
 
 const MAX_PROBE_OUTPUT_BYTES = 256 * 1024;
 const MAX_PROBE_TIMEOUT_MS = 5_000;
@@ -34,12 +42,12 @@ const cache = new Map<string, CachedPreflight>();
 const lookup = new Map<string, string>();
 
 function resolveBinary(command: string, env: NodeJS.ProcessEnv): string {
-	if (path.isAbsolute(command) || command.includes(path.sep)) {
+	if (path.isAbsolute(command) || command.includes(path.sep) || (process.platform === "win32" && command.includes("/"))) {
 		const resolved = path.resolve(command);
 		fs.accessSync(resolved, fs.constants.X_OK);
 		return resolved;
 	}
-	const extensions = process.platform === "win32" ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
+	const extensions = process.platform === "win32" && !path.extname(command) ? (env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
 	for (const directory of (env.PATH ?? "").split(path.delimiter)) {
 		if (!directory) continue;
 		for (const extension of extensions) {
@@ -55,7 +63,7 @@ function resolveBinary(command: string, env: NodeJS.ProcessEnv): string {
 
 function probeWithTimeout(binaryPath: string, args: readonly string[], env: NodeJS.ProcessEnv, label: string, timeoutMs: number, cwd?: string): string {
 	const guarded = guardedCommand(binaryPath, args, { cwd });
-	const result = spawnSync(guarded.command, guarded.args, {
+	const result = externalCliSpawners().spawnSync(guarded.command, guarded.args, {
 		cwd,
 		env,
 		encoding: "utf-8",

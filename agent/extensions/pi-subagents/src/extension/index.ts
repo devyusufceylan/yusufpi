@@ -48,7 +48,7 @@ import { collectCompactionResume } from "../runs/background/compaction-resume.ts
 import { getActiveAsyncCapacitySnapshot, resolveAbandonedSlotReleaseAfterMs, resolveMaxActiveAsyncRunsPerSession } from "../runs/background/active-async-capacity.ts";
 import { cleanupResultIndexes, missionObserverResultCandidateFiles } from "../runs/background/result-files.ts";
 import { ASYNC_RETENTION_DELAY_MS, cleanupAsyncRetention } from "../runs/background/async-retention.ts";
-import { endOrphans, endOwnChildren, signalOwnChildrenAtExit, stillRunningNote, STILL_RUNNING_TYPE, keepStillRunningNote } from "../runs/shared/nothing-left-running.ts";
+import { endOrphans, endOwnChildren, signalOwnChildrenAtExit, stillRunningNote, STILL_RUNNING_TYPE, withStillRunningUpdate } from "../runs/shared/nothing-left-running.ts";
 import { createResultWatcher } from "../runs/background/result-watcher.ts";
 import { createResultDeliveryOwnership } from "../runs/background/result-delivery-ownership.ts";
 import { createScheduledRunManager } from "../runs/background/scheduled-runs.ts";
@@ -869,16 +869,10 @@ export default function registerSubagentExtension(pi: ExtensionAPI): void {
 	registerWaitTool(pi, state, waitToolConfig.enabled, waitSubscriptionManager, waitToolConfig.defaultTimeoutMs);
 
 	const isOut = (job: { status: string }) => job.status === "queued" || job.status === "running";
-	// The note is read in the next turn, possibly after the worker it names has finished: at every request it is cut down to the workers still out, and dropped when none are.
+	// The note is read in the next turn, possibly after the worker it names has finished. It stays as it was sent, so the cached history does not change; a line after the newest message says which of its workers finished.
 	pi.on("context", (event) => {
-		let changed = false;
-		const messages: typeof event.messages = [];
-		for (const message of event.messages) {
-			const kept = keepStillRunningNote(message, (asyncId) => { const job = state.asyncJobs.get(asyncId); return job !== undefined && isOut(job); });
-			if (kept !== message) changed = true;
-			if (kept) messages.push(kept);
-		}
-		return changed ? { messages } : undefined;
+		const messages = withStillRunningUpdate(event.messages, (asyncId) => { const job = state.asyncJobs.get(asyncId); return job !== undefined && isOut(job); });
+		return messages ? { messages } : undefined;
 	});
 
 	pi.on("agent_end", async (event, ctx) => {

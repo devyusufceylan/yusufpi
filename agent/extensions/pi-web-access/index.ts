@@ -63,6 +63,7 @@ import {
 import { askJev, jevMark, tooShort } from "../lib/jev-client.ts";
 import { microMetrics } from "../lib/micro-intelligence/metrics.ts";
 import { bindWebUsage, type WebUsageOptions, type WebUsageSink } from "./web-usage.ts";
+import { pathToFileURL } from "node:url";
 
 type ExtensionTheme = ExtensionContext["ui"]["theme"];
 
@@ -769,7 +770,8 @@ async function getGlimpseOpen() {
 	const resolved = findGlimpseMjs();
 	if (resolved) {
 		try {
-			glimpseOpen = (await import(resolved)).open;
+			// A drive path is not a module specifier on Windows.
+			glimpseOpen = (await import(pathToFileURL(resolved).href)).open;
 			return glimpseOpen;
 		} catch {}
 	}

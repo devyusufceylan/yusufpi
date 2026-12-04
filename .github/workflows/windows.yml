@@ -20,6 +20,12 @@ on:
       - 'agent/extensions/lib/process-owner.ts'
       - 'scripts/ci-*.mjs'
       - 'tests/catalog-cache-lock-portable.test.mjs'
+      - 'core/coding-agent/src/core/session-manager.js'
+      - 'core/coding-agent/src/core/tools/**'
+      - 'core/coding-agent/src/utils/**'
+      - 'core/agent/src/harness/env/**'
+      - 'tests/platform-persistence.test.mjs'
+      - 'tests/windows-*.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'package.json'
@@ -37,6 +43,12 @@ on:
       - 'agent/extensions/lib/process-owner.ts'
       - 'scripts/ci-*.mjs'
       - 'tests/catalog-cache-lock-portable.test.mjs'
+      - 'core/coding-agent/src/core/session-manager.js'
+      - 'core/coding-agent/src/core/tools/**'
+      - 'core/coding-agent/src/utils/**'
+      - 'core/agent/src/harness/env/**'
+      - 'tests/platform-persistence.test.mjs'
+      - 'tests/windows-*.test.mjs'
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'package.json'
@@ -105,7 +117,7 @@ jobs:
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
-          node --test tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/install-windows.test.mjs tests/catalog-cache-lock-portable.test.mjs 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'platform-tests.log')
+          node --test tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/install-windows.test.mjs tests/catalog-cache-lock-portable.test.mjs tests/platform-persistence.test.mjs tests/windows-core-tools.test.mjs tests/windows-paths.test.mjs tests/windows-agents.test.mjs tests/windows-desktop-fixes.test.mjs 2>&1 | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'platform-tests.log')
           exit $LASTEXITCODE
       - name: Annotate Windows platform test failure
         if: ${{ failure() && steps.platform-tests.outcome == 'failure' }}

@@ -133,11 +133,16 @@ function recoverWithFlock(lockPath: string, remainingMs: number): boolean | unde
 	return result.status === 0;
 }
 
-function dropGate(gate: string, holder: string): void {
-	try { fs.unlinkSync(path.join(gate, holder)); } catch (error) { if (code(error) !== "ENOENT") throw error; }
+/** rmdir only ever removes an empty directory, so a gate just populated by another process survives. */
+function removeEmptyGate(gate: string): void {
 	try { fs.rmdirSync(gate); } catch (error) {
 		if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(code(error) ?? "")) throw error;
 	}
+}
+
+function dropGate(gate: string, holder: string): void {
+	try { fs.unlinkSync(path.join(gate, holder)); } catch (error) { if (code(error) !== "ENOENT") throw error; }
+	removeEmptyGate(gate);
 }
 
 /**
@@ -153,6 +158,9 @@ function recoverWithGate(lockPath: string): boolean {
 	let holders: string[] = [];
 	try {
 		holders = fs.readdirSync(gate);
+		// An empty gate is left by a holder that died between unlink and rmdir.
+		// POSIX renames over it; Windows refuses, so clear it first.
+		if (!holders.length) removeEmptyGate(gate);
 	} catch (error) {
 		if (code(error) !== "ENOENT") return false;
 	}

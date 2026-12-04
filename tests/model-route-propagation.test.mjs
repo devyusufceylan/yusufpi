@@ -168,7 +168,7 @@ setInterval(() => {}, 1000);
   assert.equal(JSON.parse(fs.readFileSync(envLog, "utf8")).tokenBudget, "48000", "the parent's hard token budget reaches the child");
 });
 
-test("a cancelled active child that ignores SIGTERM is killed after the grace period", async t => {
+test("a cancelled active child that ignores SIGTERM is killed after the grace period", { skip: process.platform === 'win32' ? 'Windows termination cannot be ignored by a SIGTERM handler' : false }, async t => {
   const fakePiPath = path.join(root, "fake-pi-ignore-term.mjs");
   const pidPath = path.join(root, "ignore-term-pid.json");
   fs.writeFileSync(fakePiPath, `#!/usr/bin/env node
@@ -260,7 +260,7 @@ test("a foreground child waiting for admission stops or times out before launch 
 for (const retry of [false, true]) {
   test(retry ? "a long admission wait leaves a quick child startup failure eligible for retry" : "the foreground output baseline excludes writes made while waiting for admission", { timeout: 10_000 }, async t => {
     const directory = path.join(root, retry ? "retry-admission" : "output-admission");
-    const binary = path.join(root, retry ? "fixture-retry-pi" : "fixture-output-pi");
+    const binary = path.join(root, retry ? "fixture-retry-pi.cjs" : "fixture-output-pi.cjs");
     const outputPath = path.join(root, retry ? "retry-report.md" : "output-report.md");
     const marker = path.join(root, "startup-retry-marker");
     const childOutput = "The admitted child returned this synthetic report.";
@@ -311,7 +311,7 @@ test('a foreground child exiting during a response is not launched again as a st
   for (const sequence of ['incomplete', 'incomplete-after-receipt', 'metered-interruption']) {
     const retainPriorUsage = sequence === 'incomplete-after-receipt';
     const meteredInterruption = sequence === 'metered-interruption';
-    const binary = path.join(root, `fixture-child-pi-${sequence}`);
+    const binary = path.join(root, `fixture-child-pi-${sequence}.cjs`);
     const marker = path.join(root, `child-rpc-launches-${sequence}`);
     const routed = { role: 'assistant', provider: model.provider, model: model.id };
     const known = { type: 'message_end', message: { ...routed, stopReason: 'toolUse', content: [],
@@ -357,7 +357,7 @@ process.exit(first?1:0);
 });
 
 test('Stop during foreground startup backoff retains the prior attempt and settles as stopped', { timeout: 8_000 }, async t => {
-  const binary = path.join(root, 'fixture-stop-backoff-pi');
+  const binary = path.join(root, 'fixture-stop-backoff-pi.cjs');
   const marker = path.join(root, 'stop-backoff-launches');
   fs.writeFileSync(binary, `#!${process.execPath}\nrequire('node:fs').appendFileSync(${JSON.stringify(marker)},'launched\\n');process.exit(1);\n`, { mode: 0o700 });
   const env = { PI_SUBAGENT_ADMISSION_DIR: path.join(root, 'stop-backoff-admission'), PI_SUBAGENT_MAX_CONCURRENT: '1', PI_SUBAGENT_PI_BINARY: binary };

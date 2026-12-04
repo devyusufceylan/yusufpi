@@ -491,11 +491,11 @@ test("capability index pages are bounded, source-backed on detail, and expose li
  assert.equal(detail.details.capability.id, "tool-catalog");
  assert.ok(
   detail.details.capability.sourceFiles.some((file) =>
-   file.endsWith("/agent/extensions/lib/tool-discovery.ts"),
+   file.endsWith(`${path.sep}${path.join("agent", "extensions", "lib", "tool-discovery.ts")}`),
   ),
  );
  assert.ok(
-  detail.details.capability.doc.endsWith("/docs/GUIDANCE-AND-DIAGNOSTICS.md"),
+  detail.details.capability.doc.endsWith(`${path.sep}${path.join("docs", "GUIDANCE-AND-DIAGNOSTICS.md")}`),
  );
  const searched = await f.call({
   kind: "capabilities",
@@ -759,7 +759,6 @@ test('a delayed rerank cannot activate old tools after a session switch',async()
  }finally{process.env.PI_JEV='off';if(oldKey===undefined)delete process.env.OPENROUTER_API_KEY;else process.env.OPENROUTER_API_KEY=oldKey;resetJevClient();configureJevClient({fetchImpl:(...args)=>globalThis.fetch(...args)});}
 });
 
-
 test('direct schemas shrink without dropping checks, explicit choices or host restrictions', async () => {
  const {CORE_TOOLS,DIRECT_CORE_TOOLS}=await import(pathToFileURL(path.join(agent,'extensions/lib/tool-discovery.ts')));
  const f=fixture([...CORE_TOOLS].map(name=>({name,description:name,parameters:{type:'object'}})));
@@ -856,6 +855,18 @@ test('a warm cached prefix keeps the wire: it never shrinks, and tier upgrades w
  cold.hooks.turn_end({toolResults:[]},cold.ctx);
  assert.ok(!cold.active().includes('subagent'),'a cold or tiny prefix still simplifies');
  for(const name of DIRECT_CORE_TOOLS)assert.ok(cold.active().includes(name),name);
+});
+
+test('clearly-UI work gets its visual tools on the first wire, other work does not', () => {
+ const tools = ['render_see','ui_explore','visual_review','image_understand','browser_session','creative_direct'];
+ const wire = text => {
+  const f = fixture(tools.filter(name => name !== 'browser_session').map(name => ({name,description:name,parameters:{type:'object'}})));
+  f.hooks.input({source:'interactive',text,requestId:'ui'}, f.ctx);
+  f.hooks.before_agent_start({prompt:text}, f.ctx);
+  return f.active();
+ };
+ for (const text of ['add a dark mode toggle to the web app', 'Polish the dashboard']) for (const name of tools) assert.ok(wire(text).includes(name), `${text}: ${name}`);
+ for (const text of ['fix the memory leak in the server', 'how do I polish the dashboard?']) for (const name of tools) assert.ok(!wire(text).includes(name), `${text}: ${name}`);
 });
 
 test('inferred schemas kept during a warm stretch are still released once the cache is cold', async () => {

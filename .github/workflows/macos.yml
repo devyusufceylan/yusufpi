@@ -23,6 +23,7 @@ on:
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'tests/macos-support.test.mjs'
+      - 'tests/platform-persistence.test.mjs'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/macos.yml'
@@ -43,6 +44,7 @@ on:
       - 'agent/extensions/managed-bash.ts'
       - 'desktop/**'
       - 'tests/macos-support.test.mjs'
+      - 'tests/platform-persistence.test.mjs'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/macos.yml'
@@ -94,7 +96,7 @@ jobs:
         id: platform-tests
         run: |
           set -o pipefail
-          node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs tests/catalog-cache-lock.test.mjs tests/catalog-cache-lock-portable.test.mjs tests/process-owner.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
+          node --test tests/macos-support.test.mjs tests/windows-runtime.test.mjs tests/windows-launcher.test.mjs tests/session-lease.test.mjs tests/session-close-durability.test.mjs tests/core-session-event-integrity.test.mjs tests/install-windows.test.mjs tests/doctor.test.mjs tests/catalog-cache-lock.test.mjs tests/catalog-cache-lock-portable.test.mjs tests/process-owner.test.mjs tests/platform-persistence.test.mjs 2>&1 | tee "$RUNNER_TEMP/platform-tests.log"
       - name: The Seatbelt guard was exercised on this Mac, not skipped
         run: |
           grep -F '✔ macOS runtime: a guarded shell cannot write inside the protected root' "$RUNNER_TEMP/platform-tests.log"

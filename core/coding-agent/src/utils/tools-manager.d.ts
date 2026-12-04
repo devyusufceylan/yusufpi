@@ -1,5 +1,6 @@
 export declare function getToolPath(tool: "fd" | "rg"): string | null;
 export declare function getLatestVersion(repo: string): Promise<string>;
+export declare function getPowerShellExpandArchiveArgs(archivePath: string, extractDir: string): string[];
 export interface ToolStatus {
     type: "info" | "warning";
     message: string;

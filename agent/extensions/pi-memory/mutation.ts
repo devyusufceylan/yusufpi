@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { renameReplacing } from "@yunuspi/coding-agent/platform-fs";
 
 const LOCK_WAIT_MS = 5_000;
 const LOCK_POLL_MS = 25;
@@ -107,7 +108,7 @@ export function replaceMemoryFile(filePath: string, content: string): void {
 		fs.fsyncSync(fd);
 		fs.closeSync(fd);
 		fd = undefined;
-		fs.renameSync(tempPath, destination);
+		renameReplacing(tempPath, destination);
 	} finally {
 		if (fd !== undefined) fs.closeSync(fd);
 		try { fs.unlinkSync(tempPath); } catch (error) {

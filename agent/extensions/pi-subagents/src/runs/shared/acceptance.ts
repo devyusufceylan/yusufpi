@@ -1,3 +1,5 @@
+import { getShellConfig } from "@yunuspi/coding-agent";
+import { forceWindowsProcessTree } from "../../../../pi-background-tasks/src/core/windows-taskkill.ts";
 import { validateFileContract, verifyFileContract, verifyObservedWriteScope, type FileVerificationBaseline } from "./file-verification.ts";
 import { guardedCommand, SELF_MUTATION_ALLOWED } from "../../../../lib/self-mutation-guard.ts";
 import { spawn } from "node:child_process";
@@ -1178,6 +1180,14 @@ export function quoteExecutableForShell(command: string, platform: string = proc
 	return command;
 }
 
+export function guardedVerifyShell(command: string, cwd: string, platform = process.platform, resolveShell = getShellConfig) {
+	if (platform !== "win32" && SELF_MUTATION_ALLOWED) return { command, args: [], shell: true, input: undefined };
+	const config = platform === "win32" ? resolveShell() : { shell: "/bin/sh", args: ["-c"] };
+	const guarded = guardedCommand(config.shell, [...config.args, command], { cwd, platform });
+	const input = "commandTransport" in config && config.commandTransport === "stdin" ? command : undefined;
+	return { ...guarded, args: input === undefined ? guarded.args : guarded.args.slice(0, -1), shell: false, input };
+}
+
 function runVerifyCommand(command: AcceptanceVerifyCommand, defaultCwd: string, options: { signal?: AbortSignal; abortMessage?: string } = {}): Promise<AcceptanceVerifyResult> {
 	if (options.signal?.aborted) return Promise.resolve({ id: command.id, command: command.command, cwd: command.cwd ? path.resolve(defaultCwd, command.cwd) : defaultCwd, durationMs: 0, exitCode: null, status: "timed-out", stderr: options.abortMessage ?? "Acceptance verification aborted before spawn." });
 	return new Promise((resolve) => {
@@ -1192,22 +1202,18 @@ function runVerifyCommand(command: AcceptanceVerifyCommand, defaultCwd: string, 
 		// 12k prefix, but never accumulate unlimited subprocess output.
 		const outputLimit = 12001 + Math.max(0, ...Object.values(verifyRedactionEnv(command.env)).map(value => value.length));
 		const commandText = quoteExecutableForShell(command.command);
-		const guarded = SELF_MUTATION_ALLOWED ? { command: commandText, args: [] } : guardedCommand("/bin/sh", ["-c", commandText], { cwd });
+		const guarded = guardedVerifyShell(commandText, cwd);
 		const child = spawn(guarded.command, guarded.args, {
 			cwd,
 			env: effectiveVerifyEnv(command.env),
-			shell: SELF_MUTATION_ALLOWED,
+			shell: guarded.shell,
 			detached: process.platform !== "win32",
-			stdio: ["ignore", "pipe", "pipe"],
+			stdio: [guarded.input === undefined ? "ignore" : "pipe", "pipe"],
 			windowsHide: true,
 		});
 		const killTree = (signal: NodeJS.Signals) => {
 			if (!child.pid) return;
-			if (process.platform === "win32") {
-				const killed = spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { timeout: 3000, windowsHide: true, stdio: "ignore" });
-				if (killed.error) stderr = (stderr + `\nProcess-tree cleanup: ${killed.error.message}`).slice(0, outputLimit);
-				return;
-			}
+			if (process.platform === "win32") return;
 			try { process.kill(-child.pid, signal); }
 			catch (error) {
 				if ((error as NodeJS.ErrnoException).code !== "ESRCH") stderr = (stderr + `\nProcess-tree cleanup: ${String(error)}`).slice(0, outputLimit);
@@ -1230,6 +1236,15 @@ function runVerifyCommand(command: AcceptanceVerifyCommand, defaultCwd: string, 
 		const abortVerification = () => {
 			if (settled || timedOut) return;
 			timedOut = true;
+			if (process.platform === "win32" && child.pid) {
+				const complete = (cleanupError?: unknown) => finish({
+					exitCode: null, status: "timed-out",
+					stdout: trimOutput(redactVerifyEnv(stdout, command.env)),
+					stderr: trimOutput(redactVerifyEnv([stderr || options.abortMessage || "Acceptance verification timed out.", cleanupError && `Process-tree cleanup failed: ${String(cleanupError)}`].filter(Boolean).join("\n"), command.env)),
+				});
+				void forceWindowsProcessTree(child.pid).then(() => complete(), error => complete(error));
+				return;
+			}
 			killTree("SIGTERM");
 			hardKill = setTimeout(() => {
 				killTree("SIGKILL");
@@ -1247,6 +1262,8 @@ function runVerifyCommand(command: AcceptanceVerifyCommand, defaultCwd: string, 
 		timeout.unref?.();
 		if (options.signal?.aborted) abortVerification();
 		else options.signal?.addEventListener("abort", abortVerification, { once: true });
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(guarded.input);
 		child.stdout.on("data", (chunk: Buffer) => {
 			stdout = (stdout + chunk.toString()).slice(0, outputLimit);
 		});

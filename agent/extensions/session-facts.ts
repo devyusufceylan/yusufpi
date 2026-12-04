@@ -28,7 +28,7 @@ import type { ExtensionAPI } from "@yunuspi/coding-agent";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { collectSessionCost, collectSessionMetrics } from "@yunuspi/coding-agent/session-accounting";
 import { DEFAULT_TEAM_CONFIG, loadTeamConfig, type RunBudget, type TeamSettings } from "./lib/team.ts";
 import { codexQuotaText, readCodexUsageFor, sessionIdOf, usesCodex } from "./lib/codex-usage.ts";
@@ -126,34 +126,34 @@ export function whereLine(cwd: string, home = homedir()): string {
 	const resolvedHome = resolve(home);
 	const start = Date.now();
 	const left = (): number => Math.max(0, WHERE_LIMIT_MS - (Date.now() - start));
-	const shortFolder = folder === resolvedHome || folder.startsWith(`${resolvedHome}/`) ? `~${folder.slice(resolvedHome.length)}` : folder;
+	const relativeFolder = relative(resolvedHome, folder);
+	const shortFolder = relativeFolder === "" ? "~"
+		: relativeFolder === ".." || relativeFolder.startsWith(`..${sep}`) || isAbsolute(relativeFolder) ? folder
+		: `~/${relativeFolder.split(sep).join("/")}`;
 	let kind: string;
 	let signs: string[] = [];
-	const top = gitText(folder, ["rev-parse", "--show-toplevel"], left);
+	// Three git processes in all: this runs before every prompt, and each one costs more than its answer.
+	const [top, prefix = ""] = gitText(folder, ["rev-parse", "--show-toplevel", "--show-prefix"], left)?.split("\n") ?? [];
 	if (top) {
 		const root = resolve(top);
-		let prefix = "";
-		const prefixTimeout = left();
-		if (prefixTimeout > 0) {
-			try {
-				prefix = execFileSync("git", ["-C", folder, "rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: prefixTimeout }).trim();
-			} catch {
-				/* treat as the root */
-			}
-		}
 		// A git answer that is missing (budget spent, git failed) stays out of the line instead of reading as "none", "detached" or 0.
-		const remoteList = gitText(root, ["remote"], left);
-		const remotes = (remoteList ?? "").split("\n").map((name) => name.trim()).filter(Boolean);
-		const remoteName = remotes.includes("origin") ? "origin" : remotes[0];
-		const remote = remoteList === undefined ? undefined : remoteName ? remoteLabel(gitText(root, ["remote", "get-url", remoteName], left)) : "none";
-		const current = gitText(root, ["branch", "--show-current"], left);
+		const remoteLines = gitText(root, ["remote", "-v"], left)?.split("\n").filter(Boolean);
+		const urls = new Map<string, string>();
+		for (const entry of remoteLines ?? []) {
+			const [name, rest] = entry.split("\t");
+			if (!urls.has(name)) urls.set(name, rest?.replace(/ \((?:fetch|push)\)(?: \[[^\]]*\])?$/, "") ?? "");
+		}
+		const remotes = [...urls.keys()];
+		const remoteName = urls.has("origin") ? "origin" : remotes[0];
+		const remote = remoteLines === undefined ? undefined : remoteName ? remoteLabel(urls.get(remoteName)) : "none";
+		// At the root one status call names the branch and counts the changes.
+		const status = prefix ? undefined : gitText(root, ["status", "--porcelain=v2", "--branch"], left)?.split("\n").filter(Boolean);
+		const head = status?.find((entry) => entry.startsWith("# branch.head "))?.slice("# branch.head ".length);
+		const current = head === undefined ? gitText(root, ["branch", "--show-current"], left) : head === "(detached)" ? "" : head;
 		const facts: string[] = [];
 		if (remote) facts.push(`remote ${remote}`);
 		if (current !== undefined) facts.push(`branch ${current || "detached"}`);
-		if (!prefix) {
-			const status = gitText(root, ["status", "--porcelain"], left);
-			if (status !== undefined) facts.push(`${status.split("\n").filter(Boolean).length} uncommitted files`);
-		}
+		if (status) facts.push(`${status.filter((entry) => !entry.startsWith("#")).length} uncommitted files`);
 		kind = `${prefix ? "a subfolder of the git repository" : "the git repository"} ${basename(root)}${facts.length ? ` (${facts.join(", ")})` : ""}`;
 		signs = liveSigns(root, remotes);
 	} else {

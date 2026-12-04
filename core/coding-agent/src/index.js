@@ -51,7 +51,7 @@ export { convertToPng } from "./utils/image-convert.js";
 export { formatDimensionNote, resizeImage } from "./utils/image-resize.js";
 export { detectSupportedImageMimeTypeFromFile } from "./utils/mime.js";
 // Shell utilities
-export { getPowerShellConfig, getShellConfig } from "./utils/shell.js";
+export { getPowerShellConfig, getShellCommandInvocation, getShellConfig } from "./utils/shell.js";
 
 export { waitForChildProcess } from "./utils/child-process.js";
 

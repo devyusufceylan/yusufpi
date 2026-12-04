@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { stat } from "node:fs/promises";
 import { spawn } from "child_process";
 import path from "path";
+import { Minimatch } from "minimatch";
 import { Type } from "typebox";
 import { ensureTool } from "../../utils/tools-manager.js";
 import { pathExists, resolveToCwd } from "./path-utils.js";
@@ -162,22 +163,23 @@ export function createFindToolDefinition(cwd, options) {
                         }
                         if (!insideGitRepo)
                             args.push("--no-require-git");
-                        args.push("--max-results", String(effectiveLimit));
-                        // fd --glob matches against the basename unless --full-path is set; in --full-path
-                        // mode it matches against the absolute candidate path, so a path-containing
-                        // pattern like 'src/**/*.spec.ts' needs a leading '**/' to match anything.
-                        let effectivePattern = pattern;
-                        if (pattern.includes("/")) {
-                            args.push("--full-path");
-                            if (!pattern.startsWith("/") && !pattern.startsWith("**/") && pattern !== "**") {
-                                effectivePattern = `**/${pattern}`;
-                            }
-                            // fd matches full paths using native separators on Windows.
-                            if (process.platform === "win32")
-                                effectivePattern = effectivePattern.replaceAll("/", String.raw `[/\\]`);
+                        // fd --full-path matches absolute paths, so a relative path glob needs '**/'.
+                        const pathGlob = pattern.includes("/");
+                        const effectivePattern = pathGlob && !pattern.startsWith("/") && !pattern.startsWith("**/")
+                            ? `**/${pattern}` : pattern;
+                        // fd before 10.5.1 matches path globs against raw Windows separators.
+                        const matcher = process.platform === "win32" && pathGlob
+                            ? new Minimatch(effectivePattern, { dot: true, nocomment: true, nonegate: true, noext: true, nocase: !/\p{Uppercase}/u.test(pattern) })
+                            : undefined;
+                        if (matcher) {
+                            args.push("--absolute-path", "--", "", searchPath);
                         }
-                        args.push("--", effectivePattern, searchPath);
-                        const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"] });
+                        else {
+                            args.push("--max-results", String(effectiveLimit));
+                            if (pathGlob) args.push("--full-path");
+                            args.push("--", effectivePattern, searchPath);
+                        }
+                        const child = spawn(fdPath, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
                         const rl = createInterface({ input: child.stdout });
                         let stderr = "";
                         const lines = [];
@@ -193,7 +195,10 @@ export function createFindToolDefinition(cwd, options) {
                             stderr += chunk.toString();
                         });
                         rl.on("line", (line) => {
+                            if (matcher && ((effectiveLimit > 0 && lines.length >= effectiveLimit) || !matcher.match(line.replaceAll("\\", "/"))))
+                                return;
                             lines.push(line);
+                            if (matcher && effectiveLimit > 0 && lines.length >= effectiveLimit) stopChild?.();
                         });
                         child.on("error", (error) => {
                             cleanup();

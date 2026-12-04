@@ -114,23 +114,42 @@ async function archiveRepair(root, candidate) {
     try {
       await pipeline(fs.createReadStream(candidate.file, { flags: fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW }), createGzip(), output.createWriteStream());
     } finally { await output.close(); }
-    const durable = await fsp.open(tmp, "r");
+    // Windows flushes only through a handle opened for writing.
+    const durable = await fsp.open(tmp, "r+");
     try { await durable.sync(); } finally { await durable.close(); }
     if (await digest(candidate.file) !== await digest(tmp, true)) throw new Error("Archive verification failed");
     if (!unchanged(candidate.stat, await regular(candidate.file))) throw new Error("Repair backup changed during compression; original preserved");
     await fsp.link(tmp, target); // Atomic, collision-safe publication.
     const archivedSize = (await fsp.stat(target)).size;
-    const dir = await fsp.open(parent, "r");
-    try { await dir.sync(); } finally { await dir.close(); }
+    // A directory cannot be flushed on Windows (fsync fails with EPERM).
+    if (process.platform !== "win32") {
+      const dir = await fsp.open(parent, "r");
+      try { await dir.sync(); } finally { await dir.close(); }
+    }
     if (!unchanged(candidate.stat, await regular(candidate.file))) throw new Error("Repair backup changed before removal; original preserved");
     await fsp.unlink(candidate.file);
     return candidate.stat.size - archivedSize;
   } finally { if (created) await fsp.unlink(tmp).catch(() => {}); }
 }
 
-export async function cleanupHarness({ home = os.homedir(), apply = false, now = Date.now() } = {}) {
-  const root = path.resolve(home, ".pi");
-  if (await fsp.realpath(root) !== root) throw new Error("Harness root must not be a symlink");
+/** The on-disk spelling of a harness root reached without any link. On Windows
+ * an 8.3 name or other letter case also differs from realpath, so there each
+ * component is checked for a symlink or junction instead. */
+async function unlinkedRoot(requested, platform) {
+  const real = await fsp.realpath(requested);
+  if (real === requested) return real;
+  if (platform === "win32") {
+    let current = requested;
+    while (!(await fsp.lstat(current)).isSymbolicLink()) {
+      if (path.dirname(current) === current) return real;
+      current = path.dirname(current);
+    }
+  }
+  throw new Error("Harness root must not be a symlink");
+}
+
+export async function cleanupHarness({ home = os.homedir(), apply = false, now = Date.now(), platform = process.platform } = {}) {
+  const root = await unlinkedRoot(path.resolve(home, ".pi"), platform);
   const active = await activeSessions(root);
   const candidates = [];
   const summary = { apply, protectedSessions: active.size, planned: {}, completed: {}, reclaimedBytes: 0, errors: [], sample: [] };

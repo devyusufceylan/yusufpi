@@ -28,6 +28,21 @@ import {
 } from "./lib/self-mutation-guard.ts";
 
 const HOME = os.homedir();
+const HOME_PREFIX = path.sep === "\\" ? /^~(?=[\\/]|$)/ : /^~(?=\/|$)/;
+
+function windowsSystemDirectories(env: NodeJS.ProcessEnv): string[] {
+	return [env.SystemRoot, env.ProgramFiles, env["ProgramFiles(x86)"], env.ProgramData]
+		.flatMap((dir) => dir && path.win32.isAbsolute(dir) ? [path.win32.normalize(dir)] : []);
+}
+
+const WINDOWS_SYSTEM_DIRS = process.platform === "win32" ? windowsSystemDirectories(process.env) : [];
+const windowsContains = (root: string, file: string) => {
+	const relative = path.win32.relative(root, file);
+	return relative !== ".." && !relative.startsWith("..\\") && !path.win32.isAbsolute(relative);
+};
+const isWindowsSystemPath = (file: string, recursive = false, roots = WINDOWS_SYSTEM_DIRS) =>
+	roots.some((root) => windowsContains(root, file) || (recursive && windowsContains(file, root)));
+const isWindowsDriveRoot = (file: string) => /^[a-z]:[\\/]+$/i.test(file);
 
 // Protected directories - operations blocked unless inside project
 const PROTECTED_DIRS = [
@@ -394,7 +409,7 @@ function isPathProtected(
 	let resolved: string, normalizedCwd: string;
 	try {
 		resolved = canonicalMutationPath(
-			targetPath.replace(/^~(?=\/|$)/, HOME),
+			targetPath.replace(HOME_PREFIX, HOME),
 			cwd,
 			followLeaf,
 		);
@@ -403,7 +418,7 @@ function isPathProtected(
 		return true;
 	}
 	// A launch at / or home never grants those whole trees as destructive scope.
-	if ([...PROTECTED_DIRS, "/tmp", "/var/tmp"].includes(resolved)) return true;
+	if (isProtectedDirectory(resolved) || resolved === "/tmp" || resolved === "/var/tmp" || isWindowsSystemPath(resolved, recursive)) return true;
 	// Memory ownership precedes workspace and temporary-directory allowances.
 	// A configured root can live in either; those locations never grant tree
 	// deletion. Preserve safe unlinking of a leaf symlink via followLeaf above.
@@ -413,6 +428,7 @@ function isPathProtected(
 	if (!recursive && memoryRoots.some(root => containsPath(root, resolved))) return false;
 	if (!scopeTooBroad(normalizedCwd) && containsPath(normalizedCwd, resolved))
 		return false;
+	if (process.platform === "win32" && sensitiveExternalPath(resolved)) return true;
 	if (resolved.startsWith("/tmp/") || resolved.startsWith("/var/tmp/"))
 		return false;
 	return PROTECTED_DIRS.some(
@@ -753,7 +769,8 @@ function assessShell(
 			followLeaf,
 		);
 		if (harnessDenial || isPathProtected(physical, cwd, followLeaf, recursive || broad)) {
-			if (!harnessDenial && copySource && mutationCwd && !glob && !expanded.endsWith("/") && physical === path.resolve(mutationCwd, expanded)) {
+			const canReview = !harnessDenial && !isWindowsSystemPath(physical, recursive || broad);
+			if (canReview && copySource && mutationCwd && !glob && !expanded.endsWith("/") && physical === path.resolve(mutationCwd, expanded)) {
 				const copy = externalCopyReview(copySource, physical, mutationCwd, cwd);
 				if (copy) {
 					note({ level: "review", target: physical, resolved: true, ...copy });
@@ -763,7 +780,7 @@ function assessShell(
 			// One named file among the user's own files: the same ask the edit tool
 			// makes outside the workspace. Whole trees, globs, directories, system
 			// paths, credentials and the harness's own files stay refused.
-			if (!harnessDenial && !recursive && !glob && !expanded.endsWith("/") && USER_FILE_DIRS.some((dir) => physical !== dir && containsPath(dir, physical))) {
+			if (canReview && !recursive && !glob && !expanded.endsWith("/") && USER_FILE_DIRS.some((dir) => physical !== dir && containsPath(dir, physical))) {
 				note({ level: "review", target: raw, expanded: physical, resolved: true, reason: "This changes a file outside the project, among the user's own files" });
 				return;
 			}
@@ -1730,7 +1747,7 @@ async function gitAddLeaksAgentMemory(
 // Resolve existing ancestors too: a new file beneath a symlink must not gain
 // permissions from its innocent-looking lexical path. Never guess on errors.
 function mutationPath(raw: string, cwd: string): string | undefined {
-	const value = raw.replace(/^@/, "").replace(/^~(?=\/|$)/, HOME);
+	const value = raw.replace(/^@/, "").replace(HOME_PREFIX, HOME);
 	try {
 		return canonicalMutationPath(value, cwd);
 	} catch {
@@ -1738,14 +1755,22 @@ function mutationPath(raw: string, cwd: string): string | undefined {
 	}
 }
 const within = (file: string, root: string) =>
-	file === root || file.startsWith(root + path.sep);
-const scopeTooBroad = (root: string) =>
-	PROTECTED_DIRS.some((protectedDir) => within(protectedDir, root));
-function sensitiveExternalPath(file: string): boolean {
+	file === root || file.startsWith(path.sep === "\\" && root.endsWith(path.sep) ? root : root + path.sep);
+const isProtectedDirectory = (file: string) => path.sep === "\\"
+	? isWindowsDriveRoot(file) || PROTECTED_DIRS.some((root) => root !== "/" && path.relative(root, file) === "")
+	: PROTECTED_DIRS.includes(file);
+const scopeTooBroad = (root: string, paths = path) => paths.sep === "\\"
+	? isWindowsDriveRoot(root) || isWindowsSystemPath(root, true) ||
+		PROTECTED_DIRS.some((protectedDir) => protectedDir !== "/" && windowsContains(root, protectedDir))
+	: PROTECTED_DIRS.some((protectedDir) => within(protectedDir, root));
+function sensitiveExternalPath(file: string, platform = process.platform): boolean {
 	return /(?:^|\/)(?:\.git|\.ssh|\.gnupg|\.aws|\.config|\.local|\.env[^/]*|auth\.json|models\.json|credentials[^/]*)(?:\/|$)|\.(?:pem|key)$/i.test(
-		file,
+		platform === "win32" ? file.replaceAll("\\", "/") : file,
 	);
 }
+
+const isConfiguredSkillPath = (item: string, paths = path) =>
+	paths.isAbsolute(item) || item.startsWith("~/") || (paths.sep === "\\" && item.startsWith("~\\"));
 
 function externalCopyReview(sourcePath: string, target: string, workdir: string, cwd: string) {
 	if (!within(target, HOME) || scopeTooBroad(target) || sensitiveExternalPath(target) ||
@@ -1819,7 +1844,7 @@ function automaticWriteRoot(
 			: []) {
 			if (
 				typeof item !== "string" ||
-				!(item.startsWith("/") || item.startsWith("~/"))
+				!isConfiguredSkillPath(item)
 			)
 				continue;
 			const skillPath = mutationPath(item, agentDir);
@@ -2339,8 +2364,9 @@ export default function filesystemSafetyExtension(pi: ExtensionAPI) {
 			};
 
 		if (isPathProtected(target, cwd)) {
-			if (automaticWriteRoot(target, cwd)) return undefined;
-			const eligible = within(target, HOME) && !sensitiveExternalPath(target) && !PROTECTED_DIRS.includes(target);
+			const systemPath = isWindowsSystemPath(target);
+			if (!systemPath && automaticWriteRoot(target, cwd)) return undefined;
+			const eligible = !systemPath && within(target, HOME) && !sensitiveExternalPath(target) && !isProtectedDirectory(target);
 			if (!eligible) return { block: true, reason: `Blocked: ${target} is protected outside the writable scope. This target requires its authorized operator or a session with the correct launch scope.` };
 			if (
 				[...approved].some(([root, kind]) =>
@@ -2454,6 +2480,9 @@ export {
 	describeShellRisk,
 	automaticWriteRoot,
 	mutationPath,
+	isConfiguredSkillPath,
+	isWindowsSystemPath,
+	windowsSystemDirectories,
 	sensitiveExternalPath,
 	scopeTooBroad,
 	destructiveTargetsProtectedPath,

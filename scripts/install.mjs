@@ -254,7 +254,17 @@ function carryState(previous, stage, incoming, incomingCore, incomingDesktop) {
         if (relative.startsWith('skills/')) {
           if (incoming[relative] || hasLstat(destination)) conflict(relative);
           fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
-          fs.symlinkSync(fs.readlinkSync(file), destination);
+          const linkTarget = fs.readlinkSync(file);
+          // Windows needs a junction to recreate a directory link without the
+          // symlink privilege; the target must be resolved against the link's
+          // own folder, not the installer's working directory.
+          const target = path.isAbsolute(linkTarget) ? linkTarget : path.resolve(path.dirname(file), linkTarget);
+          let directoryLink = false;
+          if (win32) {
+            try { directoryLink = fs.statSync(file).isDirectory(); } catch { directoryLink = false; }
+          }
+          if (directoryLink) fs.symlinkSync(target, destination, 'junction');
+          else fs.symlinkSync(linkTarget, destination);
           continue;
         }
         throw Error(`Cannot preserve a symlink or special state file: ${relative}`);

@@ -3,7 +3,7 @@
  * Used by auth-storage.ts and model-registry.ts.
  */
 import { execSync, spawnSync } from "child_process";
-import { getShellConfig } from "../utils/shell.js";
+import { getShellCommandInvocation, getShellConfig } from "../utils/shell.js";
 // Cache for shell command results (persists for process lifetime)
 const commandResultCache = new Map();
 const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -128,14 +128,20 @@ export function resolveConfigValue(config, env) {
     return resolveTemplate(reference.parts, env);
 }
 function executeWithConfiguredShell(command) {
+    let shellConfig;
     try {
-        const { shell, args, commandTransport } = getShellConfig();
-        const commandFromStdin = commandTransport === "stdin";
-        const result = spawnSync(shell, commandFromStdin ? args : [...args, command], {
+        shellConfig = getShellConfig();
+    }
+    catch {
+        return { executed: false, value: undefined };
+    }
+    try {
+        const { args, input } = getShellCommandInvocation(shellConfig, command);
+        const result = spawnSync(shellConfig.shell, args, {
             encoding: "utf-8",
-            input: commandFromStdin ? command : undefined,
+            input,
             timeout: 10000,
-            stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "ignore"],
+            stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
             shell: false,
             windowsHide: true,
         });
@@ -158,10 +164,13 @@ function executeWithConfiguredShell(command) {
 }
 function executeWithDefaultShell(command) {
     try {
+        // cmd.exe cannot take a command over the Windows limit: unresolved, like any failed command.
+        if (process.platform === "win32") getShellCommandInvocation({ shell: "cmd.exe", args: [] }, command);
         const output = execSync(command, {
             encoding: "utf-8",
             timeout: 10000,
             stdio: ["ignore", "pipe", "ignore"],
+            windowsHide: true,
         });
         return output.trim() || undefined;
     }

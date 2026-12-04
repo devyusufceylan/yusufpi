@@ -24,6 +24,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { canonicalPath } from "./path-safety.ts";
 
 export type ProjectIdBasis = "explicit" | "git-remote" | "generated";
 
@@ -180,16 +181,8 @@ function slugFor(dir: string, id: string): string {
   return `${base}-${id.replace(/^prj_/, "").slice(-6)}`;
 }
 
-function bestEffortRealpath(dir: string): string {
-  try {
-    return fs.realpathSync(dir);
-  } catch {
-    return path.resolve(dir);
-  }
-}
-
 function recordRoot(entry: RegistryEntry, dir: string): void {
-  const real = bestEffortRealpath(dir);
+  const real = canonicalPath(dir);
   entry.roots = [real, ...(entry.roots ?? []).filter((r) => r !== real)].slice(0, 8);
 }
 
@@ -288,7 +281,7 @@ export function excludeFromGitStatus(dir: string, names: string[], env: Env = pr
     }).split("\n");
     const [toplevel, excludeFile] = out;
     if (!toplevel || !excludeFile) return;
-    const prefix = path.relative(bestEffortRealpath(toplevel), bestEffortRealpath(dir)).split(path.sep).filter(Boolean);
+    const prefix = path.relative(canonicalPath(toplevel), canonicalPath(dir)).split(path.sep).filter(Boolean);
     const wanted = names.map((name) => `/${[...prefix, ...name.split("/")].join("/")}`);
     let current = "";
     try {
@@ -446,7 +439,7 @@ function resolveGenerated(cwd: string, anchorDir: string, opts: ResolveProjectOp
   // Registry alias on the ANCHOR dir (not the spawn subdir) keeps every
   // location in the project pointing at one id even when the id file could
   // not be written (read-only dir, disabled auto-write).
-  const real = bestEffortRealpath(anchorDir);
+  const real = canonicalPath(anchorDir);
   const key = `path:${createHash("sha256").update(real).digest("hex")}`;
   const identity = assignId(env, key, anchorDir, "generated", now);
   return { identity: { ...identity, root: cwd }, root: anchorDir };
@@ -497,7 +490,7 @@ export function resolveProjectChain(cwd: string, opts: ResolveProjectOptions = {
   // Walk the canonical location: a symlink from outside the repository into one
   // of its subdirectories has lexical parents that never reach the repository's
   // anchors, and a generated id would then be written through the link.
-  const root = bestEffortRealpath(cwd);
+  const root = canonicalPath(cwd);
   const anchors = findProjectAnchors(root, env);
   if (!anchors.length) {
     const anchorDir = findMarkerRoot(root) ?? root;
@@ -546,7 +539,7 @@ export interface DescendantProject {
  * missing DBs are skipped when opening family stores).
  */
 export function findDescendantProjects(root: string, env: Env = process.env, limit = 8): DescendantProject[] {
-  const base = bestEffortRealpath(root);
+  const base = canonicalPath(root);
   const prefix = base.endsWith(path.sep) ? base : base + path.sep;
   const registry = readRegistry(env);
   const out: DescendantProject[] = [];

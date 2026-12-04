@@ -6,7 +6,7 @@ import { AgentToolError } from "@yunuspi/agent-core";
 import { Type } from "typebox";
 import { waitForChildProcess } from "../../utils/child-process.js";
 import { fileSizeLimitPrefix, getDiskLimits, watchDisk } from "../../utils/disk-guard.js";
-import { getShellConfig, getShellEnv, killProcessTree, trackDetachedChildPid, untrackDetachedChildPid, } from "../../utils/shell.js";
+import { getShellCommandInvocation, getShellConfig, getShellEnv, killProcessTree, trackDetachedChildPid, untrackDetachedChildPid, } from "../../utils/shell.js";
 import { getExperimentalToolSampling } from "../experimental.js";
 import { OutputAccumulator } from "./output-accumulator.js";
 import { BASH_UPDATE_THROTTLE_MS, createShellRenderers } from "./renderers/bash.js";
@@ -53,20 +53,20 @@ export function createLocalShellOperations(shellName, resolveShellConfig) {
             }
             // Stop can arrive while asynchronous cwd validation is pending.
             if (signal?.aborted) throw new Error("aborted");
-            const commandFromStdin = shellConfig.commandTransport === "stdin";
             // Disk safety: cap any single file and stop a runaway writer before it fills the disk.
             const diskLimits = getDiskLimits();
             if (shellName !== "powershell") command = fileSizeLimitPrefix(diskLimits) + command;
-            const child = spawn(shellConfig.shell, commandFromStdin ? shellConfig.args : [...shellConfig.args, command], {
+            const { args, input } = getShellCommandInvocation(shellConfig, command);
+            const child = spawn(shellConfig.shell, args, {
                 cwd,
                 detached: process.platform !== "win32",
                 env: env ?? getShellEnv(),
-                stdio: [commandFromStdin ? "pipe" : "ignore", "pipe", "pipe"],
+                stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
                 windowsHide: true,
             });
-            if (commandFromStdin) {
+            if (input !== undefined) {
                 child.stdin?.on("error", () => { });
-                child.stdin?.end(command);
+                child.stdin?.end(input);
             }
             if (child.pid)
                 trackDetachedChildPid(child.pid);

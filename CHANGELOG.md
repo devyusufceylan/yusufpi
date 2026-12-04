@@ -1,3 +1,27 @@
+## 0.65.2 — Questions that take the recommended answer after 60 seconds, quiet background tasks reported once, and two notes that no longer break the cached conversation
+
+- New `ask_user` tool: the agent asks you to choose between two and four options, its recommended one first, and the question title counts down. With no answer in 60 seconds the recommended option is taken, and the agent is told that this is not your approval for anything irreversible or outward-facing (deleting, sending, publishing, paying, changing access). Closing the question takes no option. `PI_QUESTION_AUTO_S` sets the seconds; 0 waits for ever. Neither dialog reports a keypress, so someone still reading when the time ends counts as absent. Without a screen (print mode, headless) the recommended option is taken at once. A subagent is told it took the recommended option and is given no waiting time.
+- A background task that is running but has written nothing for 10 minutes is reported to the agent once, with what it is, how long it has been silent and what to do. Output that starts again makes it reportable again; the same silence is never reported twice, and nothing is stopped. `PI_BG_STALL_MIN` sets the minutes; 0 turns it off.
+- The working notes ask the agent to put every lookup it already knows it needs into one response as parallel calls, and to read the whole relevant part of a file at once. Each response is a separate paid request that re-reads the whole context, so fewer responses cost less and finish sooner. Subagents get the same sentence.
+- The reading of a new prompt (the advisory added beside it) now follows the newest message instead of sitting inside the history. Before, the next prompt removed it from the middle of the conversation and the provider re-read everything after it, the whole earlier turn. The note about subagents that were still running is no longer rewritten when one finishes; a line after the newest message names the ones that finished.
+
+## 0.65.1 — Fewer cache misses in interface work, and less waiting before a prompt starts
+
+- A request that is clearly interface work ("Polish the dashboard", "add a dark mode toggle to the web app") gets the visual tools (`render_see`, `ui_explore`, `visual_review`, `image_understand`, `browser_session`, `creative_direct`) with its first request. Added later, they changed the tool list in the middle of the task and the provider billed the cached conversation again.
+- A cache miss caused by a rewritten message now records that message's role.
+- The line that tells the agent which folder and repository it is in is built before every prompt with three Git calls instead of five or six (46 to 32 ms on this repository, same text).
+- Session start no longer waits while quality review hashes a whole source tree: 256 files are hashed at once and the rest in later turns (102 to 7 ms of blocking time on 3,494 files). A file that changes before its hash is ready still counts as changed.
+
+## 0.65.0 — Windows saves sessions again, a failing OpenRouter host is left behind, and provider speeds show
+
+- Windows: saving a session no longer stops with `EPERM: operation not permitted, fsync`, saved conversations open in the desktop again, and queued messages are recovered after a restart. Windows has no directory flush and no POSIX file modes, and the code that assumed both now allows for that.
+- Windows: file paths with drive letters, spaces and short `NAME~1` spellings are handled in the file, search, memory, review and cleanup tools. A shell command with paired backslashes, or one near the 32,767-character limit, reaches Git Bash as written. Background jobs, subagent workers, process shutdown, Python and Git lookup, locks and reminders work. The repository checks out with LF line endings; clone an older Windows checkout again.
+- When the one OpenRouter host you pinned for a model cannot serve it, the session moves to OpenRouter's other hosts and says which host it left: at once when OpenRouter reports no allowed provider or endpoint, and after one retry for rate limits, server errors, stalls and timeouts. Sign-in, credit, request and context errors never move it. The move lasts until you pick a model or change the host; your saved choice is not touched. Price and speed can differ on another host.
+- When a request still fails and another signed-in provider offers the same model id, a note names it. YunusPi does not change billing accounts by itself.
+- The desktop model picker and `/provider` show each OpenRouter host's output speed and time to first token (median of the last 30 minutes). OpenRouter sends these figures only to requests that carry an API key; without one the picker says so.
+
+On Windows, memory budgets for heavy jobs are not enforced, the cost of a subagent run that crashed is not recovered, and `workspace_search` and `sqlite_probe` ask for Linux or WSL2.
+
 ## 0.64.0 — Sessions that know what ran before a crash, edits that do not wait for slow checks, and a status line that says what is happening
 
 - A tool call writes a start marker before it runs, and each result in a parallel batch is saved as soon as that tool finishes. A turn that stops part way through is rebuilt from those records: a call that started may have taken effect and needs a check, a call that never started can be retried, and an older session without markers reports an unknown outcome. The first prompt is saved when it is sent.

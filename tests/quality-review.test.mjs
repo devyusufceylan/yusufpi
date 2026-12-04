@@ -1588,6 +1588,63 @@ test('source changes during failed review do not erase the infrastructure retry 
  }
 });
 
+test('an aliased ctx.cwd tracks native writes by project-relative name and restores the persisted review on reload', async (t) => {
+ // ctx.cwd is a junction/symlink alias of the real project directory, as a
+ // Windows workspace or a linked checkout presents it. The receipt may carry
+ // either the aliased or the canonical absolute path; both name the same file.
+ const realDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quality-alias-'));
+ const linkDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'quality-link-')), 'alias');
+ fs.symlinkSync(realDir, linkDir, 'junction');
+ const tools = {}, branch = [];
+ const ctx = {
+  cwd: linkDir,
+  isIdle: () => true,
+  hasPendingMessages: () => false,
+  sessionManager: { getBranch: () => branch, getSessionId: () => linkDir },
+ };
+ const api = createQualityReviewLifecycle(
+  {
+   on: () => {},
+   registerTool: (d) => (tools[d.name] = d),
+   getActiveTools: () => ['quality_review'],
+   appendEntry: (customType, data) => branch.push({ type: 'custom', customType, data: structuredClone(data) }),
+   sendMessage: () => {},
+  },
+  {
+   refresh: async () => api.observe(await projectTestFacts(linkDir), false),
+   tests: () => ({ need: null }),
+   runner: async (req) => req.aspects.map((a) => pass(a.id)),
+   context: async () => ({ graph: '', history: [] }),
+  },
+ );
+ t.after(() => {
+  api.shutdown();
+  fs.rmSync(realDir, { recursive: true, force: true });
+  fs.rmSync(path.dirname(linkDir), { recursive: true, force: true });
+ });
+ api.restore(ctx);
+ await api.run(ctx);
+ api.input({ source: 'interactive', text: 'Implement the behavior and verify quality' });
+ fs.writeFileSync(path.join(realDir, 'app.js'), 'export const value = 1;');
+ api.observe(await projectTestFacts(linkDir), true);
+ // Receipt spells the path through the aliased root; tracking is by the
+ // project-relative name, exactly once.
+ api.result({ toolName: 'write', input: { path: path.join(linkDir, 'app.js') }, isError: false }, ctx);
+ assert.deepEqual(api.snapshot().changed, ['app.js'], 'the aliased absolute receipt is tracked under its project-relative name');
+ // A second receipt through the canonical root is the same accounted content,
+ // so it must not double-count the file.
+ api.result({ toolName: 'write', input: { path: path.join(realDir, 'app.js') }, isError: false }, ctx);
+ assert.deepEqual(api.snapshot().changed, ['app.js'], 'the canonical receipt names the same file once');
+ // Reload: the persisted changed files and disposition are restored, not reset.
+ await api.settled({}, ctx);
+ const accepted = api.snapshot();
+ assert.equal(accepted.status, 'accepted', 'the clean review is accepted before reload');
+ api.restore(ctx);
+ const restored = api.snapshot();
+ assert.deepEqual(restored.changed, ['app.js'], 'reload restores the persisted changed files instead of resetting');
+ assert.equal(restored.status, 'accepted', 'reload restores the persisted disposition instead of resetting');
+});
+
 test('review follow-up budget is reserved while a triggered model turn edits and settles', async t => {
  // Exercise the actual lifecycle with a sendMessage promise that, like the
  // core idle dispatcher, resolves only after the triggered work has finished.
@@ -1819,4 +1876,19 @@ test("the settled hook waits for work that will resume the session; the watchdog
  const watchdog = await waiting();
  await watchdog.api.settled({}, watchdog.ctx);
  assert.equal(watchdog.calls.length, 1, "the watchdog join is not a settled hook and still reaches the shared owner");
+});
+test("a large first scan hashes the rest later, and only from the bytes discovery saw", async (t) => {
+ const f = await fixture(t);
+ for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(f.dir, `part${String(i).padStart(3, "0")}.js`), `export const v = ${i};\n`);
+ const facts = await projectTestFacts(f.dir);
+ f.api.observe(facts, false);
+ // Both files are past the share hashed before the scan returns.
+ const [touched, raced] = Object.keys(facts.reviewSources).slice(-2);
+ // Written before its hash lands: the new bytes must not become the reference.
+ fs.writeFileSync(path.join(f.dir, raced), "export const v = 'raced';\n");
+ await new Promise((done) => setTimeout(done, 500));
+ const later = new Date(Date.now() + 3000);
+ fs.utimesSync(path.join(f.dir, touched), later, later);
+ f.api.observe(await projectTestFacts(f.dir), true);
+ assert.deepEqual(f.state().changed, [raced]);
 });
