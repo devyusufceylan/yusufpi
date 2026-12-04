@@ -306,7 +306,7 @@ try {
   assert.ok(narrow.overflow <= 1 && narrow.right <= narrow.width, `welcome actions leave a ${narrow.width}px window (${Math.round(narrow.right)})`);
   await page.screenshot({ path: path.join(output, 'desktop-welcome-560.png') }); report.screenshots.push('desktop-welcome-560.png');
   await resizeViewport(...opened);
-  check('the empty session opens on the rat and offers a goal first');
+  check('the empty session opens on the welcome and offers a goal first');
   assert.match(fs.readFileSync(path.join(dataDir, 'diagnostics.log'), 'utf8'), /\tstart\tYunusPi .*Electron /);
   check('the desktop writes its start to the diagnostics log');
   const nativePid = await electron.evaluate(() => process.pid);
@@ -715,41 +715,15 @@ try {
   const archShot = async name => { await page.screenshot({ path: path.join(output, name), animations: 'disabled' }); report.screenshots.push(name); };
   await page.locator('#architecture-open').click();
   await page.locator('#architecture[open]').waitFor();
-  await page.locator('[data-arch-tab="pie"]').click();
-  await archShot('arch-pie.png');
-  await page.locator('[data-stage="gates"]').click(); await archShot('arch-gates.png');
-  await page.locator('[data-lens="memory"]').click(); await archShot('arch-memory.png');
-  await page.locator('[data-ext="advisor"]').first().click(); await archShot('arch-advisor.png');
-  await page.locator('[data-arch-tab="ask"]').click();
-  for (let i = 0; i < 3; i++) await page.locator('#arch-next').click();
-  await archShot('arch-ask-4.png');
-  for (let i = 0; i < 4; i++) await page.locator('#arch-next').click();
-  await archShot('arch-ask-8.png');
-  await page.locator('[data-arch-tab="layers"]').click(); await archShot('arch-layers.png');
-  await page.locator('[data-layer="agent"]').focus(); await page.keyboard.press('Enter');
-  assert.equal(await page.locator('[data-layer="agent"]').getAttribute('aria-pressed'), 'true');
-  assert.match(await page.locator('#arch-panel').innerText(), /core\/agent\/src\/agent-loop\.js/);
-  await page.locator('[data-layer="coding-agent"]').click(); await archShot('arch-layers-core.png');
-  await page.locator('[data-arch-tab="pie"]').click(); await page.locator('.arch-layers').waitFor({ state: 'hidden' });
-  await page.locator('[data-arch-tab="where"]').click(); await archShot('arch-where.png');
-  {
-    // The map's flowing dashes run while the window is shown and stop while it is hidden.
-    const flow = () => page.locator('.arch-flow:visible').first().evaluate(node => getComputedStyle(node).animationPlayState);
-    await page.locator('.arch-flow:visible').first().waitFor({ timeout: 5000 });
-    await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].focus());
-    await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused'), undefined, { timeout: 5000 });
-    assert.equal(await flow(), 'running');
-    await page.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
-    assert.equal(await flow(), 'paused', 'the architecture flow pauses with a hidden window');
-    await page.evaluate(() => { delete document.hidden; document.dispatchEvent(new Event('visibilitychange')); });
-    await page.waitForFunction(() => !document.documentElement.classList.contains('is-paused'), undefined, { timeout: 5000 });
-    assert.equal(await flow(), 'running', 'and runs again when the window returns');
-  }
-  await page.locator('[data-platform="windows"]').click(); await archShot('arch-windows.png');
+  await archShot('arch-guide.png');
+  const archGuide = await page.locator('#arch-panel').innerText();
+  for (const heading of ['The loop', 'One ask, step by step', 'Extensions', 'Layers', 'Where it runs']) assert.match(archGuide, new RegExp(heading));
+  assert.match(archGuide, /core\/agent\/src\/agent-loop\.js/);
+  assert.match(archGuide, /agent\/extensions\/advisor\.ts/);
+  assert.equal(await page.locator('#arch-panel svg, #arch-panel img').count(), 0, 'the guide contains no drawings');
+  await page.locator('#arch-where').scrollIntoViewIfNeeded(); await archShot('arch-where.png');
   await resizeViewport(560, 420);
-  await page.locator('[data-arch-tab="pie"]').click(); await archShot('arch-pie-560.png');
-  await page.locator('[data-arch-tab="layers"]').click(); await archShot('arch-layers-560.png');
-  await page.locator('[data-arch-tab="where"]').click(); await archShot('arch-where-560.png');
+  await page.evaluate(() => { document.getElementById('arch-panel').scrollTop = 0; }); await archShot('arch-guide-560.png');
   await resizeViewport(1320, 850);
   await page.keyboard.press('Escape');
   await page.locator('#architecture[open]').waitFor({ state: 'hidden' });

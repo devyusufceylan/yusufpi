@@ -3,7 +3,7 @@
    Its rows are a ledger: one hairline between steps, the failed one in a deepened danger ink.
    -------------------------------------------------------------------------- */
 .workbench {
-  --wb-danger: color-mix(in oklch, var(--danger) 72%, var(--field-ink));
+  --wb-danger: var(--field-danger);
   width: 312px;
   flex-shrink: 0;
   border-left: 1px solid var(--field-line);
@@ -58,7 +58,7 @@
 .workbench-tabs button[aria-selected="true"] {
   color: var(--field-ink);
   font-weight: 600;
-  border-color: var(--accent);
+  border-color: var(--field-accent);
 }
 
 .workbench-content {
@@ -122,7 +122,7 @@
 }
 
 .activity-row[data-status="running"] > svg {
-  color: var(--accent);
+  color: var(--field-accent);
 }
 
 .activity-row span.code {
@@ -187,7 +187,7 @@
 
 .context-meter i {
   display: block;
-  background: var(--accent);
+  background: var(--field-accent);
   height: 100%;
   width: 0;
   transition: width var(--dur-slow) var(--ease);

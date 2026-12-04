@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createConversation, applyAgentEvent, shortReason } from '../desktop/renderer/conversation.mjs';
-import { describeTurn, counterText, countdownLeft, isLive, lineName } from '../desktop/renderer/status-line.mjs';
+import { describeTurn, counterText, isLive, lineName } from '../desktop/renderer/status-line.mjs';
 import { createTicker } from '../desktop/renderer/ticker.mjs';
 
 const feed = (state, ...events) => events.reduce((acc, event) => applyAgentEvent(acc, event), state);
@@ -35,7 +35,6 @@ test('a retry counts down from its own delay and names the shortened reason', ()
   assert.equal(counterText(retrying, retrying.from), 'in 8 s');
   assert.equal(counterText(retrying, retrying.from + 5500), 'in 3 s');
   assert.equal(counterText(retrying, retrying.until + 10), 'now');
-  assert.equal(countdownLeft(retrying, retrying.from + 4000), 0.5);
   assert.equal(isLive(retrying), true);
   assert.equal(lineName(retrying), 'Retrying, attempt 2 of 5, rate limit');
   feed(state, { type: 'auto_retry_end' });

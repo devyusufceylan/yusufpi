@@ -28,26 +28,6 @@
   text-align: center;
 }
 
-.hero-rat {
-  display: block;
-  width: min(100%, 168px);
-  height: auto;
-  margin-bottom: var(--s-4);
-  animation: ratFloat 5.5s var(--ease) 1;
-  transition: transform var(--dur-slow) var(--ease);
-}
-
-.hero-rat:hover {
-  animation: none;
-  transform: translateY(-5px) rotate(-2deg) scale(1.03);
-}
-
-.hero-caption {
-  margin-bottom: var(--s-2);
-  color: var(--crust);
-  font: italic 500 var(--t-s)/1.4 var(--font-display);
-}
-
 .welcome h1 {
   margin: 0 0 var(--s-3);
   color: var(--ink);
@@ -289,7 +269,7 @@
 .thinking-button[data-steps="2"] .meter i:nth-child(-n+2),
 .thinking-button[data-steps="3"] .meter i:nth-child(-n+3),
 .thinking-button[data-steps="4"] .meter i {
-  background: var(--rat);
+  background: var(--thinking);
 }
 
 .send-button {
@@ -345,12 +325,11 @@
   white-space: nowrap;
 }
 
-.context-pie {
-  width: 14px;
-  height: 14px;
+.context-caption {
   flex: none;
-  clip-path: circle();
-  background: conic-gradient(var(--line) 0 calc(var(--eaten, 0) * 1%), var(--crust) 0);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Command list and inline lens */
@@ -424,7 +403,7 @@
 }
 
 .command-option.boost svg,
-.command-option.option svg { color: var(--rat); }
+.command-option.option svg { color: var(--thinking); }
 .command-option svg:has(use[href="#i-file"]) { color: var(--route); }
 
 .command-option[aria-selected="true"],
@@ -449,7 +428,7 @@
 .prompt-marks .command-token {
   color: transparent;
   border-radius: var(--r-s);
-  background: var(--rat-soft);
+  background: var(--thinking-soft);
 }
 
 .command-token[data-kind="command"] { background: var(--accent-soft); }
@@ -570,7 +549,7 @@
 .session-error button { flex: none; font-size: var(--t-xs); }
 
 /* A turn cut short is a state with one action, so it takes the sheet's own
-   ink and leaves red to real errors. */
+   ink and leaves the deepest grey to real errors. */
 .session-error.session-notice {
   align-items: center;
   /* Inside the dock, which already carries the gutter. */
@@ -626,56 +605,10 @@
 
 /* Keep the welcome and its sibling dock in one scrollable composition. */
 @media (min-width: 1000px) {
-  .conversation-shell:has(#welcome:not([hidden])) {
-    display: grid;
-    grid-template-columns: minmax(0, 560px) minmax(0, 496px);
-    grid-template-areas:
-      "caption rat"
-      "headline rat"
-      "description rat"
-      "error rat"
-      "dock rat"
-      "starters rat"
-      "recent rat"
-      "project rat";
-    column-gap: clamp(var(--s-5), 4vw, var(--s-8));
-    align-content: safe center;
-    justify-content: center;
-    padding: var(--s-5) var(--dock-gutter);
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-  }
-
-  .conversation-shell:has(#welcome:not([hidden])) > .conversation,
-  #welcome:not([hidden]) { display: contents; }
-
-  #welcome:not([hidden]) { text-align: left; }
-
   .conversation-shell:has(#welcome:not([hidden])) #messages:empty { display: none; }
-  .welcome .hero-caption { grid-area: caption; }
-  .welcome h1 { grid-area: headline; font-size: var(--t-hero); }
-  .welcome p { grid-area: description; margin-bottom: var(--s-5); }
-  .welcome .suggestions { grid-area: starters; justify-content: flex-start; margin-top: var(--s-3); }
-  .welcome .welcome-recent { grid-area: recent; width: 100%; }
-  .welcome .welcome-project { grid-area: project; justify-self: start; }
 
-  .welcome .hero-rat {
-    grid-area: rat;
-    place-self: center;
-    width: min(100%, 420px);
-    margin: 0;
-  }
-
-  .conversation-shell:has(#welcome:not([hidden])) .composer-zone {
-    grid-area: dock;
-    width: 100%;
-    padding: 0;
-  }
-
-  .conversation-shell:has(#welcome:not([hidden])) .session-error {
-    grid-area: error;
-    margin-inline: 0;
-  }
+  .welcome h1 { font-size: var(--t-hero); }
+  .welcome p { margin-bottom: var(--s-5); }
 
   .conversation-shell:has(#welcome:not([hidden])) .command-menu {
     inset-inline: 0;
@@ -700,7 +633,6 @@
 @media (max-height: 650px) {
   .welcome { padding-block: var(--s-2) var(--s-3); }
   .welcome p { margin-bottom: var(--s-2); }
-  .hero-rat { margin-bottom: var(--s-2); }
   .welcome-project { margin-top: var(--s-2); }
   .welcome-recent { margin-top: var(--s-3); }
   .composer { padding-top: var(--s-2); }
@@ -714,7 +646,6 @@
 }
 
 @media (max-width: 999px) and (max-height: 650px) {
-  .hero-rat { width: min(100%, 112px); }
   .welcome h1 { font-size: var(--t-2xl); }
 }
 
@@ -729,16 +660,14 @@
 
 @media (max-width: 999px) and (max-height: 500px) {
   .welcome p { display: none; }
-  .hero-rat { width: min(100%, 88px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-rat { animation: none; }
-  .hero-rat:hover, .send-button:not(:disabled):is(:hover, :active) { transform: none; }
+  .send-button:not(:disabled):is(:hover, :active) { transform: none; }
 }
 
 /* The status line: what is really happening, drawn from the turn's own events. Ink on the sheet; only the mark
-   carries colour, and only the failed mark is red. */
+   carries weight, and only the failed mark is deepest. */
 .turn-line {
   display: flex;
   align-items: center;

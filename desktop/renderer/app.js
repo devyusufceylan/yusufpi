@@ -4,7 +4,7 @@ import { readCommand, goalFromStatus } from './command-lens.mjs';
 import { PICKER_LIMIT, TEAM_ROLES, TEAM_VENDOR_PICKER, formatContext, formatPrices, modelRow, rankModels, readTeam, routeIsSaved, teamOptions } from './team-settings.mjs';
 import { initSlices } from './slices.mjs';
 import { motion } from './motion.mjs';
-import { describeTurn, counterText, countdownLeft, isLive, lineName } from './status-line.mjs';
+import { describeTurn, counterText, isLive, lineName } from './status-line.mjs';
 import { createTicker, watchWindowPause } from './ticker.mjs';
 import { createArchitecture } from './architecture/index.mjs';
 
@@ -212,8 +212,6 @@ function renderChrome() {
   $('connection').querySelector('span').textContent = asking ? 'Waiting for you' : retrying ? 'Retrying' : { error: 'Needs attention', working: 'Working', connecting: 'Connecting…', ready: 'Ready' }[status] || 'Local workspace';
   const turnStatus = $('turn-status');
   turnStatus.hidden = !busy;
-  motion.setWorking(turnStatus, busy ? `${activeId}:${state?.turnStarted ?? ''}` : null);
-  motion.watchWelcome($('welcome'));
   renderGoal();
   const error = state?.error || '';
   // A failure stays visible while the turn is marked interrupted: the status line says what happened to the turn, the banner why.
@@ -231,11 +229,11 @@ function renderChrome() {
   usage.textContent = stats ? `${Number(stats.tokens?.total || 0).toLocaleString()} tokens · ${costText(stats)}` : '';
   usage.title = estimated ? 'The cost is estimated' : '';
   if (estimated) usage.append(element('span', 'sr-only', ' (estimated)'));
-  const eaten = stats?.contextUsage?.percent, pie = $('context-pie');
-  pie.hidden = !(typeof eaten === 'number' && Number.isFinite(eaten));
-  if (!pie.hidden) {
-    const used = Math.round(Math.min(100, Math.max(0, eaten)));
-    pie.style.setProperty('--eaten', String(used)); pie.title = `Context about ${used}% used (estimated)`; pie.setAttribute('aria-label', pie.title);
+  const percent = stats?.contextUsage?.percent, context = $('context-caption');
+  context.hidden = !(typeof percent === 'number' && Number.isFinite(percent));
+  if (!context.hidden) {
+    const used = Math.round(Math.min(100, Math.max(0, percent)));
+    context.textContent = `${used}% context`; context.title = `Context about ${used}% used (estimated)`;
   }
   const recovered = state?.recoveredInput?.length ?? 0;
   $('review-recovered').hidden = !recovered;
@@ -343,7 +341,6 @@ function paintTurnLine() {
   const now = Date.now();
   $('turn-counter').textContent = counterText(turnLine, now);
   for (const node of document.querySelectorAll('.tool-time[data-since]')) node.textContent = duration(now - Number(node.dataset.since));
-  if (turnLine?.kind === 'retrying') $('turn-mark').style.setProperty('--sweep', `${Math.round(countdownLeft(turnLine, now) * 360)}deg`);
 }
 function drawTurnLine() {
   const line = turnLine;
@@ -534,7 +531,7 @@ function renderMessage(message, existing) {
       restore.onclick = () => setEditorDraft(activeId, messageText(message) + ($('prompt').value ? `\n\n${$('prompt').value}` : ''), true); node.append(restore);
     }
   } else if (message.kind === 'assistant') {
-    const label = element('div', 'assistant-label'); const rat = element('img'); rat.src = 'assets/rat-small.svg'; rat.alt = ''; label.append(rat, element('span', '', 'YunusPi')); node.append(label);
+    node.append(element('div', 'assistant-label', 'YunusPi'));
     const thinking = Array.isArray(message.content) ? message.content.filter(p => p?.type === 'thinking' && p.thinking).map(p => p.thinking).join('\n') : '';
     if (thinking) {
       const details = element('details', 'thinking'); details.open = oldDetails || false; details.append(element('summary', '', 'Thought process'), element('div', 'thinking-body', thinking.slice(0, 24000))); node.append(details);
@@ -861,7 +858,7 @@ async function loadingModal(title, id, load, build, { passive = false } = {}) {
   const starting = !passive && !workspace.runtime.some(r => r.id === id && r.status === 'ready');
   modal(title, content => {
     const status = element('p', 'dialog-loading'); status.setAttribute('role', 'status');
-    const mark = element('span', 'working-mark'); mark.append(element('i'), element('i'), element('i'));
+    const mark = element('span', 'working-mark'); mark.append(element('i'));
     status.append(mark, element('span', '', starting ? 'Starting this session…' : 'Loading…')); content.append(status);
   });
   const sequence = modalSequence, live = () => sequence === modalSequence && $('dialog').open;
@@ -1530,10 +1527,6 @@ async function handleShortcut(action) {
   }
 }
 
-function celebrateTurn() {
-  motion.celebrate(document);
-}
-
 api.onEvent(value => {
   switch (value.type) {
     case 'workspace': syncWorkspace(value.data); break;
@@ -1570,10 +1563,7 @@ api.onEvent(value => {
       else if (value.event.type === 'extension_ui_request') extensionRequest(value.sessionId, value.event, value.sequence);
       else {
         const view = viewOf(value.sessionId);
-        if (value.event.type === 'agent_start') view.lastStopReason = null;
         if (value.event.type === 'agent_end' && conversationOf(value.sessionId).stopping) { conversationOf(value.sessionId).stopping = false; if (activeId === value.sessionId) $('prompt').focus(); }
-        if (value.event.type === 'message_end' && value.event.message?.role === 'assistant') view.lastStopReason = value.event.message.stopReason;
-        if (value.event.type === 'agent_end' && value.sessionId === activeId && view.lastStopReason === 'stop') celebrateTurn();
         view.replay?.push({ event: value.event, sequence: value.sequence });
         applyAgentEvent(conversationOf(value.sessionId), value.event);
         if (value.event.type === 'agent_end' && value.sessionId !== activeId) { unseen.add(value.sessionId); renderSidebar(); }

@@ -1,6 +1,6 @@
 # YunusPi desktop
 
-YunusPi now opens an Electron workspace. The rat, conversation and composer stay central; tool output and diagnostics expand when needed. Linux is the supported desktop target. The renderer follows the system’s light or dark appearance and reduced-motion preference.
+YunusPi now opens an Electron workspace. The conversation and composer stay central; tool output and diagnostics expand when needed. Linux is the supported desktop target. The renderer follows the system’s light or dark appearance and reduced-motion preference.
 
 After [installation](INSTALL.md), open **YunusPi** from the Linux application launcher, or run `yunuspi` in a terminal. `yunuspi --gui` explicitly opens the desktop. A positional prompt in an interactive terminal opens as a draft. Automation continues to use `yunuspi --print "task"` or `yunuspi --mode rpc`; neither needs a graphical session.
 
@@ -17,7 +17,7 @@ The explicit setup downloads the exact Electron version in the lockfile and veri
 
 ## Layout
 
-The window is a field of crust gold (black cherry in the dark appearance) with the conversation laid on it as a sheet. Each request you send cuts a numbered slice: its number and your words head the slice, and the agent’s work, notices and answer sit under it. A rail of those numbers at the right edge of the sheet jumps to any slice of a long session, and the top bar names the slice in view. The dock under the sheet holds the composer, the model, a four-wedge thinking control and a small pie beside the token count that fills as the model’s context is used. The workbench drawer stands on the field next to the sheet. Colours keep one job each: blackberry is what you ask and press, crust is the agent’s own work, lilac is models and thinking, teal is files and saved routes, and green, red and amber only mean state.
+The window is a monochrome frame with the conversation laid on it as a sheet. Each request you send opens a numbered section: its number and your words head the section, and the agent’s work, notices and answer sit under it. A rail of those numbers at the right edge of the sheet jumps to any section of a long session, and the top bar names the section in view. The dock under the sheet holds the composer, the model, a four-part thinking control and the context percentage beside the token count. The workbench drawer stands on the field next to the sheet. Grey depth keeps one job each: the strongest ink is what you ask and press, crust is the agent’s own work, models and thinking sit a step quieter, and files, links and routes share their own neutral.
 
 ## Projects and sessions
 
@@ -47,14 +47,15 @@ While you type a command, the composer marks each command token where it stands:
 The conversation shows what the harness does: extension notices (goal set, continuing, stalled, achieved, cost and effort notes) stay in the transcript instead of fading toasts; harness lines (Jev and Kev judgements with their caller, automatic effort changes or the decision to hold effort for the prompt cache, skill reads, Guardian verdicts) collapse into one quiet "Harness" row per run that expands to every line; a goal kickoff is a goal card; and the goal bar above the composer shows an unfinished goal (open, running, paused or stalled) with Resume or Retry, read from the saved transcript before the session's runtime starts.
 ## How YunusPi works
 
-The **Architecture** button in the sidebar, `Ctrl+Shift+A`, `/architecture` or the link on the welcome screen opens a full-window map. The command is handled by the window and is never sent to the model.
+The **Architecture** button in the sidebar, `Ctrl+Shift+A`, `/architecture` or the link on the welcome screen opens a full-window text guide. The command is handled by the window and is never sent to the model.
 
-- **The pie** shows the agent loop as the filling and every bundled extension as one scallop of the crust. Select a part for what it does and which files implement it, or use the chips to light one subsystem.
-- **One ask** follows a single request through twelve steps. It plays by itself; the arrow keys step through it and Space pauses.
-- **Layers** stacks the desktop and command-line front ends over the core packages they share.
-- **Where it runs** draws the processes with one request travelling between them, and lists what differs between the Linux and Windows installs.
+- **The loop** lists the stages a request passes through, what each one does and the files behind it.
+- **One ask, step by step** follows a single request through the window, the main process and the session worker.
+- **Extensions** groups every bundled extension by subsystem, with its plain-language line and entry files.
+- **Layers** lists the desktop and command-line front ends over the core packages they share.
+- **Where it runs** lists the processes and what differs between the Linux and Windows installs.
 
-The content lives in `desktop/renderer/architecture/map-data.mjs`. `tests/architecture-map.test.mjs` fails when an extension is missing from the map or a named file no longer exists. With reduced motion turned on, nothing moves and the request trip is written out as a list.
+There are no maps, mascots or decorative drawings in the guide. The content lives in `desktop/renderer/architecture/map-data.mjs`. `tests/architecture-map.test.mjs` fails when an extension is missing from the map or a named file no longer exists.
 
 ## Data and updates
 

@@ -1,5 +1,5 @@
 /* Shell: the field the window stands on, the sidebar that sits on it, the sheet laid over it,
-   the top bar inside the sheet, and the status glyphs (mini pies) both of them use.
+   the top bar inside the sheet, and the status dots both of them use.
    -------------------------------------------------------------------------- */
 
 /* 1. Frame
@@ -46,11 +46,23 @@
   padding: 2px 8px 16px;
 }
 
-.brand img {
-  object-fit: contain;
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  background: var(--field-accent);
+  color: var(--field-accent-ink);
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -.02em;
 }
 
-.brand span {
+.brand-name {
   font-family: var(--font-display);
   font-weight: 600;
   font-size: 19px;
@@ -101,7 +113,7 @@
 }
 
 .new-session:hover {
-  background: color-mix(in oklch, var(--field-accent) 88%, white);
+  background: color-mix(in oklch, var(--field-accent) 86%, var(--field));
 }
 
 .new-session:hover svg {
@@ -510,64 +522,68 @@
   height: 15px;
 }
 
-/* 4. Status glyphs: mini pies, 14 px. The shape carries the state, so colour is never alone.
-   They sit on the field (sidebar) and on the sheet (top bar, work heads, welcome list). */
+/* 4. Status glyphs: a dot family, 10 px. The fill, ring and pulse carry the state;
+   they sit on the field (sidebar) and on the sheet (top bar, work heads, welcome list). */
 .mark {
   --mark-ink: var(--faint);
-  --mark-crust: var(--crust);
-  --mark-accent: var(--accent);
+  --mark-fill: var(--crust);
+  --mark-signal: var(--accent);
   display: inline-block;
   flex: none;
   box-sizing: border-box;
-  width: 14px;
-  height: 14px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
+  background: var(--mark-fill);
 }
 
 .sidebar .mark {
   --mark-ink: var(--field-muted);
+  --mark-fill: var(--field-accent);
+  --mark-signal: var(--field-accent);
 }
 
-.sidebar .mark {
-  --mark-crust: var(--field-accent);
-  --mark-accent: oklch(.8 .15 345);
-}
-
-/* closed: an empty tin */
+/* closed: an empty ring */
 :is(i, span).mark[data-mark="closed"] {
   border: 1.5px solid var(--mark-ink);
   background: none;
 }
 
-/* ready: a whole pie */
+/* ready: a filled dot */
 :is(i, span).mark[data-mark="ready"] {
-  border: 1.5px solid color-mix(in oklch, var(--mark-crust) 66%, var(--shadow));
-  background: radial-gradient(circle, color-mix(in oklch, var(--mark-crust) 55%, var(--shadow)) 0 1px, var(--mark-crust) 1.5px);
+  background: var(--mark-fill);
 }
 
-/* running: a quarter slice, turning */
+/* running: a breathing ring */
 :is(i, span).mark[data-mark="running"] {
-  background: conic-gradient(var(--mark-accent) 0 90deg, transparent 0);
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--mark-accent) 38%, transparent);
-  animation: mark-turn 1.1s linear infinite;
+  border: 1.5px solid var(--mark-signal);
+  background: none;
+  animation: mark-pulse 1.6s ease-in-out infinite;
 }
 
-/* attention: a pie with one slice cut out */
+/* attention: a dot with a halo */
 :is(i, span).mark[data-mark="attention"] {
-  background: conic-gradient(transparent 0 76deg, var(--mark-accent) 0);
+  background: var(--mark-signal);
+  box-shadow: 0 0 0 2px color-mix(in oklch, var(--mark-signal) 28%, transparent);
 }
 
-/* unseen: finished while you were elsewhere; the pie, eaten whole */
+/* unseen: finished while you were elsewhere */
 :is(i, span).mark[data-mark="unseen"] {
-  width: 10px;
-  height: 10px;
-  margin: 2px;
-  background: var(--mark-accent);
+  width: 7px;
+  height: 7px;
+  margin: 1.5px;
+  background: var(--mark-signal);
+}
+
+@keyframes mark-pulse {
+  0%, 100% { opacity: .4; transform: scale(.85); }
+  50% { opacity: 1; transform: scale(1); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   :is(i, span).mark[data-mark="running"] {
-    background: conic-gradient(var(--mark-accent) 0 180deg, transparent 0);
+    animation: none;
+    opacity: .55;
   }
 }
 

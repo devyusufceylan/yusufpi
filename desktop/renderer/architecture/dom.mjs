@@ -1,6 +1,4 @@
-// Small DOM builders for the Architecture view.
-const SVG = 'http://www.w3.org/2000/svg';
-
+// Small DOM builder for the Architecture guide.
 function fill(node, props, children) {
   for (const [key, value] of Object.entries(props)) {
     if (value == null || value === false) continue;
@@ -13,7 +11,3 @@ function fill(node, props, children) {
 }
 
 export const el = (tag, props = {}, ...children) => fill(document.createElement(tag), props, children);
-export const svg = (tag, props = {}, ...children) => fill(document.createElementNS(SVG, tag), props, children);
-
-export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const ease = t => (t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);

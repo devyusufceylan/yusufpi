@@ -52,11 +52,11 @@
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25"/><circle cx="12" cy="12" r="4.25" opacity=".6"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.4 4.4a1.8 1.8 0 0 1 3.2 0l7.3 13.4a1.8 1.8 0 0 1-1.6 2.7H4.7a1.8 1.8 0 0 1-1.6-2.7Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="17" r=".95" fill="currentColor" stroke="none"/></symbol>
     <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-6.5 4 13L16 12h5"/></symbol>
-    <symbol id="i-architecture" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5H12Z"/><path d="M15 3.7v5.3h5.3A8.5 8.5 0 0 0 15 3.7Z"/></symbol>
+    <symbol id="i-architecture" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="4.5" rx="1.5"/><rect x="3.5" y="10" width="17" height="4.5" rx="1.5" opacity=".72"/><rect x="3.5" y="16" width="17" height="4.5" rx="1.5" opacity=".45"/></symbol>
   </svg>
   <div id="app" class="app">
     <aside id="sidebar" class="sidebar" aria-label="Projects and sessions">
-      <div class="brand"><img src="assets/rat-small.svg" alt="" width="40" height="35"><span>YunusPi</span><button id="sidebar-close" class="icon-button mobile-only" aria-label="Hide sidebar"><svg><use href="#i-panel"/></svg></button></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">Y</span><span class="brand-name">YunusPi</span><button id="sidebar-close" class="icon-button mobile-only" aria-label="Hide sidebar"><svg><use href="#i-panel"/></svg></button></div>
       <button id="new-session" class="new-session"><svg><use href="#i-plus"/></svg><span>New session</span><kbd>Ctrl N</kbd></button>
       <div class="session-search"><svg><use href="#i-search"/></svg><input id="session-search" type="search" placeholder="Find a session" aria-label="Find a session"><kbd>⌘ K</kbd></div>
       <div id="session-list" class="session-list"></div>
@@ -83,16 +83,16 @@
       </header>
       <div class="conversation-shell">
         <div id="conversation" class="conversation" tabindex="0" aria-label="Conversation">
-          <div id="welcome" class="welcome"><img class="hero-rat" src="assets/pie-rat.svg" alt="A rat biting a pie marked with pi" width="242" height="212"><span class="hero-caption">yunus ate pi</span><h1>What are we building?</h1><p>Your tools. Your models. A little more instinct.</p><div class="suggestions"><button data-suggest="goal"><svg><use href="#i-target"/></svg><span>Set a goal</span></button><button data-suggest="explore"><svg><use href="#i-compass"/></svg><span>Explore</span></button><button data-suggest="build"><svg><use href="#i-code"/></svg><span>Build</span></button><button data-suggest="improve"><svg><use href="#i-tune"/></svg><span>Improve</span></button></div><div id="welcome-recent" class="welcome-recent" hidden><h2>Recent sessions</h2><div id="welcome-recent-list" class="recent-list"></div></div><button id="architecture-welcome" class="welcome-project" type="button">How YunusPi works</button><button id="welcome-project" class="welcome-project"><svg><use href="#i-folder"/></svg><span>Choose a project to begin</span></button></div>
+          <div id="welcome" class="welcome"><h1>What are we building?</h1><p>Your tools. Your models. A little more instinct.</p><div class="suggestions"><button data-suggest="goal"><svg><use href="#i-target"/></svg><span>Set a goal</span></button><button data-suggest="explore"><svg><use href="#i-compass"/></svg><span>Explore</span></button><button data-suggest="build"><svg><use href="#i-code"/></svg><span>Build</span></button><button data-suggest="improve"><svg><use href="#i-tune"/></svg><span>Improve</span></button></div><div id="welcome-recent" class="welcome-recent" hidden><h2>Recent sessions</h2><div id="welcome-recent-list" class="recent-list"></div></div><button id="architecture-welcome" class="welcome-project" type="button">How YunusPi works</button><button id="welcome-project" class="welcome-project"><svg><use href="#i-folder"/></svg><span>Choose a project to begin</span></button></div>
           <button id="load-earlier" class="load-earlier" hidden>Load earlier messages</button>
           <div id="messages" class="messages" aria-live="off"></div>
-          <div id="turn-status" class="turn-status" aria-hidden="true" hidden><span class="working-mark"><i></i><i></i><i></i></span></div>
+          <div id="turn-status" class="turn-status" aria-hidden="true" hidden><span class="working-mark"><i></i></span></div>
         </div>
         <nav id="slice-rail" class="slice-rail" aria-label="Asks in this session" hidden></nav>
         <button id="jump-bottom" class="jump-bottom" aria-label="Jump to latest message" hidden><svg><use href="#i-down"/></svg><span>Latest</span></button>
         <div id="session-error" class="session-error" role="alert" hidden><span></span><button id="retry-session" class="quiet-button">Reconnect</button></div>
         <footer class="composer-zone">
-          <div id="turn-line" class="turn-line" data-empty><span id="turn-line-body" class="turn-line-body" role="status" aria-live="polite" aria-atomic="true"><i id="turn-mark" class="state-mark" aria-hidden="true"><b></b><b></b><b></b></i><span id="turn-text" class="turn-text"></span><span id="turn-counter" class="turn-counter" aria-live="off"></span><span id="turn-detail" class="turn-detail"></span></span><button id="continue-turn" type="button" class="quiet-button" hidden>Continue turn</button></div>
+          <div id="turn-line" class="turn-line" data-empty><span id="turn-line-body" class="turn-line-body" role="status" aria-live="polite" aria-atomic="true"><i id="turn-mark" class="state-mark" aria-hidden="true"></i><span id="turn-text" class="turn-text"></span><span id="turn-counter" class="turn-counter" aria-live="off"></span><span id="turn-detail" class="turn-detail"></span></span><button id="continue-turn" type="button" class="quiet-button" hidden>Continue turn</button></div>
           <p id="session-update" class="composer-caption" role="status" hidden></p>
           <button id="review-recovered" type="button" class="quiet-button" hidden>Recovered messages</button>
           <div id="attachment-list" class="attachments"></div>
@@ -100,11 +100,11 @@
           <div id="goal-strip" class="goal-strip" hidden><button id="goal-pill" type="button" class="goal-pill"><svg><use href="#i-target"/></svg><span></span></button><button id="goal-action" type="button" class="quiet-button goal-action" hidden></button></div>
           <form id="composer" class="composer">
             <label class="sr-only" for="prompt">Message YunusPi</label>
-            <div class="prompt-field"><div id="prompt-marks" class="prompt-marks" aria-hidden="true"></div><textarea id="prompt" rows="1" maxlength="100000" placeholder="Give the rat something to work on…  Type / for commands" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false" aria-describedby="command-lens"></textarea></div>
+            <div class="prompt-field"><div id="prompt-marks" class="prompt-marks" aria-hidden="true"></div><textarea id="prompt" rows="1" maxlength="100000" placeholder="Give YunusPi something to work on…  Type / for commands" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false" aria-describedby="command-lens"></textarea></div>
             <p id="command-lens" class="command-lens" role="status" aria-live="polite" hidden></p>
             <div class="composer-toolbar"><div class="composer-options"><button id="attach" type="button" class="icon-button" aria-label="Attach images"><svg><use href="#i-attach"/></svg></button><button id="model-button" type="button" class="model-button" aria-haspopup="dialog"><span class="model-name">Choose model</span><span class="model-route" hidden></span><svg class="small"><use href="#i-down"/></svg></button><button id="thinking-button" type="button" class="thinking-button" title="Thinking level"><svg><use href="#i-brain"/></svg><span class="thinking-name">Thinking</span><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button></div><button id="send" class="send-button" type="submit" aria-label="Send message" disabled><svg><use href="#i-arrow"/></svg></button><button id="stop" class="send-button stop-button" type="button" aria-label="Stop current turn" hidden><svg><use href="#i-stop"/></svg><span>Stop</span></button></div>
           </form>
-          <div class="composer-caption"><span id="session-caption">Local files · persistent project memory</span><span class="usage"><span id="context-pie" class="context-pie" role="img" hidden></span><span id="usage-caption"></span></span></div>
+          <div class="composer-caption"><span id="session-caption">Local files · persistent project memory</span><span class="usage"><span id="context-caption" class="context-caption" hidden></span><span id="usage-caption"></span></span></div>
         </footer>
       </div>
     </main>

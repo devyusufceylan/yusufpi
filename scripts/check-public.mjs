@@ -13,7 +13,7 @@ const PUBLIC_BINARY_SHA256 = {
   "core/coding-agent/src/modes/interactive/assets/clankolas.png": "169acd0dfe6fbb8d8742ed24a3fc654fd0b2e2d4223c733249c5493723f1b72d",
   // Rendered from desktop/renderer/assets/app-icon.svg.
   "desktop/renderer/assets/app-icon.png":
-    "d2bb90dc1dfeab23a0152c8e903557fc71b5f071cb3adbe55ba40e67c7136584",
+    "015f13d82f27107882463c919068b42ac9e51e04c41e6a4c998f1a14ab80774b",
   // Self-hosted OFL desktop fonts (Fraunces, IBM Plex Sans, JetBrains Mono).
   "desktop/renderer/assets/fonts/fraunces-latin.woff2":
     "7f9d191d999336d3b9790afa72e1358e50a13b06d4f289341e92a311967a80f9",
@@ -106,6 +106,7 @@ const REVIEWED_HISTORICAL_BINARY = Object.freeze({
     "2e90e33676c0831eab4d05cd6daa49fc8fc978c286ae0e853d42c1ad8c124865",
     "f25c2043ba71b940a7ca88e02e06ed7bb4e5103279fceca09678df1cc6618712",
     "9471b81e6e4738a5541ea810e197f64e3c0ddfd1cb839515172ceba29656a0c3",
+    "d2bb90dc1dfeab23a0152c8e903557fc71b5f071cb3adbe55ba40e67c7136584",
   ],
 });
 

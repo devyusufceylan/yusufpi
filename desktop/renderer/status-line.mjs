@@ -65,12 +65,6 @@ export function counterText(line, now = Date.now()) {
   return '';
 }
 
-/** How much of a countdown is left, 0 to 1, for the closing wedge. */
-export function countdownLeft(line, now = Date.now()) {
-  if (line?.kind !== 'retrying' || !(line.until > line.from)) return 0;
-  return Math.min(1, Math.max(0, (line.until - now) / (line.until - line.from)));
-}
-
 /** Whether anything on the line changes with the clock, which is what keeps the shared ticker running. */
 export const isLive = line => Boolean(line && (line.kind === 'retrying' || line.since !== undefined));
 

@@ -13,7 +13,7 @@
 }
 
 .thinking > summary {
-  color: var(--rat);
+  color: var(--thinking);
 }
 
 .thinking-body,
@@ -30,7 +30,7 @@
   max-height: 240px;
   padding: var(--s-3);
   border-radius: var(--r-m);
-  background: var(--rat-soft);
+  background: var(--thinking-soft);
   font: 400 13.5px/1.6 var(--font-ui);
 }
 
@@ -425,8 +425,8 @@ pre.tool-output {
 .goal-boost {
   padding-inline: var(--s-1);
   border-radius: var(--r-s);
-  background: var(--rat-soft);
-  color: var(--rat);
+  background: var(--thinking-soft);
+  color: var(--thinking);
   font-size: var(--t-xs);
 }
 
@@ -501,61 +501,8 @@ pre.tool-output {
   font-variant-numeric: tabular-nums;
 }
 
-.working-mark {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: var(--s-1);
-  height: var(--s-3);
-}
-
-.working-mark i {
-  width: var(--s-1);
-  height: var(--s-1);
-  background: var(--crust);
-  transform: rotate(45deg);
-  animation: work-crumb 1.2s var(--ease) infinite;
-}
-
-.working-mark i:nth-child(2) {
-  animation-delay: var(--dur-fast);
-}
-
-.working-mark i:nth-child(3) {
-  animation-delay: calc(2 * var(--dur-fast));
-}
-
-@keyframes work-crumb {
-  0%, 60%, 100% { opacity: .65; transform: rotate(45deg); }
-  30% { opacity: 1; transform: translateY(-4px) rotate(45deg); }
-}
-
-.confetti {
-  position: fixed;
-  left: 50%;
-  top: 24%;
-  z-index: 100;
-  pointer-events: none;
-}
-
-.confetti i {
-  position: absolute;
-  width: 7px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--color);
-  animation: confetti-fall 900ms var(--ease) forwards;
-}
-
-@keyframes confetti-fall {
-  from { opacity: 1; transform: translate(0, 0) rotate(0); }
-  to { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--spin)); }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .work-chevron,
   .tool-card > summary::after,
   .harness-row > summary::after { transition: none; }
-  .working-mark i { animation: none; }
-  .confetti { display: none; }
 }

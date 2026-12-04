@@ -128,7 +128,7 @@
 }
 
 .user-bubble .command-token[data-kind="boost"] {
-  background: var(--rat-soft);
+  background: var(--thinking-soft);
   box-shadow: none;
 }
 
@@ -198,12 +198,6 @@
   font-weight: 600;
   line-height: 1;
   color: color-mix(in oklch, var(--crust) 82%, var(--ink));
-}
-
-.assistant-label img {
-  width: 22px;
-  height: 20px;
-  object-fit: contain;
 }
 
 .prose {
@@ -525,8 +519,8 @@
   }
 }
 
-/* Closing status: the bold line an answer ends with. Green = you may close, crust = the rat is
-   still at work, blackberry = it is waiting for you. The icon and the words carry it too. */
+/* Closing status: the bold line an answer ends with. A deeper grey = you may close, crust = the agent is
+   still at work, accent = it is waiting for you. The icon and the words carry it too. */
 .message.assistant p.closing-status {
   --status: var(--success);
   display: flex;

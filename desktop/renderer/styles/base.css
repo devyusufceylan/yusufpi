@@ -101,61 +101,62 @@
 }
 
 /* 2. Design Tokens
-   The palette is read off the pie-rat mark: its plum ground, blackberry filling, crust gold, lilac fur,
-   a teal glint. The window stands on the plum field; the conversation is a bright sheet laid on it.
-   Every colour has one job: blackberry is what you ask and what you press, crust is the rat's own
-   work, lilac is models and thinking, teal is files, links and routes. The lane set tells the
-   workers of a team apart and means nothing else.
+   One monochrome palette: black, white and neutral greys. The window stands on a light grey
+   field by day and a near-black field by night; the conversation is a white (or near-black)
+   sheet laid on it. Every grey has one job: accent is what you ask and what you press, crust
+   is the agent's own work, the thinking grey is models and reasoning, route is files, links and routes.
+   State greys stay distinct by depth; icons, words and shape carry meaning, never hue.
    -------------------------------------------------------------------------- */
 :root {
   color-scheme: light dark;
 
   /* Field: the ground the whole window stands on, and everything that sits directly on it.
-     Plum in both schemes, so the sidebar reads the same by day and by night. */
-  --field: light-dark(oklch(.215 .058 322), oklch(.15 .034 322));
-  --field-ink: light-dark(oklch(.955 .018 85), oklch(.94 .018 85));
-  --field-muted: light-dark(oklch(.78 .04 322), oklch(.74 .035 322));
-  --field-line: light-dark(oklch(.305 .06 322), oklch(.245 .045 322));
-  --field-hover: light-dark(oklch(.275 .068 322), oklch(.205 .048 322));
-  --field-active: light-dark(oklch(.34 .085 325), oklch(.265 .062 325));
-  /* The one bright thing on the field: the crust, for the button that starts work. */
-  --field-accent: oklch(.85 .14 84);
-  --field-accent-ink: oklch(.22 .06 322);
+     It follows the system scheme, so the frame never fights the sheet. */
+  --field: light-dark(oklch(.925 0 0), oklch(.145 0 0));
+  --field-ink: light-dark(oklch(.205 0 0), oklch(.96 0 0));
+  --field-muted: light-dark(oklch(.46 0 0), oklch(.72 0 0));
+  --field-line: light-dark(oklch(.855 0 0), oklch(.28 0 0));
+  --field-hover: light-dark(oklch(.885 0 0), oklch(.215 0 0));
+  --field-active: light-dark(oklch(.84 0 0), oklch(.27 0 0));
+  /* The one strong thing on the field: the button that starts work, and the field's own ink accents. */
+  --field-accent: light-dark(oklch(.205 0 0), oklch(.97 0 0));
+  --field-accent-ink: light-dark(oklch(.99 0 0), oklch(.15 0 0));
+  --field-danger: light-dark(oklch(.40 0 0), oklch(.92 0 0));
 
-  /* Sheet: the conversation and every panel that opens over it. Neutrals lean to the plum. */
-  --bg: light-dark(oklch(.993 .003 325), oklch(.215 .034 322));
-  --surface: light-dark(oklch(.968 .008 325), oklch(.255 .04 322));
-  --surface-hover: light-dark(oklch(.944 .013 325), oklch(.3 .046 322));
-  --ink: light-dark(oklch(.21 .04 325), oklch(.95 .012 85));
-  --muted: light-dark(oklch(.44 .032 325), oklch(.78 .025 322));
-  --faint: light-dark(oklch(.54 .026 325), oklch(.67 .028 322));
-  --line: light-dark(oklch(.905 .012 325), oklch(.335 .045 322));
+  /* Sheet: the conversation and every panel that opens over it. */
+  --bg: light-dark(oklch(.995 0 0), oklch(.17 0 0));
+  --surface: light-dark(oklch(.968 0 0), oklch(.215 0 0));
+  --surface-hover: light-dark(oklch(.935 0 0), oklch(.26 0 0));
+  --ink: light-dark(oklch(.205 0 0), oklch(.96 0 0));
+  --muted: light-dark(oklch(.445 0 0), oklch(.72 0 0));
+  --faint: light-dark(oklch(.55 0 0), oklch(.64 0 0));
+  --line: light-dark(oklch(.90 0 0), oklch(.30 0 0));
 
-  /* One hue per job. */
-  --accent: light-dark(oklch(.47 .19 340), oklch(.76 .16 345));
-  --accent-ink: light-dark(oklch(.99 .01 85), oklch(.18 .04 350));
-  --accent-soft: light-dark(oklch(.955 .032 340), oklch(.30 .07 345));
-  --crust: light-dark(oklch(.56 .125 66), oklch(.83 .14 82));
-  --crust-soft: light-dark(oklch(.955 .045 85), oklch(.30 .05 75));
-  --rat: light-dark(oklch(.54 .13 305), oklch(.81 .09 305));
-  --rat-soft: light-dark(oklch(.955 .028 305), oklch(.29 .05 305));
-  --route: light-dark(oklch(.47 .10 200), oklch(.80 .11 195));
-  --success: light-dark(oklch(.47 .12 150), oklch(.80 .15 155));
-  --danger: light-dark(oklch(.52 .19 28), oklch(.75 .17 28));
-  --danger-soft: light-dark(oklch(.955 .032 28), oklch(.29 .07 28));
-  --warning: light-dark(oklch(.55 .13 70), oklch(.83 .13 85));
-  --shadow: light-dark(oklch(.2 .06 322), oklch(.06 .02 322));
+  /* One grey per job, ordered by strength. */
+  --accent: light-dark(oklch(.205 0 0), oklch(.965 0 0));
+  --accent-ink: light-dark(oklch(.99 0 0), oklch(.16 0 0));
+  --accent-soft: light-dark(oklch(.94 0 0), oklch(.255 0 0));
+  --crust: light-dark(oklch(.38 0 0), oklch(.80 0 0));
+  --crust-soft: light-dark(oklch(.955 0 0), oklch(.24 0 0));
+  --thinking: light-dark(oklch(.50 0 0), oklch(.72 0 0));
+  --thinking-soft: light-dark(oklch(.945 0 0), oklch(.235 0 0));
+  --route: light-dark(oklch(.42 0 0), oklch(.78 0 0));
+  --success: light-dark(oklch(.32 0 0), oklch(.88 0 0));
+  --danger: light-dark(oklch(.28 0 0), oklch(.92 0 0));
+  --danger-soft: light-dark(oklch(.935 0 0), oklch(.245 0 0));
+  --warning: light-dark(oklch(.44 0 0), oklch(.78 0 0));
+  --shadow: light-dark(oklch(.16 0 0), oklch(.05 0 0));
   /* What dims the window behind a dialog or a drawer. */
-  --scrim: light-dark(oklch(.2 .06 322 / .46), oklch(.06 .02 322 / .62));
+  --scrim: light-dark(oklch(.16 0 0 / .42), oklch(.05 0 0 / .66));
 
-  /* Lanes: one hue per worker of the team, equal in lightness and chroma so none shouts.
-     Kept away from the state colours (red, amber, green). */
-  --lane-1: light-dark(oklch(.5 .15 245), oklch(.8 .11 240));
-  --lane-2: light-dark(oklch(.5 .15 50), oklch(.8 .12 55));
-  --lane-3: light-dark(oklch(.5 .15 290), oklch(.8 .11 290));
-  --lane-4: light-dark(oklch(.5 .12 190), oklch(.8 .1 190));
-  --lane-5: light-dark(oklch(.5 .15 0), oklch(.8 .11 0));
-  --lane-6: light-dark(oklch(.5 .12 115), oklch(.8 .12 115));
+  /* Lanes: one step of grey per worker of the team, dark on the light field and light on the dark one.
+     Equal in chroma (none), ordered by depth so no lane shouts. */
+  --lane-1: light-dark(oklch(.16 0 0), oklch(.90 0 0));
+  --lane-2: light-dark(oklch(.24 0 0), oklch(.84 0 0));
+  --lane-3: light-dark(oklch(.32 0 0), oklch(.78 0 0));
+  --lane-4: light-dark(oklch(.40 0 0), oklch(.72 0 0));
+  --lane-5: light-dark(oklch(.48 0 0), oklch(.66 0 0));
+  --lane-6: light-dark(oklch(.56 0 0), oklch(.60 0 0));
 
   /* The older name for the field, kept so one value drives both. */
   --sidebar: var(--field);
@@ -204,26 +205,6 @@
 
 /* 3. Keyframes
    -------------------------------------------------------------------------- */
-@keyframes ratFloat {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-3.5px);
-  }
-}
-
-@keyframes heroRise {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @keyframes msgEnter {
   from {
     opacity: 0;
@@ -232,45 +213,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes dialogIn {
-  from {
-    opacity: 0;
-    transform: scale(.975) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-@keyframes toastIn {
-  from {
-    opacity: 0;
-    transform: translate(-50%, -10px) scale(.97);
-  }
-  to {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-}
-
-@keyframes inkPulse {
-  0%, 100% {
-    opacity: .28;
-    transform: scaleY(.38);
-  }
-  40% {
-    opacity: 1;
-    transform: scaleY(1);
-  }
-}
-
-@keyframes mark-turn {
-  to {
-    transform: rotate(360deg);
   }
 }
 
@@ -292,7 +234,7 @@ body {
 }
 
 ::selection {
-  background: color-mix(in oklch, var(--accent) 28%, transparent);
+  background: color-mix(in oklch, var(--accent) 18%, transparent);
   color: var(--ink);
 }
 

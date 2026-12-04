@@ -65,7 +65,7 @@
 .lane-model, .lane-task, .lane-state { color: var(--muted); font-size: var(--t-xs); min-width: 0; }
 .lane-task { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .lane-state { display: flex; align-items: center; justify-self: end; gap: var(--s-1); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.lane-state > .mark { --mark-accent: var(--lane); }
+.lane-state > .mark { --mark-signal: var(--lane); }
 .lane-row[data-state="done"] .lane-state { color: var(--faint); }
 .lane-row[data-state="error"] .lane-state { color: var(--danger); }
 
