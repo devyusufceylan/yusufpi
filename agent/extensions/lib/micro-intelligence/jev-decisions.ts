@@ -53,6 +53,8 @@ export interface TypedVerdict {
   /** Machine-readable reason when !ok (low-confidence, skipped:<reason>). */
   reason?: string;
   cached?: boolean;
+  /** Actual model that produced the answer, from the response/usage record. */
+  model?: string;
 }
 
 const NOUL_HIGH = 0.8;
@@ -455,14 +457,14 @@ export async function askTypedDecision(
     // Shadow callers keep their heuristic but still receive the interpreted
     // verdict for agreement calibration (ok stays false: never applied).
     metrics.skip("jev", "shadow");
-    return { ...verdict, ok: false, reason: "shadow", cached: judged.usage.cached };
+    return { ...verdict, ok: false, reason: "shadow", cached: judged.usage.cached, model: judged.usage.model };
   }
   if (verdict.ok) {
     if (opts.recordAcceptance !== false) metrics.accept("jev");
-    return { ...verdict, cached: judged.usage.cached };
+    return { ...verdict, cached: judged.usage.cached, model: judged.usage.model };
   }
   metrics.skip("jev", verdict.reason ?? "low-confidence");
-  return { ...verdict, cached: judged.usage.cached };
+  return { ...verdict, cached: judged.usage.cached, model: judged.usage.model };
 }
 
 function fitState(state: Record<string, unknown>, maxChars: number): Record<string, unknown> {

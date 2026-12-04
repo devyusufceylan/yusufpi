@@ -218,7 +218,7 @@ function renderChrome() {
   $('session-error').hidden = !error; $('session-error').querySelector('span').textContent = strip(error);
   const update = session?.versionTransition;
   $('session-update').hidden = !update;
-  $('session-update').textContent = update ? `YunusPi updated from ${update.from} to ${update.to}.` : '';
+  $('session-update').textContent = update ? `YusufPi updated from ${update.from} to ${update.to}.` : '';
   const peers = project ? workspace.runtime.filter(r => r.id !== activeId && workspace.sessions.find(s => s.id === r.id)?.projectId === project.id) : [];
   $('peer-indicator').hidden = !peers.length; $('peer-indicator').querySelector('span').textContent = `${peers.length + 1} sessions`;
   $('peer-indicator').title = 'Same-project sessions share coordination notices and project memory.';
@@ -531,7 +531,7 @@ function renderMessage(message, existing) {
       restore.onclick = () => setEditorDraft(activeId, messageText(message) + ($('prompt').value ? `\n\n${$('prompt').value}` : ''), true); node.append(restore);
     }
   } else if (message.kind === 'assistant') {
-    node.append(element('div', 'assistant-label', 'YunusPi'));
+    node.append(element('div', 'assistant-label', 'YusufPi'));
     const thinking = Array.isArray(message.content) ? message.content.filter(p => p?.type === 'thinking' && p.thinking).map(p => p.thinking).join('\n') : '';
     if (thinking) {
       const details = element('details', 'thinking'); details.open = oldDetails || false; details.append(element('summary', '', 'Thought process'), element('div', 'thinking-body', thinking.slice(0, 24000))); node.append(details);
@@ -1118,7 +1118,7 @@ async function showThinking() {
 // hidden (an extension's own) gets its own group.
 function commandsFor(id) {
   // Terminal-only commands cannot run here, so they are not offered.
-  if (!commandLists.has(id)) commandLists.set(id, api.commands(id).then(result => [...result.commands.filter(c => !c.interactiveOnly && c.name !== 'architecture'), { name: 'architecture', description: 'See how YunusPi works.' }]).catch(error => { commandLists.delete(id); throw error; }));
+  if (!commandLists.has(id)) commandLists.set(id, api.commands(id).then(result => [...result.commands.filter(c => !c.interactiveOnly && c.name !== 'architecture'), { name: 'architecture', description: 'See how YusufPi works.' }]).catch(error => { commandLists.delete(id); throw error; }));
   return commandLists.get(id);
 }
 const COMMAND_GROUPS = [
@@ -1354,7 +1354,7 @@ function updatesSection() {
   const draw = () => {
     const s = updateStatus;
     details.textContent = `Current: ${s?.currentVersion || workspace.version || 'unknown'}${s?.currentCommit ? ` · ${s.currentCommit.slice(0, 8)}` : ''}${s?.latestVersion || s?.latestCommit ? `  |  Latest: ${s.latestVersion || 'unknown'}${s.latestCommit ? ` · ${s.latestCommit.slice(0, 8)}` : ''}` : ''}`;
-    status.textContent = updateProgress || (!s ? 'Check for updates.' : s.status === 'offline' ? 'Offline. Connect to check for updates.' : s.status === 'error' ? `Could not check: ${s.error || 'try again'}` : s.available ? 'An update is available.' : 'YunusPi is up to date.');
+    status.textContent = updateProgress || (!s ? 'Check for updates.' : s.status === 'offline' ? 'Offline. Connect to check for updates.' : s.status === 'error' ? `Could not check: ${s.error || 'try again'}` : s.available ? 'An update is available.' : 'YusufPi is up to date.');
     apply.hidden = !(s?.status === 'ok' && s.available); apply.disabled = ['Downloading…', 'Installing & restarting…'].includes(updateProgress);
     $('update-available').hidden = !(s?.status === 'ok' && s.available);
   };
@@ -1470,7 +1470,7 @@ function showNextExtension() {
   const index = extensionQueue.findIndex(q => q.sessionId === activeId); if (index < 0) return;
   const request = extensionQueue.splice(index, 1)[0], { sessionId, event } = request;
   const respond = response => tryAction(() => api.extensionResponse(sessionId, { id: event.id, ...response }));
-  modal(strip(event.title || 'YunusPi'), content => {
+  modal(strip(event.title || 'YusufPi'), content => {
     if (event.message) content.append(element('p', '', strip(event.message)));
     if (event.method === 'select') {
       const list = element('div', 'dialog-list');
@@ -1523,7 +1523,7 @@ async function handleShortcut(action) {
     case 'settings': return showSettings();
     case 'search': setSidebar(true); $('session-search').focus(); break;
     case 'sidebar': setSidebar(innerWidth <= 850 ? !$('app').classList.contains('sidebar-open') : $('app').classList.contains('sidebar-hidden')); break;
-    case 'help': modal('Keyboard shortcuts', content => { for (const [key, value] of [['Ctrl / ⌘ N', 'New session'], ['Ctrl / ⌘ O', 'Open project'], ['Ctrl / ⌘ K', 'Find sessions'], ['Ctrl / ⌘ B', 'Toggle sidebar'], ['Ctrl / ⌘ W', 'Close session'], ['Ctrl / ⌘ ,', 'Settings'], ['Ctrl Shift A', 'How YunusPi works'], ['Enter', 'Send; while a turn runs, steer it'], ['Alt Enter', 'Queue for after the running turn'], ['Shift Enter', 'New line'], ['Escape', 'Close dialog or stop turn']]) { const row = element('p'); row.append(element('kbd', '', key), document.createTextNode(`  ${value}`)); content.append(row); } }); break;
+    case 'help': modal('Keyboard shortcuts', content => { for (const [key, value] of [['Ctrl / ⌘ N', 'New session'], ['Ctrl / ⌘ O', 'Open project'], ['Ctrl / ⌘ K', 'Find sessions'], ['Ctrl / ⌘ B', 'Toggle sidebar'], ['Ctrl / ⌘ W', 'Close session'], ['Ctrl / ⌘ ,', 'Settings'], ['Ctrl Shift A', 'How YusufPi works'], ['Enter', 'Send; while a turn runs, steer it'], ['Alt Enter', 'Queue for after the running turn'], ['Shift Enter', 'New line'], ['Escape', 'Close dialog or stop turn']]) { const row = element('p'); row.append(element('kbd', '', key), document.createTextNode(`  ${value}`)); content.append(row); } }); break;
   }
 }
 

@@ -24,10 +24,15 @@ const root = path.dirname(directory);
 const productVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
 const agentDir = path.resolve(process.env.PI_CODING_AGENT_DIR || path.join(os.homedir(), '.pi', 'agent'));
 const pageURL = pathToFileURL(path.join(directory, 'renderer/index.html')).href;
-app.setName('YunusPi');
+// The rename is display-only: sessions, settings and API keys stay where the
+// installed app has always kept them.
+const userData = process.env.YUNUSPI_DESKTOP_DATA
+  ? path.resolve(process.env.YUNUSPI_DESKTOP_DATA)
+  : path.join(app.getPath('appData'), 'YunusPi');
+app.setName('YusufPi');
 app.setVersion(productVersion);
 if (process.platform === 'linux') app.setDesktopName('yunuspi.desktop');
-if (process.env.YUNUSPI_DESKTOP_DATA) app.setPath('userData', path.resolve(process.env.YUNUSPI_DESKTOP_DATA));
+app.setPath('userData', userData);
 const workers = new Map(), starting = new Map(), closing = new Map(), aborting = new Map();
 const pendingLaunches = [];
 const launchContext = { project: process.env.YUNUSPI_OPEN_PROJECT || process.cwd(), prompt: process.env.YUNUSPI_INITIAL_PROMPT || '' };
@@ -230,7 +235,7 @@ async function savedHistory(id, { before, revision, statsOnly } = {}) {
 const isWorkerHistory = revision => typeof revision === 'string' && revision.startsWith('worker:');
 
 async function workerFor(id) {
-  if (quitting) throw Error('YunusPi is shutting down.');
+  if (quitting) throw Error('YusufPi is shutting down.');
   if (closing.has(id)) throw Error('Session is closing.');
   if (store.session(id).state !== 'open') throw Error('Open this session first.');
   if (starting.has(id)) return starting.get(id);
@@ -421,7 +426,7 @@ async function dispatch(action, input = {}) {
         const status = await checkUpdate(true);
         if (status.status !== 'ok' || !status.available || !/^[a-f0-9]{40}$/i.test(status.latestCommit || '')) throw Error(status.error || 'No verified update is available.');
         if (input.sha && input.sha !== status.latestCommit) throw Error('The available update changed. Check again.');
-        if (!readInstalledVersion(agentDir).exists) throw Error('No installed YunusPi was found to update.');
+        if (!readInstalledVersion(agentDir).exists) throw Error('No installed YusufPi was found to update.');
         const node = process.env.YUNUSPI_NODE_BINARY || (!process.versions.electron ? process.execPath : 'node');
         if (process.env.YUNUSPI_NODE_BINARY) {
           const relative = path.relative(agentDir, node);
@@ -633,18 +638,18 @@ async function dispatch(action, input = {}) {
     case 'openData': await shell.openPath(store.directory); return;
     case 'exportSession': {
       const worker = await workerFor(input.id);
-      const result = await dialog.showSaveDialog(window, { defaultPath: 'YunusPi-session.html', filters: [{ name: 'HTML', extensions: ['html'] }] });
+      const result = await dialog.showSaveDialog(window, { defaultPath: 'YusufPi-session.html', filters: [{ name: 'HTML', extensions: ['html'] }] });
       if (!result.canceled) await worker.request('export_html', { outputPath: result.filePath });
       return;
     }
     case 'importSession': {
-      const result = await dialog.showOpenDialog(window, { title: 'Resume an existing YunusPi session', defaultPath: path.join(agentDir, 'sessions'), filters: [{ name: 'Session transcript', extensions: ['jsonl'] }], properties: ['openFile'] });
+      const result = await dialog.showOpenDialog(window, { title: 'Resume an existing YusufPi session', defaultPath: path.join(agentDir, 'sessions'), filters: [{ name: 'Session transcript', extensions: ['jsonl'] }], properties: ['openFile'] });
       if (result.canceled) return null;
       const source = result.filePaths[0];
       if (fs.statSync(source).size > 64 * 1024 * 1024) throw Error('This transcript is larger than the 64 MiB import limit.');
       const transcript = fs.readFileSync(source, 'utf8');
       const header = JSON.parse(transcript.slice(0, transcript.indexOf('\n')));
-      if (header.type !== 'session' || typeof header.cwd !== 'string') throw Error('Not a YunusPi session transcript.');
+      if (header.type !== 'session' || typeof header.cwd !== 'string') throw Error('Not a YusufPi session transcript.');
       const project = store.addProject(header.cwd), session = store.create(project.id);
       // Import under a new session identity; retain all branch entry IDs and the
       // original file. Never overwrite or later delete the imported source.
@@ -694,7 +699,7 @@ function createWindow() {
   const saved = store.data.window || {}, display = screen.getPrimaryDisplay().workArea;
   const bounds = { width: Math.min(Math.max(Number(saved.width) || 1320, 560), display.width), height: Math.min(Math.max(Number(saved.height) || 860, 420), display.height) };
   if (Number.isFinite(saved.x) && Number.isFinite(saved.y) && screen.getAllDisplays().some(d => saved.x >= d.workArea.x && saved.y >= d.workArea.y && saved.x + 160 < d.workArea.x + d.workArea.width && saved.y + 80 < d.workArea.y + d.workArea.height)) Object.assign(bounds, { x: saved.x, y: saved.y });
-  window = new BrowserWindow({ ...bounds, minWidth: 560, minHeight: 420, title: 'YunusPi', icon: path.join(directory, 'renderer/assets/app-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#e6e6e6', autoHideMenuBar: true, show: false, webPreferences: { preload: path.join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false } });
+  window = new BrowserWindow({ ...bounds, minWidth: 560, minHeight: 420, title: 'YusufPi', icon: path.join(directory, 'renderer/assets/app-icon.png'), backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#e6e6e6', autoHideMenuBar: true, show: false, webPreferences: { preload: path.join(directory, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   const view = window;
   let hangTimer, recovered = false, reported = false;
@@ -702,7 +707,7 @@ function createWindow() {
     if (reported || quitting || view.isDestroyed()) return;
     reported = true;
     diagnostics.write('renderer-recovery-failed', 'Automatic reload exhausted.');
-    dialog.showErrorBox('YunusPi window did not recover', 'Your sessions were not stopped. If the window stays blank or frozen, restart YunusPi to reopen them.');
+    dialog.showErrorBox('YusufPi window did not recover', 'Your sessions were not stopped. If the window stays blank or frozen, restart YusufPi to reopen them.');
   };
   view.on('unresponsive', () => {
     diagnostics.write('window-unresponsive', 'The window stopped answering.');
@@ -769,7 +774,7 @@ else {
   });
   void app.whenReady().then(async () => {
   try {
-    diagnostics.write('start', `YunusPi ${app.getVersion()}, Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, Node ${process.versions.node}, ${process.platform} ${process.arch}`);
+    diagnostics.write('start', `YusufPi ${app.getVersion()}, Electron ${process.versions.electron}, Chrome ${process.versions.chrome}, Node ${process.versions.node}, ${process.platform} ${process.arch}`);
     store = new SessionStore(app.getPath('userData'), { harnessVersion: productVersion, onSaveError: error => {
       diagnostics.write('draft-save', error);
       send({ type: 'failure', message: `Draft could not be saved: ${error.message}` });
@@ -780,7 +785,7 @@ else {
     }
     for (const context of pendingLaunches.splice(0)) receiveLaunch(context);
   }
-  catch (error) { dialog.showErrorBox('YunusPi workspace', error.message); app.exit(1); }
+  catch (error) { dialog.showErrorBox('YusufPi workspace', error.message); app.exit(1); }
   ipcMain.handle('yunuspi:action', async (event, action, input) => {
     if (!window || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || event.senderFrame.url !== pageURL) throw Error('Untrusted desktop sender.');
     return dispatch(action, input);
@@ -823,18 +828,18 @@ else {
       if (failed) {
         quitting = false;
         if (window && !window.isDestroyed()) send({ type: 'failure', message: failed.reason.message });
-        else { createWindow(); dialog.showErrorBox('YunusPi remains open', failed.reason.message); }
+        else { createWindow(); dialog.showErrorBox('YusufPi remains open', failed.reason.message); }
         return;
       }
       await closeHistoryReaders();
       try { store.flush(); }
       catch (error) {
         quitting = false;
-        send({ type: 'failure', message: `Your draft could not be saved. YunusPi remains open: ${error.message}` });
+        send({ type: 'failure', message: `Your draft could not be saved. YusufPi remains open: ${error.message}` });
         return;
       }
       quitReady = true; app.quit();
     })();
   });
-  }).catch(error => { dialog.showErrorBox('YunusPi', error.message); app.exit(1); });
+  }).catch(error => { dialog.showErrorBox('YusufPi', error.message); app.exit(1); });
 }

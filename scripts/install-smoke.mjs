@@ -222,7 +222,7 @@ async function main() {
       await step('version', async () => {
         const { stdout } = await installedCommand(target, ['--version'], options);
         const [name, version] = stdout.trim().split(' ');
-        assert.equal(name, 'YunusPi');
+        assert.equal(name, 'YusufPi');
         assert.equal(version, manifest.version);
         return manifest.version;
       });

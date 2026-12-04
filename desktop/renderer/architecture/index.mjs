@@ -1,4 +1,4 @@
-// "How YunusPi works": a text guide. No mascots, pies or diagrams: the parts,
+// "How YusufPi works": a text guide. No mascots, pies or diagrams: the parts,
 // the files behind them and the two process models are listed in place.
 import * as data from './map-data.mjs';
 import { el } from './dom.mjs';
@@ -57,7 +57,7 @@ export function createArchitecture() {
 
     const dialog = el('dialog', { id: 'architecture', class: 'architecture', 'aria-labelledby': 'arch-title' },
       el('header', { class: 'arch-head' },
-        el('h1', { id: 'arch-title', text: 'How YunusPi works' }),
+        el('h1', { id: 'arch-title', text: 'How YusufPi works' }),
         el('button', { type: 'button', id: 'arch-close', 'aria-label': 'Close', text: 'Close', onclick: () => dialog.close() })),
       el('div', { class: 'arch-body', id: 'arch-panel' },
         el('article', { class: 'arch-doc' },

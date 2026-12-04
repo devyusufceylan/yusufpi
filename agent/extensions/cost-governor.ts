@@ -80,6 +80,14 @@ const EFFORT_ENTRY = "jev-effort-v1";
 const EFFORT_JUDGE_TIMEOUT_MS = 2000;
 /** Below a low ceiling there is no eligible graded step down. */
 const EFFORT_MIN_CEILING_RANK = levelRank("low");
+/** The model that answered, not the configured preference: the harness line
+ * must name what the provider record says served the decision. */
+function decisionModelLabel(model: unknown, cached?: boolean): string {
+	const raw = typeof model === "string" ? model.trim() : "";
+	if (!raw) return cached ? "decision model unknown (cached)" : "decision model unknown";
+	const label = raw.replace(/^openrouter\//i, "").replace(/^typesafe\//i, "");
+	return cached ? `${label} (cached)` : label;
+}
 
 const DEFAULT_CONTEXT_BUDGET = 100_000;
 const DEEPSEEK_WINDOW_FRACTION = 0.8;
@@ -788,17 +796,18 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 		};
 		const classification = classifyEffortRequest(prompt, { assignment });
 		if (classification.kind === "ceiling") {
-			restoreCeiling(`jev effort kept at the ceiling · ${classification.reasons[0] ?? "no easy evidence"}`);
+			restoreCeiling(`effort kept at the ceiling · ${classification.reasons[0] ?? "no easy evidence"}`);
 			return;
 		}
 		if (classification.kind === "inherit") return;
 		const gates = effortGates(prompt, String(event?.systemPrompt ?? "").length, start);
 		const { flat, shortPlain, targetFor, gateFor, targets } = gates;
-		const reportHeld = (target: string) => {
+		const reportHeld = (target: string, judged?: EffortAnswer) => {
 			try {
+				const decision = judged ? `${decisionModelLabel(judged.model, judged.cached)}: ` : "";
 				sessionObservability()[Symbol.for("yunus-pi.health.v1")]?.("effort.held", {
 					to: current,
-					reason: `jev step to ${target} would re-read ~${Math.round(gates.missTokens(target))} tokens uncached`,
+					reason: `${decision}step to ${target} would re-read ~${Math.round(gates.missTokens(target))} tokens uncached`,
 				});
 			} catch { /* visibility only */ }
 		};
@@ -814,15 +823,16 @@ export default function costGovernorExtension(pi: ExtensionAPI): void {
 			|| ctx?.model !== model || String(pi.getThinkingLevel()) !== current) return;
 		const verdictTier = judged.verdict?.tier;
 		const tier = judged.ok && (verdictTier === "easy" || verdictTier === "moderate") ? verdictTier : undefined;
+		const decision = decisionModelLabel(judged.model, judged.cached);
 		if (!tier) {
-			restoreCeiling(`jev effort ${String(judged.reason ?? "abstained")}; configured level kept`);
+			restoreCeiling(`${decision}: ${String(judged.reason ?? "abstained")}; configured level kept`);
 			return;
 		}
 		const target = targetFor(tier);
 		const gate = gateFor(target);
-		if (target !== current && gate.level === current) reportHeld(target);
+		if (target !== current && gate.level === current) reportHeld(target, judged);
 		if (gate.level === current) return;
-		applyEffort(gate.level, ctx, `jev: ${tier} request${shortPlain ? " (short)" : ""}`, "jev");
+		applyEffort(gate.level, ctx, `${decision}: ${tier} request${shortPlain ? " (short)" : ""}`, "jev");
 	};
 	pi.on("before_agent_start", async (event: any, ctx: any) => {
 		try { await judgeEffort(event, ctx); } catch { /* a judge must never delay or break the request */ }

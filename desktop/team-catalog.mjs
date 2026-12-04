@@ -17,7 +17,7 @@ const policyFiles = ['vendor-policy.ts', 'model-tiers.ts'];
  */
 export async function teamCatalog({ libDirs, models, paidVendors, oauthProviders }) {
   const libDir = libDirs.find(dir => policyFiles.every(file => fs.existsSync(path.join(dir, file))));
-  if (!libDir) throw Error('The harness policy files were not found. Reinstall YunusPi.');
+  if (!libDir) throw Error('The harness policy files were not found. Reinstall YusufPi.');
   const [policy, tiers] = await Promise.all(policyFiles.map(file => import(pathToFileURL(path.join(libDir, file)).href)));
   const decisionFile = path.join(libDir, 'decision-models.ts');
   const decisionModels = fs.existsSync(decisionFile)

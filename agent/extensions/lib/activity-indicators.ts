@@ -219,7 +219,7 @@ export function describeActivity(kind: string, data: Record<string, unknown>): D
     const skill = typeof data.skill === "string" ? data.skill : "";
     if (kind === "effort.change" || kind === "effort.held") {
       const level = (value: unknown) => typeof value === "string" && /^[a-z]{2,8}$/.test(value) ? value : "?";
-      const why = clean(String(data.reason ?? "").replaceAll("-", " "), 60);
+      const why = clean(String(data.reason ?? "").replaceAll("-", " "), 96);
       return kind === "effort.change"
         ? { label: "Effort", status: "ok", detail: `thinking ${level(data.from)} → ${level(data.to)}${why ? ` · ${why}` : ""}` }
         : { label: "Effort", status: "skip", detail: `thinking held at ${level(data.to)}${why ? ` · ${why}` : ""}` };
@@ -343,7 +343,7 @@ export function createActivityIndicators(send: ActivitySender, pulse?: ActivityP
     const amount = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : undefined;
     if (kind === "effort.change" || kind === "effort.held") {
       const level = (value: unknown) => typeof value === "string" && /^[a-z]{2,8}$/.test(value) ? value : "?";
-      const why = clean(String(data.reason ?? "").replaceAll("-", " "), 60);
+      const why = clean(String(data.reason ?? "").replaceAll("-", " "), 96);
       return kind === "effort.change"
         ? { label: "Effort", status: "ok", detail: `thinking ${level(data.from)} → ${level(data.to)}${why ? ` · ${why}` : ""}` }
         : { label: "Effort", status: "skip", detail: `thinking held at ${level(data.to)}${why ? ` · ${why}` : ""}` };

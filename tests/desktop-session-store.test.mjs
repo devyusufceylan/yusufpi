@@ -169,7 +169,7 @@ test('cleanup failure retains a recoverable transcript until the next restart', 
     if (path.basename(target).startsWith('.deleting-')) throw Error('Cleanup refused');
     return remove(target, options);
   });
-  assert.throws(() => store.delete(session.id), /Restart YunusPi/);
+  assert.throws(() => store.delete(session.id), /Restart YusufPi/);
   assert.throws(() => store.session(session.id), /no longer exists/);
   const transcripts = path.dirname(path.dirname(transcript));
   const [pending] = fs.readdirSync(transcripts);

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { configureLauncher } from '../agent/scripts/pi-launch.mjs';
 
 const scriptsSource = fileURLToPath(new URL('../agent/scripts/', import.meta.url));
-const expectedMissing = 'YunusPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.';
+const expectedMissing = 'YusufPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.';
 
 function setup(t) {
   // The launcher reports the resolved folder; on macOS the temp folder sits behind a /var -> /private/var link.

@@ -100,7 +100,7 @@ test('a renderer crash reloads once and a second crash reports failed recovery',
   crash('crashed');
   assert.deepEqual(loads, [pageURL, pageURL]);
   assert.equal(errors.length, 1);
-  assert.equal(errors[0].title, 'YunusPi window did not recover');
+  assert.equal(errors[0].title, 'YusufPi window did not recover');
   assert.match(errors[0].message, /Your sessions were not stopped/);
   assert.equal(logs.filter(kind => kind === 'renderer-recovery-failed').length, 1);
 });

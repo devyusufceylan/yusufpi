@@ -33,7 +33,7 @@ export type JudgeFn = (
   questions: Record<string, unknown>,
   options?: { signal?: AbortSignal },
 ) => Promise<
-  | { ok: true; answers: Record<string, { choice?: string; noul?: number; probabilities?: Record<string, number> }>; usage: { inputTokens: number; cached: boolean; costUsd?: number } }
+  | { ok: true; answers: Record<string, { choice?: string; noul?: number; probabilities?: Record<string, number> }>; usage: { inputTokens: number; cached: boolean; costUsd?: number; model?: string } }
   | { ok: false; skipped: string }
 >;
 

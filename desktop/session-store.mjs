@@ -64,7 +64,7 @@ export class SessionStore {
       try {
         if (!fs.lstatSync(this.file).isFile() || fs.lstatSync(this.file).isSymbolicLink()) throw Error('Unsafe workspace index.');
         const saved = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-        if (Number.isSafeInteger(saved?.version) && saved.version > 1) throw Error(`This workspace uses format ${saved.version}. Update YunusPi to reopen it.`);
+        if (Number.isSafeInteger(saved?.version) && saved.version > 1) throw Error(`This workspace uses format ${saved.version}. Update YusufPi to reopen it.`);
         if (!validWorkspace(saved)) throw Error('Invalid workspace records.');
         this.data = saved;
       } catch (cause) { throw Error(`The desktop workspace index is invalid. Your transcripts were retained. ${cause.message}`, { cause }); }
@@ -267,13 +267,13 @@ export class SessionStore {
     } catch (error) {
       if (pending) {
         try { fs.renameSync(pending, directory); }
-        catch (cause) { throw new AggregateError([error, cause], `Session was retained. Its transcript will be restored when YunusPi restarts: ${pending}`); }
+        catch (cause) { throw new AggregateError([error, cause], `Session was retained. Its transcript will be restored when YusufPi restarts: ${pending}`); }
       }
       throw error;
     }
     if (pending) {
       try { fs.rmSync(pending, { recursive: true, force: true }); }
-      catch (cause) { throw Error('Session removed, but transcript cleanup failed. Restart YunusPi to retry cleanup.', { cause }); }
+      catch (cause) { throw Error('Session removed, but transcript cleanup failed. Restart YusufPi to retry cleanup.', { cause }); }
     }
   }
 

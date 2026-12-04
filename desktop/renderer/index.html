@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <meta name="color-scheme" content="dark light">
-  <title>YunusPi</title>
+  <title>YusufPi</title>
   <link rel="stylesheet" href="styles/base.css">
   <link rel="stylesheet" href="styles/shell.css">
   <link rel="stylesheet" href="styles/dock.css">
@@ -56,7 +56,7 @@
   </svg>
   <div id="app" class="app">
     <aside id="sidebar" class="sidebar" aria-label="Projects and sessions">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">Y</span><span class="brand-name">YunusPi</span><button id="sidebar-close" class="icon-button mobile-only" aria-label="Hide sidebar"><svg><use href="#i-panel"/></svg></button></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">Y</span><span class="brand-name">YusufPi</span><button id="sidebar-close" class="icon-button mobile-only" aria-label="Hide sidebar"><svg><use href="#i-panel"/></svg></button></div>
       <button id="new-session" class="new-session"><svg><use href="#i-plus"/></svg><span>New session</span><kbd>Ctrl N</kbd></button>
       <div class="session-search"><svg><use href="#i-search"/></svg><input id="session-search" type="search" placeholder="Find a session" aria-label="Find a session"><kbd>⌘ K</kbd></div>
       <div id="session-list" class="session-list"></div>
@@ -83,7 +83,7 @@
       </header>
       <div class="conversation-shell">
         <div id="conversation" class="conversation" tabindex="0" aria-label="Conversation">
-          <div id="welcome" class="welcome"><h1>What are we building?</h1><p>Your tools. Your models. A little more instinct.</p><div class="suggestions"><button data-suggest="goal"><svg><use href="#i-target"/></svg><span>Set a goal</span></button><button data-suggest="explore"><svg><use href="#i-compass"/></svg><span>Explore</span></button><button data-suggest="build"><svg><use href="#i-code"/></svg><span>Build</span></button><button data-suggest="improve"><svg><use href="#i-tune"/></svg><span>Improve</span></button></div><div id="welcome-recent" class="welcome-recent" hidden><h2>Recent sessions</h2><div id="welcome-recent-list" class="recent-list"></div></div><button id="architecture-welcome" class="welcome-project" type="button">How YunusPi works</button><button id="welcome-project" class="welcome-project"><svg><use href="#i-folder"/></svg><span>Choose a project to begin</span></button></div>
+          <div id="welcome" class="welcome"><h1>What are we building?</h1><p>Your tools. Your models. A little more instinct.</p><div class="suggestions"><button data-suggest="goal"><svg><use href="#i-target"/></svg><span>Set a goal</span></button><button data-suggest="explore"><svg><use href="#i-compass"/></svg><span>Explore</span></button><button data-suggest="build"><svg><use href="#i-code"/></svg><span>Build</span></button><button data-suggest="improve"><svg><use href="#i-tune"/></svg><span>Improve</span></button></div><div id="welcome-recent" class="welcome-recent" hidden><h2>Recent sessions</h2><div id="welcome-recent-list" class="recent-list"></div></div><button id="architecture-welcome" class="welcome-project" type="button">How YusufPi works</button><button id="welcome-project" class="welcome-project"><svg><use href="#i-folder"/></svg><span>Choose a project to begin</span></button></div>
           <button id="load-earlier" class="load-earlier" hidden>Load earlier messages</button>
           <div id="messages" class="messages" aria-live="off"></div>
           <div id="turn-status" class="turn-status" aria-hidden="true" hidden><span class="working-mark"><i></i></span></div>
@@ -99,8 +99,8 @@
           <div id="command-menu" class="command-menu" role="listbox" aria-label="Commands" hidden></div>
           <div id="goal-strip" class="goal-strip" hidden><button id="goal-pill" type="button" class="goal-pill"><svg><use href="#i-target"/></svg><span></span></button><button id="goal-action" type="button" class="quiet-button goal-action" hidden></button></div>
           <form id="composer" class="composer">
-            <label class="sr-only" for="prompt">Message YunusPi</label>
-            <div class="prompt-field"><div id="prompt-marks" class="prompt-marks" aria-hidden="true"></div><textarea id="prompt" rows="1" maxlength="100000" placeholder="Give YunusPi something to work on…  Type / for commands" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false" aria-describedby="command-lens"></textarea></div>
+            <label class="sr-only" for="prompt">Message YusufPi</label>
+            <div class="prompt-field"><div id="prompt-marks" class="prompt-marks" aria-hidden="true"></div><textarea id="prompt" rows="1" maxlength="100000" placeholder="Give YusufPi something to work on…  Type / for commands" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="command-menu" aria-expanded="false" aria-describedby="command-lens"></textarea></div>
             <p id="command-lens" class="command-lens" role="status" aria-live="polite" hidden></p>
             <div class="composer-toolbar"><div class="composer-options"><button id="attach" type="button" class="icon-button" aria-label="Attach images"><svg><use href="#i-attach"/></svg></button><button id="model-button" type="button" class="model-button" aria-haspopup="dialog"><span class="model-name">Choose model</span><span class="model-route" hidden></span><svg class="small"><use href="#i-down"/></svg></button><button id="thinking-button" type="button" class="thinking-button" title="Thinking level"><svg><use href="#i-brain"/></svg><span class="thinking-name">Thinking</span><span class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i></span></button></div><button id="send" class="send-button" type="submit" aria-label="Send message" disabled><svg><use href="#i-arrow"/></svg></button><button id="stop" class="send-button stop-button" type="button" aria-label="Stop current turn" hidden><svg><use href="#i-stop"/></svg><span>Stop</span></button></div>
           </form>

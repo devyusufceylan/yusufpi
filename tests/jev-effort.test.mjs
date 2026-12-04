@@ -156,6 +156,8 @@ test('the shared typed decision returns a tier from the Jev scores', async () =>
   });
   assert.equal(judged.ok, true);
   assert.equal(judged.verdict.tier, 'easy');
+  assert.equal(judged.model, 'typesafe/jev-1.14-20261014', 'the actual served model travels with the verdict');
+  assert.equal(judged.cached, false);
   const ambiguous = await decisions.askTypedDecision('effort-tier', { state: { request: 'maybe change this' } }, {
     judge: async () => ({ ok: true, answers: ANSWERS(0.6, 0.55), usage: { model: 'x', inputTokens: 1, ms: 1, cached: false } }),
   });
@@ -170,7 +172,8 @@ test('a simple human turn steps down through Jev and the next complex turn resto
     assert.equal(f.thinking(), 'minimal', 'a short judged-simple turn steps down from high');
     assert.equal(calls.length, 1);
     assert.equal(calls[0].model, '~typesafe/jev-latest', 'the latest alias is requested');
-    assert.ok(f.health.some(event => event.kind === 'effort.change' && event.data.to === 'minimal'));
+    const change = f.health.find(event => event.kind === 'effort.change' && event.data.to === 'minimal');
+    assert.equal(change?.data.reason, 'jev-1.14-20261014: easy request (short)', 'the line names the actual served model, not the alias or setting');
     assert.ok(f.entries.some(entry => entry.type === 'jev-effort-v1' && entry.data.autoLevel === 'minimal'));
 
     await f.turn('debug the parser race condition and migrate the loader');
@@ -240,7 +243,7 @@ test('a costly re-read holds the ceiling and is reported as an effort hold', asy
     f.usage(60_000);
     await f.turn('what does the json flag mean');
     assert.equal(f.thinking(), 'high', 'a demotion that would re-read the whole warm prefix is refused');
-    assert.ok(f.health.some(event => event.kind === 'effort.held' && /jev step to minimal/.test(event.data.reason)));
+    assert.ok(f.health.some(event => event.kind === 'effort.held' && /step to minimal would re-read/.test(event.data.reason)));
     assert.equal(calls.length, 0, 'no judge call when every possible demotion is unaffordable');
   } finally { f.cleanup(); }
 });

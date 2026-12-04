@@ -38,7 +38,7 @@ const browser = await chromium.launch({ headless: true });
 try {
   fs.mkdirSync(output, { recursive: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await page.setContent(`<!doctype html><html lang="en"><meta charset="utf-8"><title>YunusPi metrics demo</title><style>body{margin:0;background:#151719;color:#e7e9ec;font-family:monospace;padding:36px}header{font:16px system-ui;color:#a8b4bf;margin-bottom:24px}pre{font:17px/1.45 "DejaVu Sans Mono",monospace;white-space:pre;margin:0}</style><header>YunusPi /metrics · synthetic demonstration · native panel text</header><pre>${escape(text)}</pre></html>`);
+  await page.setContent(`<!doctype html><html lang="en"><meta charset="utf-8"><title>YusufPi metrics demo</title><style>body{margin:0;background:#151719;color:#e7e9ec;font-family:monospace;padding:36px}header{font:16px system-ui;color:#a8b4bf;margin-bottom:24px}pre{font:17px/1.45 "DejaVu Sans Mono",monospace;white-space:pre;margin:0}</style><header>YusufPi /metrics · synthetic demonstration · native panel text</header><pre>${escape(text)}</pre></html>`);
   await page.screenshot({ path: path.join(output, 'metrics-demo.png') });
 
   const { openStore } = await import(pathToFileURL(path.join(agent, 'extensions/lib/project-intelligence/store.mjs')));

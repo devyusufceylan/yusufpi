@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installed YunusPi launcher: explicit reviewed-source updates and session lease.
+# Installed YusufPi launcher: explicit reviewed-source updates and session lease.
 set -euo pipefail
 NODE="$1"
 ENTRY="$2"
@@ -9,7 +9,7 @@ AGENT="${PI_CODING_AGENT_DIR:-$(dirname "$SCRIPTS")}"
 export PI_CODING_AGENT_DIR="$AGENT"
 if [[ "${1:-}" == update ]]; then
   # Pi owns normal update subcommands such as `pi update --models` and
-  # `pi update --extensions`. YunusPi's source updater is selected only by
+  # `pi update --extensions`. YusufPi's source updater is selected only by
   # its explicit reviewed checkout argument.
   yunuspi_source=false
   for arg in "$@"; do
@@ -34,7 +34,7 @@ case "${1:-}" in
   --interactive-approvals) export YUNUSPI_APPROVAL_MODE=interactive; shift ;;
 esac
 if [[ ! -f "$ENTRY" ]]; then
-  echo 'YunusPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.' >&2
+  echo 'YusufPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.' >&2
   exit 1
 fi
 # Reuse V8 bytecode across launches: core startup is dominated by module
@@ -51,7 +51,7 @@ if [[ ! -e "$LOCK" ]]; then (umask 077; touch "$LOCK"); fi
 exec 8<"$LOCK"
 # An update or harness verification holds this lock exclusively; say so instead of hanging silently.
 if ! flock --shared --nonblock 8; then
-  echo 'YunusPi is waiting for a harness update or verification to finish...' >&2
+  echo 'YusufPi is waiting for a harness update or verification to finish...' >&2
   flock --shared 8
 fi
 exec "$NODE" "$ENTRY" "$@"

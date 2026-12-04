@@ -307,7 +307,7 @@ try {
   await page.screenshot({ path: path.join(output, 'desktop-welcome-560.png') }); report.screenshots.push('desktop-welcome-560.png');
   await resizeViewport(...opened);
   check('the empty session opens on the welcome and offers a goal first');
-  assert.match(fs.readFileSync(path.join(dataDir, 'diagnostics.log'), 'utf8'), /\tstart\tYunusPi .*Electron /);
+  assert.match(fs.readFileSync(path.join(dataDir, 'diagnostics.log'), 'utf8'), /\tstart\tYusufPi .*Electron /);
   check('the desktop writes its start to the diagnostics log');
   const nativePid = await electron.evaluate(() => process.pid);
   assert.ok(activePiProcesses(path.join(repo, 'core/coding-agent')).includes(nativePid), 'the running Electron executable remains an owner without a core CLI parent');
@@ -978,7 +978,7 @@ try {
   page = await electron.firstWindow();
   if (scheme) await page.emulateMedia({ colorScheme: scheme });
   await open(crashed.id);
-  await page.getByText(`YunusPi updated from ${prior} to ${version}.`, { exact: true }).waitFor();
+  await page.getByText(`YusufPi updated from ${prior} to ${version}.`, { exact: true }).waitFor();
   assert.equal(await page.locator('#prompt').inputValue(), 'Keep this independent draft');
   const versionScreenshot = path.join(output, 'desktop-updated-notice.png');
   await page.locator('.composer-zone').screenshot({ path: versionScreenshot });

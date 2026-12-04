@@ -33,7 +33,7 @@ export function electronSandboxArgs(electronPath) {
   try { usernsRestricted = fs.readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8').trim() === '1'; }
   catch { /* sysctl unreadable: assume namespaces usable */ }
   if (!usernsRestricted) return [];
-  console.error('YunusPi: Chromium sandbox unavailable (helper is not setuid-root and user namespaces are restricted); launching with --no-sandbox. To restore the sandbox: sudo chown root:root <electron-dist>/chrome-sandbox && sudo chmod 4755 <electron-dist>/chrome-sandbox');
+  console.error('YusufPi: Chromium sandbox unavailable (helper is not setuid-root and user namespaces are restricted); launching with --no-sandbox. To restore the sandbox: sudo chown root:root <electron-dist>/chrome-sandbox && sudo chmod 4755 <electron-dist>/chrome-sandbox');
   return ['--no-sandbox'];
 }
 
@@ -62,8 +62,8 @@ export function launchDesktop(args = []) {
   const require = createRequire(import.meta.url);
   let electron;
   try { electron = require('electron'); }
-  catch { throw Error('Electron is not installed. Run npm ci --ignore-scripts, then node node_modules/electron/install.js in the YunusPi runtime.'); }
-  if (typeof electron !== 'string' || !fs.existsSync(electron)) throw Error('The Electron runtime is missing. Run node node_modules/electron/install.js in the YunusPi runtime.');
+  catch { throw Error('Electron is not installed. Run npm ci --ignore-scripts, then node node_modules/electron/install.js in the YusufPi runtime.'); }
+  if (typeof electron !== 'string' || !fs.existsSync(electron)) throw Error('The Electron runtime is missing. Run node node_modules/electron/install.js in the YusufPi runtime.');
   const env = { ...process.env, YUNUSPI_NODE_BINARY: process.execPath, YUNUSPI_OPEN_PROJECT: process.cwd(), YUNUSPI_INITIAL_PROMPT: args.join(' ') };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(electron, [...electronSandboxArgs(electron), path.join(path.dirname(fileURLToPath(import.meta.url)), 'main.mjs'), ...args], { stdio: 'inherit', env });

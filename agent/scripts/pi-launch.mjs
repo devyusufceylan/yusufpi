@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { acquireShared } from './lib/session-lease.mjs';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
-const missingCore = 'YunusPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.';
+const missingCore = 'YusufPi core is not built. Run npm ci --ignore-scripts and npm run build:core inside agent/runtime, or reinstall with --install-deps.';
 
 export function configureLauncher(env, agentDir, platform = process.platform) {
   const paths = platform === 'win32' ? path.win32 : path.posix;
@@ -45,7 +45,7 @@ async function main([entry, ...args]) {
       enableCompileCache(cache);
     } catch { /* The compile cache is optional. */ }
   }
-  await acquireShared(agentDir, { onWait: () => console.error('YunusPi is waiting for a harness update or verification to finish...') });
+  await acquireShared(agentDir, { onWait: () => console.error('YusufPi is waiting for a harness update or verification to finish...') });
   const url = pathToFileURL(entry);
   process.argv = [process.execPath, fileURLToPath(url), ...args];
   await import(url.href);
