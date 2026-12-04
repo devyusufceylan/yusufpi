@@ -275,8 +275,8 @@ export const extensions = [
     'While the agent works, asks whether its latest steps still serve the request and notes a likely detour.', ['agent/extensions/lib/needed.ts']),
   standalone('check-gate', 'Check gate', 'check-gate.ts', 'quality', 'result',
     'Tracks check evidence and final-output assertions.', ['agent/extensions/lib/check-evidence.ts']),
-  standalone('yuncontext', 'Yuncontext', 'yuncontext.ts', 'memory', 'context',
-    'Reads project briefs and queries cross-harness memory.'),
+  standalone('yuscontext', 'YusContext', 'yuscontext.ts', 'memory', 'context',
+    'Optional local service: reads project briefs and cross-harness lessons when YusContext is configured.'),
 
   fork('pi-background-tasks', 'Background tasks', 'agent/extensions/pi-background-tasks/src/extension.ts', 'goals', 'tool-run',
     'Runs bounded background jobs and wakes the session when one finishes.', [
@@ -397,7 +397,7 @@ export const outerNodes = [
     label: 'Memory',
     detail: 'Working notes, recall and cross-harness lessons outlive a session.',
     side: 'bottom',
-    files: ['agent/extensions/pi-memory/index.ts', 'agent/extensions/pi-vector-memory.ts', 'agent/extensions/yuncontext.ts'],
+    files: ['agent/extensions/pi-memory/index.ts', 'agent/extensions/pi-vector-memory.ts', 'agent/extensions/yuscontext.ts'],
   },
   {
     id: 'project-notes',

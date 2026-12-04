@@ -2855,7 +2855,7 @@
       {
         "name": "budget",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 999
+        "line": 1009
       },
       {
         "name": "catalog-status",
@@ -3466,7 +3466,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 262,
+        "line": 270,
         "kind": "literal"
       },
       {
@@ -3658,15 +3658,15 @@
         "kind": "catalog"
       },
       {
-        "name": "yuncontext",
-        "source": "agent/extensions/yuncontext.ts",
-        "line": 133,
+        "name": "yuscontext",
+        "source": "agent/extensions/yuscontext.ts",
+        "line": 157,
         "kind": "literal"
       },
       {
-        "name": "yuncontext_record",
-        "source": "agent/extensions/yuncontext.ts",
-        "line": 155,
+        "name": "yuscontext_record",
+        "source": "agent/extensions/yuscontext.ts",
+        "line": 179,
         "kind": "literal"
       }
     ],
@@ -3836,7 +3836,7 @@
       {
         "name": "read_many",
         "source": "agent/extensions/cost-governor.ts",
-        "line": 262,
+        "line": 270,
         "kind": "literal"
       },
       {
@@ -3930,15 +3930,15 @@
         "kind": "literal"
       },
       {
-        "name": "yuncontext",
-        "source": "agent/extensions/yuncontext.ts",
-        "line": 133,
+        "name": "yuscontext",
+        "source": "agent/extensions/yuscontext.ts",
+        "line": 157,
         "kind": "literal"
       },
       {
-        "name": "yuncontext_record",
-        "source": "agent/extensions/yuncontext.ts",
-        "line": 155,
+        "name": "yuscontext_record",
+        "source": "agent/extensions/yuscontext.ts",
+        "line": 179,
         "kind": "literal"
       }
     ],
@@ -4367,7 +4367,7 @@
         "exists": true
       },
       {
-        "path": "agent/extensions/yuncontext.ts",
+        "path": "agent/extensions/yuscontext.ts",
         "exists": true
       }
     ],
@@ -6756,7 +6756,7 @@
         ]
       },
       {
-        "source": "agent/extensions/yuncontext.ts",
+        "source": "agent/extensions/yuscontext.ts",
         "signals": [
           "MCP",
           "wrapper/adapter"
