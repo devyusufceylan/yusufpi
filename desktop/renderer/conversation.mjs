@@ -5,6 +5,11 @@ export const messageText = message => typeof message?.content === 'string' ? mes
 export const imageParts = message => Array.isArray(message?.content) ? message.content.filter(c => c?.type === 'image' && typeof c.data === 'string' && /^image\/(png|jpeg|webp|gif)$/.test(c.mimeType)) : [];
 export const sameNotice = (a, b) => a.replace(/\d+(?:\.\d+)?/g, '#') === b.replace(/\d+(?:\.\d+)?/g, '#');
 const key = () => globalThis.crypto.randomUUID();
+const LEGACY_YUNCONTEXT_UNAVAILABLE = 'yuncontext is not running right now; carry on without it.';
+export const YUSCONTEXT_OPTIONAL_UNAVAILABLE = 'YusContext is optional and was not available for this turn; work continued without it.';
+/** Saved turns can still hold the old client's outage line. Display it with the
+ * current name and an honest optional status instead of an unexplained failure. */
+export const displayToolOutput = text => String(text ?? '').replaceAll(LEGACY_YUNCONTEXT_UNAVAILABLE, YUSCONTEXT_OPTIONAL_UNAVAILABLE);
 
 const KIND_ICON = { command: 'terminal', read: 'file', edit: 'code', agent: 'people', plan: 'target', memory: 'memory', web: 'compass', search: 'search', other: 'tune' };
 export const toolIcon = name => KIND_ICON[toolKind(name)];
@@ -240,7 +245,7 @@ function appendMessage(state, message) {
   if (message.role === 'toolResult') {
     const tool = ensureTool(state, message.toolCallId, message.toolName);
     if (Array.isArray(message.lanes)) tool.lanes = message.lanes;
-    tool.status = message.isError ? 'error' : 'done'; tool.output = messageText(message).slice(0, 16000); tool.images = imageParts(message); tool.revision++;
+    tool.status = message.isError ? 'error' : 'done'; tool.output = displayToolOutput(messageText(message)).slice(0, 16000); tool.images = imageParts(message); tool.revision++;
     if (Number.isFinite(message.timestamp)) tool.at ??= message.timestamp;
     return;
   }

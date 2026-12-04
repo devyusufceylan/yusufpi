@@ -12,7 +12,15 @@ const TOOL_KINDS = [
 export const toolKind = name => TOOL_KINDS.find(([, pattern]) => pattern.test(String(name ?? '')))?.[0] ?? 'other';
 const firstLine = value => String(value ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? '';
 export const squeeze = (value, limit = 140) => { const text = String(value ?? '').replace(/\s+/g, ' ').trim(); return text.length > limit ? `${text.slice(0, limit - 1)}…` : text; };
-const pretty = name => { const words = String(name || 'tool').replace(/[_-]+/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
+/** Names whose default capitalization is not enough. Legacy `yuncontext` rows are
+ * still in saved transcripts, so both spellings render with the current brand. */
+const TOOL_TITLES = {
+  yuncontext: 'YusContext',
+  yuncontext_record: 'YusContext record',
+  yuscontext: 'YusContext',
+  yuscontext_record: 'YusContext record',
+};
+const pretty = name => { const exact = TOOL_TITLES[String(name ?? '')]; if (exact) return exact; const words = String(name || 'tool').replace(/[_-]+/g, ' ').trim(); return words.charAt(0).toUpperCase() + words.slice(1); };
 export const listArg = value => {
   if (Array.isArray(value)) return value;
   if (typeof value !== 'string' || !value.trimStart().startsWith('[')) return [];

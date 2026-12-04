@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyAgentEvent, createConversation, duration, filesChanged, messageText, shortPath, since, toolIcon, toolKind, toolLine, toolTrouble, workBlocks, workSummary } from "../desktop/renderer/conversation.mjs";
+import { applyAgentEvent, createConversation, displayToolOutput, duration, filesChanged, messageText, shortPath, since, toolIcon, toolKind, toolLine, toolTrouble, workBlocks, workSummary } from "../desktop/renderer/conversation.mjs";
 
 const tool = (name, args = {}, extra = {}) => ({ kind: "tool", name, args, status: "done", ...extra });
 
@@ -93,6 +93,19 @@ test("a failed call's trouble is the line that names the failure, without its pr
 test("a call that did not fail has no trouble line", () => {
   assert.equal(toolTrouble({ ...tool("bash", { command: "x" }), status: "done", output: "error: nope" }), "");
   assert.equal(toolTrouble({ ...tool("bash", { command: "x" }), status: "running", output: "" }), "");
+});
+
+test("saved legacy Yuncontext calls display as YusContext and explain the optional outage", () => {
+  assert.equal(toolLine(tool("yuncontext", { q: "build" })).verb, "YusContext");
+  assert.equal(toolLine(tool("yuncontext_record", { what: "lesson" })).verb, "YusContext record");
+  assert.equal(toolLine(tool("yuscontext", { q: "build" })).verb, "YusContext");
+  const legacy = "yuncontext is not running right now; carry on without it.";
+  assert.equal(displayToolOutput(legacy), "YusContext is optional and was not available for this turn; work continued without it.");
+  const state = createConversation([{ role: "toolResult", toolCallId: "legacy-yuncontext", toolName: "yuncontext", content: [{ type: "text", text: legacy }], isError: true }]);
+  const [row] = state.messages;
+  assert.equal(row.kind, "tool");
+  assert.equal(row.output, "YusContext is optional and was not available for this turn; work continued without it.");
+  assert.equal(toolLine(row).verb, "YusContext");
 });
 
 test("duration gives 'Ns', 'Nm NNs' or 'Nh NNm', and '' for unmeasured or sub-second spans", () => {
